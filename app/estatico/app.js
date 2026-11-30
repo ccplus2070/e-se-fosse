@@ -2250,7 +2250,7 @@ async function telaBanco() {
   tela.innerHTML = `
     <header class="cabeca">
       <div><h1>Banco de imagens</h1><p>Tudo o que o estúdio já desenhou. <b>Vetor</b> é desenho por código, animável e sem custo; <b>imagem</b> é gerada por IA (ComfyUI ou Gemini).</p></div>
-      <div class="acoes"><button class="btn" data-acao="vetorizar-arte">${ic('varinha', 'p')}Vetorizar cabeças</button>
+      <div class="acoes"><button class="btn" data-acao="vetorizar-arte">${ic('varinha', 'p')}Vetorizar a arte</button>
         <button class="btn" data-acao="recarregar">${ic('girar', 'p')}Atualizar</button></div>
     </header>
     <section class="grade grade-4">
@@ -2320,14 +2320,23 @@ ACOES['cabeca-nao-usar'] = async (b) => {
 ACOES['vetorizar-arte'] = async () => {
   const { personagens } = await api('/vetor/arte');
   Object.assign(GAVETA, { tipo: 'vetorizar-arte', id: 'arte' });
-  abrirGaveta(`${topoGaveta('Vetorizar a arte do canal', '<span class="dica">passo 1: cabeças</span>')}
+  abrirGaveta(`${topoGaveta('Vetorizar a arte do canal', '<span class="dica">por partes: cabeças, braço + manga</span>')}
     <div class="gaveta-corpo">
       <p class="dica" style="margin-bottom:14px">Separa a cabeça de cada desenho do personagem e vetoriza no traço original. Cada expressão vira uma peça que gira no pescoço. Desenhos com mão no rosto ou outra pose são deixados de fora sozinhos; o que escapar, tire em <b>Não usar</b>.</p>
       <div class="lista">${personagens.map((p) => `<div class="lista-item">
         <div class="corpo"><strong>${esc(p.slug)}</strong>
-          <span class="dica">${plural(p.artes, 'desenho', 'desenhos')} · ${p.cabecas ? `${plural(p.cabecas, 'cabeça vetorial', 'cabeças vetoriais')} · ${p.descartadas} fora` : 'ainda não vetorizado'}${Object.keys(p.expressoes || {}).length ? ` · ${esc(Object.keys(p.expressoes).join(', '))}` : ''}</span></div>
-        <button class="btn p" data-acao="vetorizar-cabecas" data-slug="${esc(p.slug)}">${p.cabecas ? 'Refazer' : 'Vetorizar'}</button></div>`).join('')}</div>
+          <span class="dica">${plural(p.artes, 'desenho', 'desenhos')} · ${p.cabecas ? `${plural(p.cabecas, 'cabeça vetorial', 'cabeças vetoriais')} · ${p.descartadas} fora` : 'ainda não vetorizado'}${Object.keys(p.expressoes || {}).length ? ` · ${esc(Object.keys(p.expressoes).join(', '))}` : ''}${p.bracos ? ' · braço + manga ✓' : ''}</span></div>
+        <button class="btn p" data-acao="vetorizar-cabecas" data-slug="${esc(p.slug)}">${p.cabecas ? 'Refazer cabeças' : 'Cabeças'}</button>
+        <button class="btn p" data-acao="vetorizar-bracos" data-slug="${esc(p.slug)}">${p.bracos ? 'Refazer braços' : 'Braços'}</button></div>`).join('')}</div>
     </div>`);
+};
+ACOES['vetorizar-bracos'] = async (b) => {
+  const r = await ocupado(b, () => api(`/vetor/arte/${encodeURIComponent(b.dataset.slug)}/bracos`, { metodo: 'POST' }));
+  if (r) {
+    const sem = Object.values(r.lados).some((l) => l.sem_manga);
+    avisar(`${b.dataset.slug}: braço + manga dos dois lados${sem ? ' (sem manga: braço de pele)' : ''}.`, 'bom');
+    ACOES['vetorizar-arte'](); if (GLOBAL.rota === 'banco') telaBanco();
+  }
 };
 ACOES['vetorizar-cabecas'] = async (b) => {
   avisar(`Vetorizando ${b.dataset.slug}… leva de 10 s a 1 min.`);

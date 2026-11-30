@@ -133,6 +133,42 @@ def test_rotas_do_painel(personagem, cliente):
     assert cliente.get("/api/vetor/arte/NAO_VALE/cabecas").status_code == 404
 
 
+def boneco_com_bracos() -> Image.Image:
+    """Camiseta com manga curta e braço de pele dos dois lados, com vão entre braço e corpo."""
+    im = boneco()
+    d = ImageDraw.Draw(im)
+    for x0, x1 in ((300, 352), (678, 730)):                              # braço (pele), com vão até o corpo
+        d.rounded_rectangle((x0, 530, x1, 770), 25, fill=PELE, outline=PRETO, width=9)
+    d.polygon([(400, 474), (292, 528), (326, 580), (398, 548)], fill=CAMISA, outline=PRETO, width=9)  # mangas
+    d.polygon([(630, 474), (738, 528), (704, 580), (632, 548)], fill=CAMISA, outline=PRETO, width=9)
+    return im
+
+
+def test_bracos_com_manga(cliente):
+    pasta = config.PERSONAGENS / "bracos"
+    pasta.mkdir(parents=True, exist_ok=True)
+    boneco_com_bracos().save(pasta / "neutro-A.png")
+    man = arte.vetorizar_bracos("bracos")
+    assert set(man["lados"]) == {"e", "d"}
+    e, d = man["lados"]["e"], man["lados"]["d"]
+    assert e["junta"][0] < 512 < d["junta"][0]                             # cada ombro do seu lado
+    assert not e["sem_manga"] and e["cava"]                                # manga curta: tem cava
+    svg = (arte.pasta_arte("bracos") / "bracos" / "braco_e.svg").read_text("utf-8")
+    assert "<polyline" in svg                                              # contorno da manga
+    assert e["y"] + e["h"] > 700                                           # a peça desce até a mão
+    itens = banco_imagens.consultar(categoria="braço + manga")["itens"]
+    assert {i["nome"] for i in itens} == {"braco_e", "braco_d"}
+    assert cliente.post("/api/vetor/arte/bracos/bracos").status_code == 200
+
+
+def test_bracos_sem_vao_pede_marcar():
+    pasta = config.PERSONAGENS / "colado"
+    pasta.mkdir(parents=True, exist_ok=True)
+    boneco().save(pasta / "neutro-A.png")                                 # sem braço nenhum
+    with pytest.raises(ValueError, match="axila"):
+        arte.vetorizar_bracos("colado")
+
+
 def test_svg_so_sai_de_vetores(personagem, cliente):
     arte.vetorizar_cabecas(personagem)
     r = cliente.get("/api/arquivo/vetores/arte/teste/cabecas/neutro-A.svg")

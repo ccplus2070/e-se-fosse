@@ -125,6 +125,11 @@ def listar() -> list[dict[str, Any]]:
             itens.append(_item(svg, "cabeça vetorial", origem="vetorizado", licenca="própria",
                                personagem=nomes.get(p["slug"], p["slug"]), slug=p["slug"],
                                expressao=por_arquivo.get(svg.stem), peca="cabeca"))
+        pasta_bracos = arte.pasta_arte(p["slug"]) / "bracos"
+        if pasta_bracos.exists():
+            for svg in sorted(pasta_bracos.glob("braco_*.svg")):
+                itens.append(_item(svg, "braço + manga", origem="vetorizado", licenca="própria",
+                                   personagem=nomes.get(p["slug"], p["slug"]), slug=p["slug"], peca="braco"))
     objetos = config.DADOS / "vetores" / "objetos"
     if objetos.exists():
         for arq in sorted(objetos.glob("*.svg")):

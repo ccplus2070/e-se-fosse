@@ -23,6 +23,7 @@ Vetorização: recorte sobre magenta (cor-chave) com folga; tudo o que é magent
 from __future__ import annotations
 
 import json
+import math
 import re
 import tempfile
 from collections import deque
@@ -142,7 +143,17 @@ def analisar(im: np.ndarray) -> dict[str, Any] | None:
     if not sel.any():
         return None
     pele = _cor_mais_comum(im[:gola][sel])
-    return {"roupa": roupa, "roupas": roupas, "pele": pele, "gola": gola, "topo": topo, "cx": cx}
+    # meia largura do tronco na altura da cintura da roupa (para achar a axila depois)
+    ys_r = np.nonzero(e_roupa.any(axis=1))[0]
+    y_cint = int(gola + 0.7 * (ys_r.max() - gola)) if len(ys_r) else gola
+    linha = opaco[y_cint]          # a silhueta: o símbolo do peito (raio da Mel) não pode cortar a medida
+    xe = xd = cx
+    while xe > 0 and linha[xe - 1]:
+        xe -= 1
+    while xd < len(linha) - 1 and linha[xd + 1]:
+        xd += 1
+    return {"roupa": roupa, "roupas": roupas, "pele": pele, "gola": gola, "topo": topo, "cx": cx,
+            "meia_largura": max(20, (xd - xe) // 2)}
 
 
 def _cores_comuns(pixels: np.ndarray, minimo: float = 0.10, maximo: int = 3) -> list[tuple[int, int, int]]:
@@ -397,6 +408,162 @@ def cabecas_svg(slug: str) -> list[Path]:
     return sorted(pasta.glob("*.svg")) if pasta.exists() else []
 
 
+# ================================================================== passo 2: braço + manga
+# Cava (curva da manga, desenho do Julio no Léo), em proporção da altura da manga h:
+# sobe da axila e bojuda para o peito (até 0,34 h), terminando no contorno do ombro.
+CAVA_BOJO = 0.34
+JUNTA_OMBRO = (0.13, 0.74)      # ombro: (para dentro, para cima) em proporção de h, a partir da axila
+
+
+def axilas(im: np.ndarray, info: dict[str, Any], cabeca: np.ndarray) -> dict[str, tuple[int, int]]:
+    """Axila de cada lado: descendo da gola, 1ª linha com corpo | vão | braço."""
+    opaco = im[..., 3] > 40
+    gola, cx = info["gola"], info["cx"]
+    base = int(np.nonzero(opaco.any(axis=1))[0].max())
+    saida = {}
+    for lado, passo in (("e", -1), ("d", 1)):
+        for y in range(gola + 10, gola + int(0.45 * (base - gola))):
+            linha = opaco[y] & ~cabeca[y]
+            x = cx
+            while 0 < x < len(linha) - 1 and linha[x]:            # atravessa o corpo
+                x += passo
+            inicio_vao = x
+            while 0 < x < len(linha) - 1 and not linha[x]:        # o vão
+                x += passo
+            vao = abs(x - inicio_vao)
+            largo = abs(inicio_vao - cx) >= 0.7 * info.get("meia_largura", 0)   # não é o vão do pescoço
+            xb = x                                                   # o outro lado tem que ser braço:
+            while 0 < xb < len(linha) - 1 and linha[xb] and abs(xb - x) < 40:   # 12 px ou mais
+                xb += passo
+            # …e continua para baixo (a ponta da maria-chiquinha da Mel acaba antes)
+            yb = min(opaco.shape[0] - 1, y + 40)
+            continua = (opaco[yb, max(0, x - 25):x + 25] & ~cabeca[yb, max(0, x - 25):x + 25]).any()
+            braco_largo = abs(xb - x) >= 12 and continua
+            if largo and braco_largo and 2 <= vao < 120 and linha[x] and abs(x - cx) < 0.45 * im.shape[1]:
+                saida[lado] = (inicio_vao - passo, y)              # último pixel do corpo
+                break
+    return saida
+
+
+def cava_de(axila: tuple[int, int], topo_ombro: int, lado: str) -> list[tuple[float, float]]:
+    """Curva da cava: da axila até acima do ombro (o polígono precisa passar do contorno)."""
+    ax, ay = axila
+    h = max(30, ay - topo_ombro)
+    dentro = 1 if lado == "e" else -1
+    pts = []
+    for i in range(13):
+        t = i / 12
+        bojo = CAVA_BOJO * h * math.sin(math.pi * min(1.0, t * 1.15)) ** 1.2 if t < 0.87 else 0
+        pts.append((ax + dentro * bojo, ay - t * h))
+    pts.append((ax - dentro * 0.15 * h, ay - h - 0.5 * h))       # passa do contorno do ombro
+    return pts
+
+
+def separar_bracos(im: np.ndarray, info: dict[str, Any], cabeca: np.ndarray) -> dict[str, Any]:
+    """Braço + manga de cada lado (máscaras), cava, junta do ombro e ponta onde a manga termina."""
+    from PIL import ImageDraw as _D
+    opaco = im[..., 3] > 40
+    ax = axilas(im, info, cabeca)
+    saida: dict[str, Any] = {"axilas": ax}
+    livre = opaco & ~dilatar(cabeca, 2)
+    for lado in ("e", "d"):
+        if lado not in ax:
+            continue
+        axx, axy = ax[lado]
+        col = livre[:, int(axx)]
+        topo = int(np.nonzero(col[:axy])[0].min()) if col[:axy].any() else axy - 90
+        cava = cava_de((axx, axy), topo, lado)
+        # corta a figura na cava (linha de 3 px) e pega o pedaço do lado de fora que tem o braço
+        corte = Image.new("L", (im.shape[1], im.shape[0]), 0)
+        _D.Draw(corte).line([(round(x), round(y)) for x, y in cava], fill=255, width=3)
+        corte_m = np.array(corte) > 0
+        sem_corte = livre & ~corte_m
+        rot, n = rotular(sem_corte[: int(axy + 0.9 * (im.shape[0] - axy))])
+        dentro = 1 if lado == "e" else -1
+        semente = (axy + 30, int(axx) - dentro * 20)       # logo abaixo da axila, do lado do braço
+        ys, xs = np.nonzero(rot)
+        if not n:
+            continue
+        # o pedaço do braço: o que tem pixels do lado de fora da axila e mais longe do centro
+        melhor, melhor_area = None, 0
+        for k in range(1, n + 1):
+            m = rot == k
+            yy, xx = np.nonzero(m)
+            fora = ((xx - axx) * -dentro > 0) & (yy > axy - 0.5 * (axy - topo))
+            if fora.sum() > melhor_area and ((xx - info["cx"]) * -dentro > 0).mean() > 0.8:
+                melhor, melhor_area = m, int(fora.sum())
+        if melhor is None:
+            continue
+        braco = np.zeros(opaco.shape, bool)
+        braco[: melhor.shape[0]] = melhor
+        braco |= dilatar(braco, 2) & corte_m & opaco     # a linha do corte volta para a manga
+        h = axy - topo
+        junta = (axx + dentro * JUNTA_OMBRO[0] * h, axy - JUNTA_OMBRO[1] * h)
+        # sem manga (vestido da Dona Sônia): quase nada de roupa no braço -> sem contorno de cava
+        r, g, b, _ = _canais(im)
+        d_roupa = np.min(np.stack([np.abs(r - c[0]) + np.abs(g - c[1]) + np.abs(b - c[2])
+                                   for c in info.get("roupas") or [info["roupa"]]]), axis=0)
+        sem_manga = float(((d_roupa < 90) & braco).sum()) / max(1, braco.sum()) < 0.05
+        if sem_manga:     # junta no alto do próprio braço
+            yb, xb = np.nonzero(braco)
+            topo_b = yb.min()
+            junta = (float(xb[yb < topo_b + 12].mean()), float(topo_b + 14))
+        saida[lado] = {"mascara": braco, "cava": cava, "junta": junta, "topo": topo, "h": h,
+                       "semente": semente, "sem_manga": sem_manga}
+    return saida
+def vetorizar_bracos(slug: str) -> dict[str, Any]:
+    """Braço + manga (peça única, por cima da roupa) de cada lado, a partir do desenho neutro.
+
+    Grava dados/vetores/arte/<slug>/bracos/braco_{e,d}.svg e bracos.json com a junta do ombro
+    (onde a peça gira), a cava (o contorno arredondado da manga, desenhado na própria peça) e
+    se é sem manga (vestido: o braço é todo pele e não leva contorno de cava).
+    """
+    _validar(slug)
+    origem = config.PERSONAGENS / slug
+    base = next(iter(sorted(origem.glob("neutro-*.png"))), None)
+    if base is None:
+        raise FileNotFoundError(f"{slug}: falta o desenho neutro (neutro-A.png).")
+    im = np.array(Image.open(base).convert("RGBA"))
+    info = analisar(im)
+    if info is None:
+        raise ValueError(f"{slug}: não achei roupa no desenho neutro (é um bicho?).")
+    partes = separar_bracos(im, info, mascara_cabeca(im, info))
+    faltam = [l for l in ("e", "d") if l not in partes]
+    if faltam:
+        raise ValueError(f"{slug}: não achei a axila ({', '.join(faltam)}). A manga encosta no corpo sem "
+                         "vão; marque a axila à mão.")
+    destino = pasta_arte(slug) / "bracos"
+    destino.mkdir(parents=True, exist_ok=True)
+    man: dict[str, Any] = {"personagem": slug, "versao": 1, "origem": "vetorizado", "licenca": "própria",
+                           "arte": base.stem, "lados": {}}
+    for lado in ("e", "d"):
+        p = partes[lado]
+        v = vetorizar(im, p["mascara"])
+        cava = [] if p["sem_manga"] else [(round(x, 1), round(y, 1)) for x, y in p["cava"][:12]]
+        traco = ""
+        if cava:            # contorno arredondado da manga, na própria peça (em coordenadas do recorte)
+            pts = " ".join(f"{x - v['x']:.1f},{y - v['y']:.1f}" for x, y in cava)
+            traco = (f'<polyline points="{pts}" fill="none" stroke="#000" stroke-width="{ESPESSURA}" '
+                     f'stroke-linecap="round" stroke-linejoin="round"/>')
+        (destino / f"braco_{lado}.svg").write_text(
+            f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {v["w"]} {v["h"]}">{v["svg"]}{traco}</svg>',
+            "utf-8")
+        man["lados"][lado] = {"x": int(v["x"]), "y": int(v["y"]), "w": int(v["w"]), "h": int(v["h"]),
+                              "caminhos": v["caminhos"],
+                              "junta": [round(float(p["junta"][0]), 1), round(float(p["junta"][1]), 1)],
+                              "axila": [int(c) for c in partes["axilas"][lado]],
+                              "cava": [(float(x), float(y)) for x, y in cava], "sem_manga": bool(p["sem_manga"])}
+    (pasta_arte(slug) / "bracos.json").write_text(json.dumps(man, ensure_ascii=False, indent=1), "utf-8")
+    return man
+
+
+def carregar_bracos(slug: str) -> dict[str, Any] | None:
+    try:
+        return json.loads((pasta_arte(slug) / "bracos.json").read_text("utf-8"))
+    except (OSError, ValueError):
+        return None
+
+
 SLUG_OK = re.compile(r"^[a-z0-9][a-z0-9-]{0,60}$")
 ARQUIVO_OK = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,80}$")
 
@@ -418,8 +585,10 @@ def personagens() -> list[dict[str, Any]]:
         if not artes:
             continue
         man = carregar(pasta.name) or {}
+        bra = carregar_bracos(pasta.name) or {}
         saida.append({"slug": pasta.name, "artes": len(artes), "cabecas": len(man.get("itens", {})),
-                      "descartadas": len(man.get("descartados", {})), "expressoes": man.get("expressoes", {})})
+                      "descartadas": len(man.get("descartados", {})), "expressoes": man.get("expressoes", {}),
+                      "bracos": len(bra.get("lados", {}))})
     return saida
 
 
