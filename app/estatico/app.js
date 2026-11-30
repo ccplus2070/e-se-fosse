@@ -66,6 +66,16 @@ function pedirToken(titulo, texto, { senha = true } = {}) {
 }
 
 const PILARES = ['Escola', 'Família', 'Jogo', 'Brasil', 'Sátira'];
+const SATIRAS = ['Filmes', 'Escola', 'Jogos', 'Contos e lendas'];
+
+function opcoesPilar(atual = 'Escola') {
+  const opcao = (valor, rotulo = valor) =>
+    `<option value="${esc(valor)}"${valor === atual ? ' selected' : ''}>${esc(rotulo)}</option>`;
+  const satiras = SATIRAS.map((nome) => opcao(`Sátira > ${nome}`, `Sátira → ${nome}`)).join('');
+  const anterior = atual && !PILARES.includes(atual) && !SATIRAS.some((nome) => atual === `Sátira > ${nome}`)
+    ? opcao(atual) : '';
+  return PILARES.map((p) => opcao(p)).join('') + `<optgroup label="Tipos de sátira">${satiras}</optgroup>` + anterior;
+}
 
 // ------------------------------------------------------------------ ícones
 const ICONES = {
@@ -552,7 +562,7 @@ async function telaIdeias() {
       <h2 style="margin-bottom:12px">Escrever um tema</h2>
       <div class="campo"><input id="tema-novo" class="entrada-grande" placeholder="E se o professor fosse um NPC?" maxlength="160" autocomplete="off"></div>
       <div class="acoes" style="justify-content:space-between">
-        ${segmentos('pilar-novo', PILARES.map((p) => [p, p]), 'Escola')}
+        <div class="campo"><label for="pilar-novo">Pilar</label><select id="pilar-novo">${opcoesPilar()}</select></div>
         <button class="btn primario g" data-acao="criar-tema">${ic('mais')}Criar episódio</button>
       </div>
       <p class="dica" style="margin:10px 0 0">Nome de marca no tema (um jogo, um filme) vira o clichê na hora de produzir, para não levar bloqueio. Dá para mudar isso em Ajustes.</p>
@@ -567,13 +577,11 @@ async function telaIdeias() {
       <div id="ideias-corpo"></div>
     </div>`;
 
-  let pilarNovo = 'Escola';
-  ligarSegmentos(tela, 'pilar-novo', (v) => { pilarNovo = v; });
   $('#tema-novo').addEventListener('keydown', (e) => { if (e.key === 'Enter') ACOES['criar-tema']($('[data-acao="criar-tema"]')); });
   ACOES['criar-tema'] = async (b) => {
     const tema = $('#tema-novo').value.trim();
     if (!tema) { $('#tema-novo').focus(); return avisar('Escreva o tema primeiro.', 'erro'); }
-    const ep = await ocupado(b, () => criarEpisodio(tema, pilarNovo), 'criando…');
+    const ep = await ocupado(b, () => criarEpisodio(tema, $('#pilar-novo').value), 'criando…');
     if (ep) { $('#tema-novo').value = ''; abrirEpisodio(ep.id, 'resumo'); }
   };
 
@@ -611,7 +619,7 @@ async function desenharAbaIdeias() {
       <div class="cartao">
         <div class="cartao-topo"><div><h2>Peça temas à IA</h2><p>Ela conhece o elenco e os episódios já feitos, para não repetir. Usa uma chamada do provedor de roteiro.</p></div></div>
         <div class="acoes">
-          <select id="ia-pilar" style="width:auto">${PILARES.map((p) => `<option>${p}</option>`).join('')}</select>
+          <select id="ia-pilar" aria-label="Pilar para sugestões" style="width:auto">${opcoesPilar()}</select>
           <select id="ia-qtd" style="width:auto"><option value="4">4 ideias</option><option value="6" selected>6 ideias</option><option value="10">10 ideias</option></select>
           <button class="btn primario" data-acao="pedir-ideias">${ic('varinha', 'p')}Pedir ideias</button>
         </div>
@@ -939,7 +947,7 @@ async function abaResumo(corpo, d) {
         <h2 style="margin-bottom:14px">Dados do episódio</h2>
         <div class="campo"><label for="ep-tema">Tema</label><textarea id="ep-tema" rows="2">${esc(d.tema || d.titulo)}</textarea>
           ${d.status !== 'rascunho' ? '<span class="dica">O título final veio do roteiro; mudar o tema só vale para o próximo roteiro.</span>' : ''}</div>
-        <div class="campo"><label for="ep-pilar">Pilar</label><select id="ep-pilar">${PILARES.map((p) => `<option${p === d.pilar ? ' selected' : ''}>${p}</option>`).join('')}</select></div>
+        <div class="campo"><label for="ep-pilar">Pilar</label><select id="ep-pilar">${opcoesPilar(d.pilar)}</select></div>
         <div class="campo"><label for="ep-agenda">Publicar em</label>
           <div class="acoes" style="flex-wrap:nowrap"><input type="datetime-local" id="ep-agenda" value="${esc(praInput(d.publicar_em))}">
           ${d.publicar_em ? `<button class="btn-icone" data-acao="ep-sem-agenda" title="Tirar da agenda">${ic('x')}</button>` : ''}</div></div>

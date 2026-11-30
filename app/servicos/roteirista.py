@@ -19,7 +19,7 @@ from pathlib import Path
 from typing import Any
 
 from .. import config
-from . import elenco_audio, marcas
+from . import elenco_audio, marcas, pilares
 
 CENARIOS_VALIDOS = ["sala-de-aula", "corredor-escola", "recreio", "rua", "casa", "quarto", "praca"]
 EMOCOES = ["neutro", "feliz", "panico", "surpresa", "triste", "bravo", "empolgado"]
@@ -82,7 +82,7 @@ Responda SOMENTE com um JSON válido, sem comentário e sem texto fora do JSON:
 {
   "titulo": "E se ... ?",
   "titulo_feed": "a SITUAÇÃO em uma frase, sem começar com 'E se'",
-  "pilar": "Escola|Família|Jogo|Brasil|Sátira",
+  "pilar": "<repita o PILAR escolhido>",
   "mascote": "Bolinha",
   "hud_rotulo": "PALAVRA CURTA EM MAIÚSCULA que conte o progresso",
   "quadro0": {"texto": "TÍTULO CURTO EM MAIÚSCULA", "personagem": "<nome>",
@@ -235,12 +235,13 @@ def montar_prompt(tema: str, personagens: list[dict[str, Any]], *,
 
     pedido = tema.strip() or "Escolha você um tema bom, no pilar indicado."
     extra = REGRAS_SATIRA if pilar.lower().startswith("sátira") or pilar.lower().startswith("satira") else ""
+    orientacao = pilares.SATIRAS.get(pilar, "")
     return (
         f"Você é o roteirista do canal de desenho animado \"E Se Fosse?\".\n\n"
         f"{REGRAS}\n{extra}\n"
         f"ELENCO DISPONÍVEL (use só estes nomes):\n{_ficha_elenco(personagens)}\n"
         f"{historico}\n\n"
-        f"PILAR: {pilar}\nTEMA: {pedido}\n\n{forma}\n\n"
+        f"PILAR: {pilar}\n{orientacao}\nTEMA: {pedido}\n\n{forma}\n\n"
         + "Antes de entregar, releia o episódio como uma sequência de causa e consequência. "
         "Mostre o desejo do protagonista no gancho. Cada tentativa muda a situação seguinte. "
         "Faça a virada aproveitar algo apresentado antes. Dê a cada personagem uma intenção "
@@ -645,6 +646,7 @@ async def escrever(tema: str, personagens: list[dict[str, Any]], *, pilar: str =
             prompt += "\n\nReescreva as falas longas mantendo frases completas e a piada. " + "; ".join(cortes)
             continue
         if rel["ok"]:
+            roteiro["pilar"] = pilar
             roteiro["_revisao"] = rel
             return roteiro
         ultimo = "; ".join(rel["erros"])
@@ -657,6 +659,7 @@ async def sugerir_temas(personagens: list[dict[str, Any]], pilar: str = "Escola"
     historico = ("\nJá existem: " + "; ".join(anteriores[:12])) if anteriores else ""
     prompt = (
         f"Canal de desenho de humor para 10 a 16 anos, pilar {pilar}.\n"
+        f"{pilares.SATIRAS.get(pilar, '')}\n"
         f"Elenco: {', '.join(p['nome'] for p in personagens)}.{historico}\n\n"
         f"Dê {quantos} temas novos no formato \"E se ...?\", ligados à vida de quem assiste "
         f"(escola, família, jogos, Brasil). Sem marca registrada.\n"

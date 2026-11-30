@@ -127,7 +127,8 @@ GET /api/trabalhos/3          # repetir a cada 2 s
 ```
 
 `estado` termina em `pronto`, `falhou` ou `cancelado`.
-`pilar`: Escola | Família | Jogo | Brasil | Sátira.
+`pilar` aceita Escola, Família, Jogo, Brasil, Sátira e os tipos `Sátira > Filmes`,
+`Sátira > Escola`, `Sátira > Jogos` e `Sátira > Contos e lendas`.
 
 ### Ler e mexer no resto
 
