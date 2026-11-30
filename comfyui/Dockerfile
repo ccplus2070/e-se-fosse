@@ -14,9 +14,12 @@ ARG COMFYUI_REF=master
 RUN git clone https://github.com/comfyanonymous/ComfyUI.git . \
  && git checkout "${COMFYUI_REF}"
 
-# PyTorch com CUDA (a placa vem do host pelo nvidia-container-toolkit)
+# PyTorch com CUDA (a placa vem do host pelo nvidia-container-toolkit ou, no Windows, pelo
+# Docker Desktop + WSL2). CUDA 12.8: é o mínimo das placas RTX 50 (Blackwell, sm_120);
+# com cu124 a RTX 5070 não roda. Placa mais antiga: --build-arg CUDA=cu124.
+ARG CUDA=cu128
 RUN pip install --no-cache-dir torch torchvision torchaudio \
-      --index-url https://download.pytorch.org/whl/cu124 \
+      --index-url https://download.pytorch.org/whl/${CUDA} \
  && pip install --no-cache-dir -r requirements.txt
 
 # nó para carregar modelos GGUF (o Qwen quantizado que cabe em 12 GB)

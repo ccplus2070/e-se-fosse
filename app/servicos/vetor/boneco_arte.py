@@ -14,6 +14,7 @@ inteiro, para não perder o aceno.
 from __future__ import annotations
 
 import json
+import math
 import re
 from pathlib import Path
 from typing import Any
@@ -95,7 +96,7 @@ def _montar(slug: str, pasta: Path) -> dict[str, Any] | None:
     bd = bracos["d"]
     mao_d = [bd["x"] + bd["w"] / 2, bd["y"] + bd["h"] * 0.92]
     return {"slug": slug, "cabecas": cabecas, "expressoes": cab["expressoes"], "falas": falas,
-            "altura": float(altura), "ancoras": ancoras, "mao_d": mao_d,
+            "altura": float(altura), "ancoras": ancoras, "mao_d": mao_d, "pes": float(pes),
             "pescoco": cab.get("pescoco") or roupa["pescoco"], "bracos": bracos, "roupa": roupa,
             "pernas": pernas, "quadril": (cx, quadril_y), "escala": altura / ALTURA_ESQUELETO,
             # mesma folga do esqueleto simplificado: pés a ~92% da altura, centrado no pescoço
@@ -222,7 +223,15 @@ def svg(boneco: dict[str, Any], pose: dict[str, dict[str, float]], expressao: st
         if nome_ef in efeitos.EFEITOS:
             ax, ay = boneco["ancoras"][efeitos.EFEITOS[nome_ef]["ancora"]]
             camada_efeito = efeitos.desenhar(nome_ef, p_ef, ax, ay, boneco["altura"])
-    corpo = g("raiz", hx, hy, pernas + g("tronco", hx, hy, tronco) + camada_efeito)
+    # deitado (cair): o quadril desce só até o corpo encostar no chão — a cabeça do canal é
+    # grande e, com o deslocamento do esqueleto simplificado, o boneco saía pela borda de baixo
+    raiz = dict(pose.get("raiz", {}))
+    giro_raiz = abs(math.sin(math.radians(raiz.get("r", 0))))
+    if giro_raiz > 0.3 and raiz.get("y", 0) > 0:
+        chao = boneco["pes"] - hy - 0.30 * boneco["altura"] * giro_raiz
+        raiz["y"] = min(raiz["y"], max(0.0, chao) / k)
+    corpo = (f'<g transform="{_giro(raiz, hx, hy, k)}">'
+             f'{pernas}{g("tronco", hx, hy, tronco)}{camada_efeito}</g>')
     x, y, w, h = boneco["viewbox"]
     return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="{x:.1f} {y:.1f} {w:.1f} {h:.1f}" '
             f'width="{w:.0f}" height="{h:.0f}">{corpo}</svg>')

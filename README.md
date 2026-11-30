@@ -36,10 +36,11 @@ ssh. Para o desenho grátis: driver NVIDIA + `nvidia-container-toolkit`.
 
 Cada envio vira uma versão no Git do notebook (`git log` lá).
 
-**Desenho:** ComfyUI (grátis) primeiro, Gemini (pago) só de reserva e com limite
-diário (Ajustes → Produção). Com `"gpu": true` em `implantar.config`, sobe o
-container `comfyui`; baixe o modelo uma vez:
-`docker compose exec estudio python baixar_qwen.py`.
+**Desenho:** ComfyUI (grátis, FLUX.2 klein 4B) é o **prioritário**; Gemini (pago) só de
+reserva e com limite diário (Ajustes → Produção). Neste PC ele roda no Docker Desktop:
+`.\comfyui.ps1 ligar` · `.\comfyui.ps1 modelo` (1ª vez) · `.\comfyui.ps1 desligar`.
+No notebook, `"gpu": true` em `implantar.config` sobe o container `comfyui`.
+Tudo em [docs/COMFYUI.md](docs/COMFYUI.md).
 
 **Chaves:** Ajustes → Chaves grava em `segredos/chaves.json` no notebook (fora do Git).
 

@@ -21,7 +21,7 @@ from ... import config
 ID_OK = re.compile(r"^[a-z0-9][a-z0-9-]{1,40}$")
 MAX_NOVOS = 3
 # maior lado do objeto, em proporção da altura do personagem
-TAMANHOS = {"pequeno": 0.11, "medio": 0.18, "grande": 0.30}
+TAMANHOS = {"pequeno": 0.17, "medio": 0.27, "grande": 0.48}   # no celular, menor que isso some
 
 
 def pasta() -> Path:

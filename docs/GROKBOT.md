@@ -116,6 +116,9 @@ O que muda para você:
     triste, empolgado…), o estúdio desenha só aquele rosto (no máximo 4 por episódio),
     vetoriza e guarda (evento `expressao.criada`). Sem ela, usa a mais parecida.
   - Veja o que existe em `.\estudio.ps1 vetor -Json` (`objetos`, `efeitos`).
+- **Desenho grátis primeiro:** o ComfyUI (placa de vídeo do PC do Julio) é o prioritário; o
+  Gemini só entra se ele estiver fora. Se o `diagnostico` mostrar "ComfyUI não está rodando",
+  **avise o Julio** (`.\comfyui.ps1 ligar`, ver docs/COMFYUI.md); você não liga nem desliga.
 - **Arte do canal vetorizada, por partes.** Passo 1 pronto: as **cabeças**. O estúdio
   separa a cabeça de cada desenho original e vetoriza no traço do canal (categoria
   `cabeça vetorial`, origem `vetorizado` no banco). Cada expressão é uma peça que gira no
