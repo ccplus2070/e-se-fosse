@@ -151,6 +151,19 @@ def test_criar_com_elenco_ou_pilar_errado_da_400(cliente):
     assert r.status_code == 400 and r.json()["erro"]["codigo"] == "PILAR_INVALIDO"
 
 
+def test_tipos_de_satira_sao_salvos_e_guiam_o_roteirista(cliente):
+    from app.servicos import pilares, roteirista
+
+    for pilar, orientacao in pilares.SATIRAS.items():
+        r = cliente.post("/api/agente/episodios", json={"tema": "E se a escola fosse Hogwarts?", "pilar": pilar})
+        assert r.status_code == 201
+        episodio = r.json()["episodio"]
+        assert episodio["pilar"] == pilar
+        assert "hogwarts" not in episodio["tema"].lower()
+        prompt = roteirista.montar_prompt(episodio["tema"], [], pilar=pilar)
+        assert orientacao in prompt and "REGRAS DA SÁTIRA" in prompt
+
+
 def test_criar_com_mesma_chave_nao_duplica(cliente):
     corpo = {"tema": "E se o recreio durasse para sempre?"}
     a = cliente.post("/api/agente/episodios", json=corpo, headers={"Idempotency-Key": "ep-1"}).json()

@@ -8,8 +8,7 @@ from typing import Any
 from .. import banco, config
 from ..erros import ErroEstudio
 from . import checkpoints, conformidade, direcao, eventos, marcas
-
-PILARES = ("Escola", "Família", "Jogo", "Brasil", "Sátira")
+from .pilares import PILARES
 
 
 def elenco_valido() -> list[str]:

@@ -246,3 +246,30 @@ def test_encenacao_recusa_acoes_sobrepostas_para_o_mesmo_ator():
         {"personagem": "L\u00e9o", "movimento": "cair", "inicio": 0.6, "fim": 0.9},
     ]
     assert "encenacao" in conformidade.conferir_roteiro(roteiro)["reprovadas"]
+def test_capa_pode_mostrar_a_cena_da_piada_em_roteiro_antigo(monkeypatch, tmp_path):
+    from PIL import Image
+    from app.servicos.vetor import escolha
+
+    sala = {"id": 1, "descricao_visual": "Léo estranha a voz", "personagens": ["Léo", "Mel"]}
+    patio = {"id": 5, "descricao_visual": "Léo late como cachorro e Bolinha reage",
+             "personagens": ["Léo", "Mel", "Bolinha"]}
+    roteiro = {"titulo": "A campainha", "cenas": [sala, patio], "mascote": "Bolinha",
+               "capas": [{"texto": "VOZ DE CACHORRO", "personagem": "Léo"},
+                         {"texto": "CAMPANHA", "cena": 1, "personagem": "Mel"}]}
+    fundos, personagens = [], []
+
+    def fundo(cena, pasta, formato):
+        fundos.append(cena["id"])
+        return Image.new("RGBA", (formato.largura, formato.altura), "#312940")
+
+    def ator(nome, cena, pasta, vetores):
+        personagens.append((cena["id"], nome))
+        return Image.new("RGBA", (40, 80), "#d2ab65")
+
+    monkeypatch.setattr(produtor, "fundo_da_cena", fundo)
+    monkeypatch.setattr(produtor, "_ator_da_capa", ator)
+    monkeypatch.setattr(escolha, "tipos", lambda: {})
+    arquivos = produtor.gerar_capas(roteiro, tmp_path / "saida")
+    assert fundos == [5, 1, 5]
+    assert personagens == [(5, "Bolinha"), (5, "Léo"), (1, "Léo"), (1, "Mel"), (5, "Bolinha"), (5, "Léo")]
+    assert all(Image.open(a).size == (1280, 720) for a in arquivos)

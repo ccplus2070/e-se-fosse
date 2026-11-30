@@ -115,6 +115,11 @@ O que muda para você:
   a mão livre. O gerador usa os provedores configurados em Ajustes. A biblioteca
   salva os quadros vetorizados por personagem e movimento para reaproveitar em
   outros episódios. Consulte `variantes_arte_movimentos` em `biblioteca`.
+  A produção mantém o braço e a manga originais até a aprovação da variante.
+  Nas cabeças em que o motor localiza a boca, os visemas animam essa camada
+  durante a fala e mantêm o desenho da expressão.
+- Use `tom_voz` na fala quando a história pedir `aguda` ou `grave`.
+  A alteração vale para essa fala e mantém a duração do áudio.
   Em `cenas[].objetos_cena`, declare o `objeto` da biblioteca, o intervalo
   e a posição inicial `x`/`y` e final `x_final`/`y_final`.
   A posição é medida pelo centro horizontal e pela base do objeto. `giro`,

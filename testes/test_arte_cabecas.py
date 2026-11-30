@@ -256,7 +256,12 @@ def test_boneco_da_arte_no_render():
     arte.marcar_axilas("pecas", {"e": [384, 500], "d": [646, 500]})
     b = render.boneco_da_arte("Peças")
     assert b is not None and set(b["bracos"]) == {"e", "d"}
-    assert boneco_arte.cabeca_para(b, "neutro", "A") == "falando-A"          # boca aberta: cabeça de fala
+    assert boneco_arte.cabeca_para(b, "neutro", "A") == "neutro-A"
+    assert boneco_arte.cabeca_para(b, "panico", "A") == "neutro-A"
+    aberto = render.svg("Peças", expressao="panico", boca="A")
+    fechado = render.svg("Peças", expressao="panico", boca="M")
+    assert "data-boca-falada" in aberto and "data-boca-falada" in fechado
+    assert aberto != fechado
     assert boneco_arte.cabeca_para(b, "panico", None) == "neutro-A"          # não tem: a mais parecida/neutro
     assert boneco_arte.angulo_braco("e", 150) < 125 and boneco_arte.angulo_braco("e", -90) == -25
     parado = render.imagem("Peças", "parado", 0.0, altura=300)
@@ -273,7 +278,8 @@ def test_boneco_da_arte_no_render():
     a = i["arte"]
     for osso in ("raiz", "tronco", "cabeca", "braco_e_sup", "braco_d_sup"):     # calça sem vão: pernas na roupa
         assert f'data-osso="{osso}"' in a["corpo"] and osso in a["pivos"]
-    assert a["cabeca_por"]["neutro|A"] == "falando-A" and a["cabeca_por"]["triste|X"] == "neutro-A"
+    assert a["cabeca_por"]["neutro|A"] == "neutro-A" and a["cabeca_por"]["triste|X"] == "neutro-A"
+    assert a["bocas"]["panico|A"] and a["bocas"]["panico|A"] != a["bocas"]["panico|M"]
     assert set(a["cabecas"]) == {"neutro-A", "falando-A"}
 
 
@@ -308,6 +314,9 @@ def test_sequencia_de_braco_gerada_pelo_roteiro_e_reusada(monkeypatch):
     assert len(chamadas) == 2
     assert movimento_arte.listar() == [{"personagem": "pecas", "movimento": "apontar"}]
     variante = movimento_arte.carregar("pecas", "apontar")
+    assert variante["quadros"][1]["peca"]["svg"] not in render.svg("Peças", "apontar", segundos)
+    assert antes.tobytes() == render.imagem("Peças", "apontar", segundos, altura=300).tobytes()
+    variante["aprovada"] = True
     assert variante["quadros"][1]["peca"]["svg"] in render.svg("Peças", "apontar", segundos)
     assert variante["quadros"][1]["peca"]["svg"] not in render.svg("Peças", "apontar", 0)
     previa = render.info("Peças")["arte"]["bracos_por_movimento"]["apontar"]
