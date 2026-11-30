@@ -73,6 +73,12 @@ def _medir_duracao(arquivo: Path) -> float | None:
     return None
 
 
+def _iso(mtime: float) -> str:
+    """Data e hora locais, sem fuso ("2026-11-30T14:05"): o painel lê como hora local."""
+    from datetime import datetime
+    return datetime.fromtimestamp(mtime).isoformat(timespec="minutes")
+
+
 def _mb(arquivo: Path) -> float:
     return round(arquivo.stat().st_size / (1024 * 1024), 2)
 
@@ -100,18 +106,24 @@ def listar() -> list[dict[str, Any]]:
             alvo = pasta_saida / nome
             if not alvo.exists():
                 continue
+            mtime = alvo.stat().st_mtime
             item = {
                 "nome": nome, "rotulo": rotulo, "tipo": tipo, "proporcao": proporcao,
                 "url": f"/api/arquivo/episodios/{pasta.name}/saida/{nome}",
                 "mb": _mb(alvo),
-                "alterado": alvo.stat().st_mtime,
+                "alterado": mtime,
+                "alterado_em": _iso(mtime),
             }
             if tipo == "video":
                 item["duracao"] = _duracao(alvo)
             arquivos.append(item)
 
         audios = sorted((pasta / "audio").glob("*.wav")) if (pasta / "audio").exists() else []
+        # data do vídeo (ou, sem vídeo, do arquivo mais novo): é por ela que a galeria ordena
+        videos = [a["alterado"] for a in arquivos if a["tipo"] == "video"]
+        todos = videos or [a["alterado"] for a in arquivos]
         saida.append({
+            "produzido_em": _iso(max(todos)) if todos else None,
             "pasta": pasta.name,
             "titulo": roteiro.get("titulo", pasta.name),
             "pilar": roteiro.get("pilar", ""),

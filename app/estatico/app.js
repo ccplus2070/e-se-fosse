@@ -1192,7 +1192,7 @@ function midiaHtml(a, todos = []) {
     ? `<video src="${esc(a.url)}" controls preload="metadata" playsinline${capa ? ` poster="${esc(capa.url)}"` : ''}></video>`
     : `<a href="${esc(a.url)}" target="_blank" rel="noopener"><img src="${esc(a.url)}" alt="${esc(a.rotulo)}" loading="lazy"></a>`;
   return `<figure class="midia ${vertical ? 'vertical' : 'horizontal'}">${conteudo}
-    <figcaption><span>${esc(a.rotulo)}${a.duracao ? ` · ${minSeg(a.duracao)}` : ''} · ${a.mb} MB</span>
+    <figcaption><span>${esc(a.rotulo)}${a.duracao ? ` · ${minSeg(a.duracao)}` : ''} · ${a.mb} MB${a.alterado_em ? ` · ${dataHora(a.alterado_em)}` : ''}</span>
     <a href="${esc(a.url)}" download title="Baixar">${ic('baixar', 'p')}</a></figcaption></figure>`;
 }
 
@@ -1398,13 +1398,36 @@ ACOES['desagendar'] = async (b) => {
 
 let GALERIA = null;
 
+const ORDENS_GALERIA = {
+  recentes: ['Mais recentes', (a, b) => (b.produzido_em || '').localeCompare(a.produzido_em || '')],
+  antigos: ['Mais antigos', (a, b) => (a.produzido_em || '9').localeCompare(b.produzido_em || '9')],
+  titulo: ['Título (A–Z)', (a, b) => a.titulo.localeCompare(b.titulo, 'pt-BR')],
+  duracao: ['Duração do Short', (a, b) => durShort(b) - durShort(a)],
+};
+const durShort = (g) => g.arquivos.find((x) => x.nome === 'short.mp4')?.duracao || 0;
+function ordemGaleria() {
+  let o = 'recentes';
+  try { o = localStorage.getItem('galeria-ordem') || o; } catch { /* sem armazenamento */ }
+  return ORDENS_GALERIA[o] ? o : 'recentes';
+}
+function dataHora(iso) {
+  const d = dataLocal(iso);
+  return d ? `${dois(d.getDate())}/${dois(d.getMonth() + 1)}/${d.getFullYear()} ${dois(d.getHours())}:${dois(d.getMinutes())}` : '';
+}
+
 async function telaGaleria() {
   GALERIA = await api('/galeria');
-  const { resumo, episodios, arquivados } = GALERIA;
+  const { resumo, arquivados } = GALERIA;
+  const ordem = ordemGaleria();
+  const episodios = [...GALERIA.episodios].sort(ORDENS_GALERIA[ordem][1]);
   tela.innerHTML = `
     <header class="cabeca">
       <div><h1>Galeria</h1><p>Tudo o que já foi produzido: Shorts, vídeos longos, capas e o primeiro quadro, uma pasta por episódio.</p></div>
-      <div class="acoes"><button class="btn" data-acao="recarregar">${ic('girar', 'p')}Atualizar</button></div>
+      <div class="acoes">
+        <label class="dica" for="galeria-ordem">Ordenar</label>
+        <select id="galeria-ordem" style="width:auto">${Object.entries(ORDENS_GALERIA).map(([k, [r]]) =>
+          `<option value="${k}"${k === ordem ? ' selected' : ''}>${r}</option>`).join('')}</select>
+        <button class="btn" data-acao="recarregar">${ic('girar', 'p')}Atualizar</button></div>
     </header>
     <section class="grade grade-4">
       <div class="cartao kpi"><span class="kpi-rotulo">${ic('filme')}Pastas</span><span class="kpi-valor">${resumo.episodios}</span></div>
@@ -1423,6 +1446,7 @@ async function telaGaleria() {
             <span class="selos"><span class="tag ${g.completo ? 'verde' : 'amarela'}">${g.completo ? 'completo' : 'parcial'}</span>
             ${short?.duracao ? `<span class="tag">${minSeg(short.duracao)}</span>` : ''}</span></div>
           <div class="peca-corpo"><strong>${esc(g.titulo)}</strong>
+            ${g.produzido_em ? `<span class="dica" title="Data e hora do vídeo">${ic('relogio', 'p')} ${dataHora(g.produzido_em)}</span>` : ''}
             <span class="dica">${plural(g.cenas, 'cena', 'cenas')} · ${plural(g.falas, 'fala', 'falas')}${g.pilar ? ` · ${esc(g.pilar)}` : ''}</span></div>
         </button>`;
       }).join('')}</div>` : vazio('imagem', 'Nada produzido ainda', 'Os vídeos aparecem aqui quando a primeira produção terminar.')}
@@ -1434,6 +1458,10 @@ async function telaGaleria() {
         <button class="btn p" data-acao="restaurar" data-pasta="${esc(a.pasta)}">Restaurar</button>
         <button class="btn p perigo" data-acao="apagar-pasta" data-pasta="${esc(a.pasta)}" data-arquivado="true">Apagar</button></div>`).join('')}</div>
     </section>` : ''}`;
+  $('#galeria-ordem').onchange = (e) => {
+    try { localStorage.setItem('galeria-ordem', e.target.value); } catch { /* vale só agora */ }
+    telaGaleria();
+  };
 }
 ACOES['recarregar'] = () => recarregarTelaAtual();
 ACOES['abrir-pasta'] = (b) => {
