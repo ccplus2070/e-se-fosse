@@ -10,7 +10,7 @@ from fastapi import Header
 from fastapi.responses import (FileResponse, HTMLResponse, JSONResponse,
                                StreamingResponse)
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from . import banco, config, seguranca
 from .erros import ErroEstudio
@@ -137,12 +137,20 @@ def listar_personagens() -> list[dict]:
                     aparicoes[nome] = aparicoes.get(nome, 0) + 1
             except json.JSONDecodeError:
                 pass
+    from .servicos.banco_imagens import sequencias_personagem
+
+    provedor_voz = config.carregar()["voz"]["provedor"]
     saida = []
     for linha in banco.dics(linhas):
-        linha["perfil_voz"] = elenco_audio.escolher_perfil(linha).como_dict()
-        linha["tem_voz"] = (config.VOZES / f"{voz._apelido(linha['nome'])}.wav").exists()
+        perfil = elenco_audio.escolher_perfil(linha)
+        linha["perfil_voz"] = perfil.como_dict()
+        linha["tem_referencia_voz"] = (config.VOZES / f"{voz._apelido(linha['nome'])}.wav").is_file()
+        linha["voz_disponivel"] = (voz.VOZES_EDGE[voz.voz_edge_do_perfil(perfil)] if provedor_voz == "edge"
+                                   else "Voz de referência" if linha["tem_referencia_voz"] else None)
+        linha["tem_voz"] = bool(linha["voz_disponivel"])
         linha["episodios"] = aparicoes.get(linha["nome"], 0)
         linha.update(_galeria_personagem(linha["nome"]))
+        linha["sequencias"] = sequencias_personagem(linha["nome"])
         if linha.get("arte_tipo") == "vetor":       # quem é vetor aparece como vai para o vídeo
             from urllib.parse import quote
 
@@ -200,13 +208,28 @@ def desenhar_personagem(pid: int) -> dict:
         raise HTTPException(503, str(erro))
 
 
+class AmostraPersonagem(BaseModel):
+    texto: str = Field(min_length=1, max_length=400)
+    voz_edge: str | None = None
+    voz_sexo: str | None = None
+    voz_idade: str | None = None
+
+
+@app.get("/api/personagens/vozes")
+def opcoes_voz_personagem() -> dict:
+    return {"edge": voz.VOZES_EDGE, "provedor": config.carregar()["voz"]["provedor"]}
+
+
 @app.post("/api/personagens/{pid}/ouvir")
-async def ouvir_personagem(pid: int, fala: Fala) -> dict:
+async def ouvir_personagem(pid: int, fala: AmostraPersonagem) -> dict:
     with banco.conectar() as con:
         linha = con.execute("SELECT * FROM personagem WHERE id = ?", (pid,)).fetchone()
     if linha is None:
         raise HTTPException(404, "Personagem não encontrado.")
     dados = banco.dic(linha) or {}
+    if fala.voz_edge and fala.voz_edge not in voz.VOZES_EDGE:
+        raise HTTPException(422, "Escolha uma voz Edge da lista.")
+    dados.update(fala.model_dump(exclude={"texto"}, exclude_none=True))
     perfil = elenco_audio.escolher_perfil(dados)
     texto = fala.texto
     if perfil.especie != "humano":
@@ -214,11 +237,13 @@ async def ouvir_personagem(pid: int, fala: Fala) -> dict:
     destino = config.VOZES / "testes" / f"{voz._apelido(dados['nome'])}.mp3"
     try:
         resultado = await voz.falar(texto, perfil, destino,
-                                    voice_id=voz._apelido(dados["nome"]))
+                                    voice_id=voz._apelido(dados["nome"]),
+                                    provedor="edge" if perfil.voz_edge else None)
     except voz.ErroVoz as erro:
         raise HTTPException(503, str(erro))
-    resultado["url"] = f"/api/audio/vozes/testes/{destino.name}"
-    return resultado
+    return {"url": f"/api/audio/vozes/testes/{destino.name}",
+            "provedor": resultado["provedor"], "voz": resultado.get("voz"),
+            "aviso": resultado.get("aviso")}
 
 
 # --------------------------------------------------------------------------- #

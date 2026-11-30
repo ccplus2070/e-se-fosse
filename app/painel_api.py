@@ -495,7 +495,7 @@ def roteiros_prontos() -> list[dict]:
 def usar_roteiro(nome: str) -> dict:
     """Cria um episódio com este roteiro já escrito, pronto para a Direção."""
     arq = (ROTEIROS / f"{nome}.json").resolve()
-    if not str(arq).startswith(str(ROTEIROS.resolve())) or not arq.exists():
+    if not arq.is_relative_to(ROTEIROS.resolve()) or not arq.exists():
         raise HTTPException(404, "Roteiro não encontrado.")
     r = _ler_json(arq, {}) or {}
     if not r.get("cenas"):
@@ -572,6 +572,7 @@ class EdicaoPersonagem(BaseModel):
     cor: str | None = None
     voz_sexo: str | None = None
     voz_idade: str | None = None
+    voz_edge: str | None = None
     mascote: bool | None = None
     arte_tipo: str | None = None          # "imagem" (IA) | "vetor" (esqueleto animado)
 
@@ -579,6 +580,9 @@ class EdicaoPersonagem(BaseModel):
 @rota.patch("/personagens/{pid}")
 def editar_personagem(pid: int, e: EdicaoPersonagem, request: Request) -> dict:
     dados = {k: v for k, v in e.model_dump().items() if v is not None}
+    from .servicos import voz
+    if dados.get("voz_edge") and dados["voz_edge"] not in voz.VOZES_EDGE:
+        raise HTTPException(422, "Escolha uma voz Edge da lista.")
     if "mascote" in dados:
         dados["mascote"] = int(dados["mascote"])
     with banco.conectar() as con:
@@ -612,7 +616,7 @@ def editar_personagem(pid: int, e: EdicaoPersonagem, request: Request) -> dict:
 def vetor_movimentos() -> dict:
     """Quadros-chave de todos os movimentos (a prévia animada do painel usa)."""
     from .servicos.vetor import movimentos
-    return movimentos.catalogo()
+    return movimentos.catalogo(persistido=True)
 
 
 @rota.get("/vetor/personagens")
@@ -803,3 +807,118 @@ def banco_imagens(tipo: str = "", categoria: str = "", personagem: str = "", epi
                   busca: str = "") -> dict:
     from .servicos import banco_imagens as bi
     return bi.consultar(tipo, categoria, personagem, episodio, busca)
+
+
+# --------------------------------------------------------------------------- #
+# Portal de análises (aulas Criadores IA: continuaram assistindo, degrau da
+# curva, normal do canal, prisão de views, ficha do experimento, cadência)
+# --------------------------------------------------------------------------- #
+
+class MetricaDoVideo(BaseModel):
+    episodio_id: int
+    data: str = ""
+    views: int | None = None
+    likes: int | None = None
+    comentarios: int | None = None
+    inscritos: int | None = None
+    continuaram_pct: float | None = None
+    duracao_media_s: float | None = None
+    duracao_media_pct: float | None = None
+    impressoes: int | None = None
+    ctr: float | None = None
+    compartilhamentos: int | None = None
+    views_engajadas: int | None = None
+    trafego_feed_pct: float | None = None
+
+
+class CurvaDoVideo(BaseModel):
+    episodio_id: int
+    pontos: list[Any]
+
+
+class FichaExperimento(BaseModel):
+    variavel: str = ""
+    hipotese: str = ""
+    metrica_alvo: str = ""
+    resultado_d2: str | None = None
+    resultado_d7: str | None = None
+    proximo_teste: str | None = None
+
+
+def _youtube_id(eid: int) -> str:
+    with banco.conectar() as con:
+        r = con.execute("SELECT youtube_id FROM episodio WHERE id=?", (eid,)).fetchone()
+    if not r:
+        raise HTTPException(404, "Episódio não encontrado.")
+    if not r["youtube_id"]:
+        raise HTTPException(422, "Esse episódio ainda não tem vídeo no YouTube (youtube_id vazio).")
+    return r["youtube_id"]
+
+
+@rota.get("/analises")
+def analises_painel() -> dict:
+    from .servicos import analises
+    return analises.painel()
+
+
+@rota.post("/analises/metricas")
+def analises_metricas(m: MetricaDoVideo) -> dict:
+    """O que o Julio lê no Studio 48 h depois, digitado no portal (um vídeo por vez)."""
+    from .servicos import analises, metricas
+    vid = _youtube_id(m.episodio_id)
+    data = (m.data or datetime.now().date().isoformat())[:10]
+    base = {"video_id": vid, "episodio_id": m.episodio_id, "data": data, "views": m.views,
+            "likes": m.likes, "comentarios": m.comentarios, "inscritos_ganhos": m.inscritos,
+            "ctr": (m.ctr / 100 if m.ctr is not None and m.ctr > 1 else m.ctr)}
+    if any(base[c] is not None for c in ("views", "likes", "comentarios", "inscritos_ganhos", "ctr")):
+        metricas.registrar([base])
+    analises.registrar_extra([{"video_id": vid, "data": data,
+                               **m.model_dump(exclude={"episodio_id", "data", "views", "likes",
+                                                       "comentarios", "inscritos", "ctr"})}])
+    return {"ok": True}
+
+
+@rota.post("/analises/curva")
+def analises_curva(c: CurvaDoVideo) -> dict:
+    from .servicos import analises
+    return {"ok": True, "pontos": analises.registrar_curva(_youtube_id(c.episodio_id), c.pontos)}
+
+
+@rota.get("/analises/experimento/{eid}")
+def analises_experimento(eid: int) -> dict:
+    from .servicos import analises
+    return {"experimento": analises.experimento(eid), "variaveis": list(analises.VARIAVEIS)}
+
+
+@rota.post("/analises/experimento/{eid}")
+def analises_gravar_experimento(eid: int, ficha: FichaExperimento) -> dict:
+    from .servicos import analises
+    dados = {k: v for k, v in ficha.model_dump().items() if v is not None}
+    return {"ok": True, "experimento": analises.gravar_experimento(eid, dados)}
+
+
+@rota.get("/analises/vizinhos")
+def analises_vizinhos(a: int, b: int) -> dict:
+    from .servicos import analises
+    return analises.vizinhos(a, b)
+
+
+@rota.post("/analises/sincronizar")
+async def analises_sincronizar(dias: int = 28) -> dict:
+    """Coleta pela YouTube Analytics API (precisa da autorização de leitura uma vez)."""
+    from .servicos import metricas_youtube
+    try:
+        return {"ok": True, **await asyncio.to_thread(metricas_youtube.sincronizar, dias)}
+    except metricas_youtube.SemAutorizacao as erro:
+        raise HTTPException(409, str(erro))
+
+
+@rota.get("/episodios/{eid}/conferencia")
+def episodio_conferencia(eid: int) -> dict:
+    """Laudo automático do último render (ritmo, close, tela parada, buraco de som, volume)."""
+    from .servicos import conferencia_video
+    for pasta in sorted(config.EPISODIOS.glob(f"ep{eid:03d}-*")):
+        laudo = conferencia_video.ler(pasta / "saida")
+        if laudo:
+            return {"conferencia": laudo}
+    return {"conferencia": None}

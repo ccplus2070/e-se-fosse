@@ -120,6 +120,120 @@ def planos_da_cena(cena: dict[str, Any], indice: int, duracao: float) -> list[Pl
     return [primeiro, segundo]
 
 
+# --------------------------------------------------------------------------- #
+# Ritmo de corte (aulas Criadores IA: ~13 coisas novas a cada 10 s, rosto em
+# close de 1/3 a 1/2 do tempo). Cada cena vira uma lista de TOMADAS curtas:
+# corta em toda fala nova e, dentro de uma fala longa, a cada ~1 s.
+# --------------------------------------------------------------------------- #
+
+TROCA_ALVO = 0.95       # segundos entre trocas de imagem
+TROCA_MAX = 1.35        # trecho maior que isso ganha corte no meio
+TROCA_MIN = 0.45        # nunca um plano menor que isso (vira pisca-pisca)
+
+
+@dataclass
+class Tomada:
+    """Um plano com começo e fim no relógio do vídeo."""
+    inicio: float
+    fim: float
+    plano: Plano
+    tipo: str               # "fala" (close em quem fala), "medio", "aberto"
+    foco: str | None = None  # nome de quem fica sozinho no close
+
+    def p(self, t: float) -> float:
+        return max(0.0, min(1.0, (t - self.inicio) / max(0.001, self.fim - self.inicio)))
+
+
+def _variante(tipo: str, k: int) -> Plano:
+    """Plano do tipo pedido, variando zoom e lado a cada tomada (nunca o mesmo quadro duas vezes)."""
+    lado = 1 if k % 2 else -1
+    if tipo == "fala":
+        z = 1.30 + 0.05 * (k % 3)
+        return Plano(z, z + 0.06, 0.50 + 0.02 * lado, 0.50 + 0.035 * lado, 0.90 + 0.02 * (k % 2), 0.5)
+    if tipo == "aberto":
+        return Plano(1.03, 1.08, 0.5 - 0.08 * lado, 0.5 + 0.04 * lado, 0.47, 0.5)
+    z = 1.06 + 0.05 * (k % 3)
+    return Plano(z, z + 0.05, 0.5 + 0.04 * lado, 0.5 + 0.06 * lado, 0.63, 0.6)
+
+
+def _fatiar(ini: float, fim: float) -> list[tuple[float, float]]:
+    """Corta um trecho em pedaços de ~TROCA_ALVO segundos (o último absorve a sobra)."""
+    dur = fim - ini
+    if dur <= TROCA_MAX:
+        return [(ini, fim)]
+    n = max(2, round(dur / TROCA_ALVO))
+    passo = dur / n
+    return [(ini + i * passo, ini + (i + 1) * passo) for i in range(n)]
+
+
+def tomadas_da_cena(cena: dict[str, Any], inicio: float, fim: float,
+                    falas: list[dict[str, Any]], encenada: bool, n_personagens: int) -> list[Tomada]:
+    """Planos curtos da cena inteira.
+
+    - Toda fala nova é um corte. Fala longa ganha corte a cada ~1 s.
+    - Quem fala aparece em close (sozinho) em metade das tomadas da fala; a outra
+      metade é o plano médio, para quem assiste ver a reação dos outros.
+    - Cena encenada (andar, objeto cruzando) não fecha no rosto: o corpo é a piada.
+      Ela alterna médio e aberto com zoom diferente, o que também conta como troca.
+    """
+    marcos = [inicio] + [fa["inicio"] for fa in falas if inicio < fa["inicio"] < fim] + [fim]
+    trechos: list[tuple[float, float, dict | None]] = []
+    for a, b in zip(marcos, marcos[1:]):
+        if b - a < 0.05:
+            continue
+        falante = next((fa for fa in falas if fa["inicio"] <= a + 0.01 < fa["fim"] + 0.3), None)
+        for x, y in _fatiar(a, b):
+            trechos.append((x, y, falante))
+    # pedaço curto demais gruda no anterior
+    juntos: list[list] = []
+    for x, y, fa in trechos:
+        if juntos and (y - x) < TROCA_MIN:
+            juntos[-1][1] = y
+        elif juntos and (juntos[-1][1] - juntos[-1][0]) < TROCA_MIN:
+            # o pedaço anterior era curto (respiro antes da 1ª fala): vira parte deste
+            juntos[-1] = [juntos[-1][0], y, fa]
+        else:
+            juntos.append([x, y, fa])
+
+    primeiro = cena.get("camera", "medio")
+    tomadas: list[Tomada] = []
+    k_por_fala: dict[int, int] = {}
+    for k, (x, y, fa) in enumerate(juntos):
+        if k == 0 and primeiro in ("aberto", "medio") and fa is None:
+            tipo = primeiro
+        elif encenada:
+            tipo = "aberto" if k % 3 == 2 else "medio"
+        elif fa is not None:
+            j = k_por_fala.get(id(fa), 0)
+            k_por_fala[id(fa)] = j + 1
+            # a 1ª tomada de cada fala é o close; depois alterna médio e close
+            tipo = "fala" if j % 2 == 0 else "medio"
+        else:
+            tipo = "medio" if k % 2 == 0 else "aberto"
+        foco = fa["personagem"] if (tipo == "fala" and fa is not None and n_personagens > 1) else None
+        tomadas.append(Tomada(x, y, _variante(tipo, k), tipo, foco))
+    return tomadas or [Tomada(inicio, fim, _variante("medio", 0), "medio")]
+
+
+def tomada_em(tomadas: list[Tomada], t: float) -> tuple[Tomada, int]:
+    for i, tm in enumerate(tomadas):
+        if t < tm.fim:
+            return tm, i
+    return tomadas[-1], len(tomadas) - 1
+
+
+def pulso(t: float, inicio: float, duracao: float = 0.35) -> float:
+    """0→1→0 rápido a partir de `inicio` (zoom de impacto na palavra forte)."""
+    x = (t - inicio) / duracao
+    if x < 0 or x > 1:
+        return 0.0
+    if x < 0.15:                      # entra seco
+        return x / 0.15
+    if x < 0.6:                       # segura
+        return 1.0
+    return 1.0 - _suave((x - 0.6) / 0.4)   # solta devagar
+
+
 def estado(planos: list[Plano], dentro: float) -> tuple[Plano, float, int]:
     """Qual plano está no ar e em que ponto dele estamos."""
     n = len(planos)
@@ -172,16 +286,14 @@ def recortar(fundo: Image.Image, largura: int, altura: int,
 # Movimento dos personagens
 # --------------------------------------------------------------------------- #
 
-def posicao_ator(i: int, total: int, acao: str, p: float, falando: bool) -> dict[str, float]:
+def posicao_ator(i: int, total: int, acao: str, p: float) -> dict[str, float]:
     """Onde o ator está e como ele mexe, no ponto p da cena."""
     # Composição fora do centro: o quadro fica mais vivo e sobra lugar
-    # para a legenda. Quem fala ganha o lado de maior peso.
+    # para a legenda. A marca no chão é fixa na troca de falante.
     base = {1: [0.42], 2: [0.30, 0.68], 3: [0.20, 0.47, 0.76],
             4: [0.16, 0.38, 0.62, 0.84]}
     xs = base.get(total, base[3])
     x = xs[i] if i < len(xs) else 0.5
-    if falando and total > 1:
-        x += 0.05 if x < 0.5 else -0.05
 
     y = 0.98
     escala = 1.0
@@ -190,7 +302,7 @@ def posicao_ator(i: int, total: int, acao: str, p: float, falando: bool) -> dict
     if acao == "atravessa":
         # entra por um lado e sai pelo outro, mas devagar: dá tempo de ler a cena
         lado = -1 if i % 2 else 1
-        x = 0.5 + lado * (0.34 - 0.68 * p) * (0.9 if falando else 1.0)
+        x = 0.5 + lado * (0.34 - 0.68 * p)
     elif acao == "caminha":
         x += math.sin(p * math.pi) * (0.05 if i % 2 == 0 else -0.05)
     elif acao == "pula":
@@ -203,8 +315,6 @@ def posicao_ator(i: int, total: int, acao: str, p: float, falando: bool) -> dict
     elif acao == "treme":
         x += math.sin(p * 26) * 0.008
 
-    if falando:
-        escala *= 1.05
     return {"x_rel": max(-0.25, min(1.25, x)), "y_rel": y,
             "escala": escala, "giro": giro}
 

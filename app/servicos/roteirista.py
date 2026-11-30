@@ -46,7 +46,19 @@ REGRAS DO CANAL (obrigatórias)
 - A primeira fala entra em seguida, sem cartela longa: o vídeo tem de começar acontecendo.
 - O título do feed ("titulo_feed") é a SITUAÇÃO, sem começar com "E se":
   "Seu professor repete a mesma frase? Ele é um NPC."
-- Nada de "inscreva-se" no meio do vídeo.
+- O titulo_feed tem até 50 caracteres e nenhum #.
+- Nada de "inscreva-se" no meio do vídeo, nem "obrigado por assistir" no fim, nem
+  aviso de que o vídeo vai acabar: quem assiste vai embora nesse segundo.
+- A PRIMEIRA fala lê a pergunta do título em voz alta ("E se a sua mãe virasse
+  admin da casa?"): quem chega pelo feed entende em 1 segundo.
+- Estrutura que segura até o fim: pergunta → 3 a 5 degraus de escalada, cada um
+  mais absurdo que o anterior (pode ser "Dia 1, Dia 2, Dia 3…") → virada → uma
+  segunda virada curta no fim.
+- Tema com porta de entrada: UMA pessoa que todo mundo conhece (mãe, pai, avó,
+  professora, irmão, vizinho) + UM verbo simples. Quem não é do nicho tem de
+  entender a graça sem explicação; nada de piada que só gamer entende.
+- O pedido de comentário é UMA palavra em MAIÚSCULA ligada à piada ("Comenta
+  PASTEL"), de preferência como brincadeira da própria história.
 - Cada cena tem no máximo 3 personagens e no máximo 3 falas.
 - Cada fala tem no máximo 14 palavras: é legenda na tela.
 - Toda fala tem uma ação física visível no campo "acao_visual" (em INGLÊS, até
@@ -76,6 +88,7 @@ Responda SOMENTE com um JSON válido, sem comentário e sem texto fora do JSON:
     {"id": 1,
      "cenario": "<um de: {CENARIOS}, ou o id de um cenário novo declarado em novos_cenarios>",
      "hora": "dia|tarde|roxo|noite",
+     "ambiente_sonoro": "<opcional: escola|sala-de-aula|recreio|rua|casa|praca|quarto|noite>",
      "camera": "close|medio|aberto",
      "descricao_visual": "o que acontece na cena, uma frase em português",
      "arte": [{"personagem": "<nome>",
@@ -84,6 +97,10 @@ Responda SOMENTE com um JSON válido, sem comentário e sem texto fora do JSON:
                           "towers on the shoulders, a door on the belly) and the objects "
                           "they carry. One sentence."}],
      "personagens": [{"nome": "<nome>", "emocao": "<um de: %(emocoes)s>"}],
+     "acoes": [{"personagem": "<nome>", "movimento": "andar", "inicio": 0.1,
+                "fim": 0.55, "dx": 0.25}],
+     "objetos_cena": [{"objeto": "<id da biblioteca>", "inicio": 0.2, "fim": 0.8,
+                       "x": 0.4, "y": 0.8, "x_final": 0.65, "y_final": 0.9}],
      "falas": [{"personagem": "<nome>", "texto": "fala curta",
                 "emocao": "<emoção>",
                 "acao_visual": "o que o corpo faz, em INGLÊS: eating a banana",
@@ -95,7 +112,9 @@ Responda SOMENTE com um JSON válido, sem comentário e sem texto fora do JSON:
      "piada": false}
   ],
   "pergunta": "pergunta ao público de uma palavra",
-  "comentario": "Comenta XXX",
+  "comentario": "Comenta PALAVRA (uma palavra só, em MAIÚSCULA)",
+  "comentario_fixado": "pergunta para fixar nos comentários, que obriga a escolher um lado",
+  "titulos_teste": ["3 títulos para o teste A/B do YouTube, até 50 caracteres, sem #: o titulo_feed, um que começa com 'E se' e um com UMA palavra em MAIÚSCULA"],
   "gancho": "Próximo: e se ...?",
   "capas": [{"texto": "ATÉ 4 PALAVRAS", "personagem": "<nome>"}],
   "hashtags": ["#animação", "#escola", "#humor"],
@@ -139,6 +158,12 @@ Se a história se passa num LUGAR que não está na lista de cenários, declare 
 desenha uma vez e guarda na biblioteca para os próximos episódios. Prefira um cenário que já
 existe quando ele servir. Se não precisar, deixe a lista vazia.
 
+ENCENAÇÃO: quando a história depende de ação física, use "acoes" com o nome do ator,
+o movimento do catálogo ({MOVIMENTOS}) e início/fim como frações entre 0 e 1 do tempo
+da cena. Cada ator pode agir enquanto outro fala. Só marque quem realmente age.
+Use dx e dy opcionais para deslocamento relativo ao quadro. Para um objeto fora da mão,
+use "objetos_cena" com o id, intervalo, x/y (posição da base) e posição final. Reutilize
+o mesmo id da biblioteca. Omita essas listas quando não houver ação independente.
 OBJETO NA MÃO: quando o personagem usa um objeto (come uma banana, lê um livro, segura a
 varinha), ponha o id em "objeto" na fala; ele segura o objeto a cena inteira. Objeto que não
 está na lista vai em "novos_objetos" (no máximo 3 por episódio): o estúdio desenha uma vez e
@@ -210,15 +235,23 @@ def montar_prompt(tema: str, personagens: list[dict[str, Any]], *,
         f"ELENCO DISPONÍVEL (use só estes nomes):\n{_ficha_elenco(personagens)}\n"
         f"{historico}\n\n"
         f"PILAR: {pilar}\nTEMA: {pedido}\n\n{forma}\n\n"
+        + "Antes de entregar, releia o episódio como uma sequência de causa e consequência. "
+        "Mostre o desejo do protagonista no gancho. Cada tentativa muda a situação seguinte. "
+        "Faça a virada aproveitar algo apresentado antes. Dê a cada personagem uma intenção "
+        "e uma fala que combine com sua personalidade. Evite narrar o que o desenho já mostra. "
+        "Mantenha os objetos e as transformações coerentes entre os planos. Na arte vertical, "
+        "posicione o detalhe importante do cenário perto da ação. Use efeito de tela e som "
+        "no instante em que reforçam uma ação visível.\n"
         + _estrutura())
 
 
 def _estrutura() -> str:
     """O formato do JSON com as bibliotecas de hoje (cenários, objetos e efeitos que já existem)."""
-    from .vetor import efeitos, objetos
+    from .vetor import efeitos, movimentos, objetos
     return (ESTRUTURA.replace("{CENARIOS}", "|".join(cenarios_validos()))
             .replace("{OBJETOS}", "|".join(sorted(objetos.catalogo())) or "(nenhum ainda)")
-            .replace("{EFEITOS}", "|".join(efeitos.EFEITOS)))
+            .replace("{EFEITOS}", "|".join(efeitos.EFEITOS))
+            .replace("{MOVIMENTOS}", "|".join(movimentos.MOVIMENTOS)))
 
 
 # --------------------------------------------------------------------------- #
@@ -316,6 +349,60 @@ def _sem_nomes(texto: str, nomes_validos: set[str]) -> str:
         texto = re.sub(rf"\b{re.escape(nome)}\b", "the other kid", texto,
                        flags=re.IGNORECASE)
     return texto
+
+
+def _sem_acento(texto: str) -> str:
+    import unicodedata
+    t = unicodedata.normalize("NFKD", str(texto).lower())
+    return "".join(c for c in t if not unicodedata.combining(c))
+
+
+def conferir_boas_praticas(roteiro: dict) -> list[str]:
+    """Regras das aulas (título, 1ª fala, comentário de uma palavra, títulos do A/B).
+
+    Conserta o que dá sem inventar conteúdo e devolve avisos do resto."""
+    import re as _re
+    avisos: list[str] = []
+    feed = str(roteiro.get("titulo_feed") or "")
+    if "#" in feed:
+        roteiro["titulo_feed"] = feed = _re.sub(r"\s*#\S+", "", feed).strip()
+        avisos.append("tirei # do titulo_feed (título sem hashtag)")
+    if len(feed) > 50:
+        avisos.append(f"titulo_feed com {len(feed)} caracteres (ideal até 50: o começo é o que aparece)")
+    # a pergunta do título é dita logo na 1ª fala
+    primeira = next((f for c in roteiro.get("cenas", []) for f in c.get("falas", [])), None)
+    if primeira:
+        chave = [p for p in _re.findall(r"[a-z]{4,}", _sem_acento(roteiro.get("titulo", "")))
+                 if p not in ("fosse", "voce", "seria", "tivesse", "virasse")]
+        dita = _sem_acento(primeira.get("texto", ""))
+        if chave and not any(p in dita for p in chave):
+            avisos.append("a 1ª fala não lê a pergunta do título (quem chega pelo feed precisa entender em 1 s)")
+    # comentário de UMA palavra
+    comentario = str(roteiro.get("comentario") or "")
+    palavras = _re.findall(r"[A-Za-zÀ-ÿ0-9]+", comentario)
+    if comentario and not any(len(p) > 1 and p.isupper() for p in palavras):
+        if palavras and len(palavras) <= 3:
+            ultima = palavras[-1]
+            roteiro["comentario"] = comentario.replace(ultima, ultima.upper(), 1)
+            avisos.append(f"pus em MAIÚSCULA a palavra do comentário ({ultima.upper()})")
+        else:
+            avisos.append("o comentário pedido não é uma palavra só em MAIÚSCULA")
+    texto_todo = _sem_acento(" ".join(f.get("texto", "") for c in roteiro.get("cenas", [])
+                                      for f in c.get("falas", [])))
+    if "obrigad" in texto_todo and "assist" in texto_todo:
+        avisos.append("tem \"obrigado por assistir\": no Short, isso é o segundo em que a pessoa sai")
+    # 3 títulos para o teste A/B do YouTube
+    testes = [str(t).strip() for t in (roteiro.get("titulos_teste") or []) if str(t).strip()]
+    testes = [_re.sub(r"\s*#\S+", "", t).strip()[:70] for t in testes]
+    if feed and feed not in testes:
+        testes.insert(0, feed)
+    titulo = str(roteiro.get("titulo") or "").strip()
+    if titulo and titulo not in testes and len(testes) < 3:
+        testes.append(titulo)
+    roteiro["titulos_teste"] = testes[:3]
+    if len(roteiro["titulos_teste"]) < 3:
+        avisos.append("menos de 3 títulos para o teste A/B")
+    return avisos
 
 
 def conferir(roteiro: dict, nomes_validos: set[str]) -> dict[str, Any]:
@@ -472,6 +559,7 @@ def conferir(roteiro: dict, nomes_validos: set[str]) -> dict[str, Any]:
     if not roteiro.get("hashtags"):
         roteiro["hashtags"] = ["#animação", "#escola", "#humor"]
     roteiro["hashtags"] = [str(h).strip() for h in roteiro["hashtags"] if str(h).strip()][:5]
+    avisos += conferir_boas_praticas(roteiro)
 
     return {"ok": not erros, "erros": erros, "avisos": avisos,
             "falas_personagem": falas_personagem, "falas_narrador": falas_narrador}
@@ -543,6 +631,10 @@ async def escrever(tema: str, personagens: list[dict[str, Any]], *, pilar: str =
         inventados = novos_personagens(roteiro, nomes)
         roteiro["novos_personagens"] = inventados
         rel = conferir(roteiro, nomes | {p["nome"] for p in inventados})
+        cortes = [aviso for aviso in rel["avisos"] if "fala encurtada" in aviso]
+        if cortes and n + 1 < tentativas:
+            prompt += "\n\nReescreva as falas longas mantendo frases completas e a piada. " + "; ".join(cortes)
+            continue
         if rel["ok"]:
             roteiro["_revisao"] = rel
             return roteiro

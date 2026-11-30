@@ -158,3 +158,77 @@ def test_consultar_filtra_por_personagem():
     banco.iniciar()
     r = banco_imagens.consultar(personagem="Mel")
     assert r["itens"] and all(i["personagem"] == "Mel" for i in r["itens"])
+
+def test_mexer_objeto_move_braco_sem_deslocar_os_pes():
+    from app.servicos import diretor
+
+    fala = {"texto": "Calma!", "acao_visual": "stirring with a broom"}
+    assert diretor.dirigir_fala(fala, {})["movimento"] == "mexer"
+    duracao = movimentos.MOVIMENTOS["mexer"]["duracao"]
+    repouso = movimentos.pose("mexer", 0)
+    ativa = movimentos.pose("mexer", duracao * 0.43)
+    assert ativa["braco_d_sup"]["r"] != repouso["braco_d_sup"]["r"]
+    assert not {"raiz", "perna_e", "perna_d"}.intersection(ativa)
+    assert movimentos.pose("mexer", duracao) == repouso
+
+
+def test_catalogo_persistido_em_sqlite(cliente):
+    banco.iniciar()
+    dados = banco.listar_movimentos()
+    assert dados == movimentos.MOVIMENTOS
+    assert dados["mexer"]["ajustar_a_fala"] is True
+    assert cliente.get("/api/vetor/movimentos").json()["movimentos"] == dados
+
+def test_boca_vetorial_responde_ao_wav_e_fecha_na_pausa(tmp_path, monkeypatch):
+    import wave
+
+    from app.servicos import montagem, produtor
+
+    arquivo = tmp_path / "fala.wav"
+    amostras = montagem.TAXA // 50
+    with wave.open(str(arquivo), "wb") as wav:
+        wav.setparams((1, 2, montagem.TAXA, 0, "NONE", "not compressed"))
+        wav.writeframes(b"\x00\x00" * amostras + b"\x00\x40" * amostras * 3)
+    fala = {"arquivo": arquivo, "inicio": 2.0}
+    cache = {}
+    formas = []
+    monkeypatch.setattr(render, "imagem", lambda *args, **kwargs: formas.append(args[4]))
+    for t in (2.005, 2.045, 2.105):
+        nivel = produtor._nivel_da_fala(fala, t, cache)
+        render.quadro_do_ator("Leo", "fala", 0.0, t, "neutro", True, nivel_boca=nivel)
+    assert formas == ["X", "A", "X"]
+    assert len(cache) == 1
+
+def test_ouvir_voz_selecionada_antes_de_salvar(cliente, monkeypatch):
+    from app.servicos import voz
+
+    personagem = next(p for p in cliente.get("/api/personagens").json() if p["nome"] == "L\u00e9o")
+    pid = personagem["id"]
+    assert personagem["tem_voz"] and not personagem["tem_referencia_voz"]
+    assert personagem["voz_disponivel"]
+    opcao = "pt-BR-FranciscaNeural"
+
+    async def falar(texto, perfil, destino, **kw):
+        assert kw["provedor"] == "edge"
+        destino.parent.mkdir(parents=True, exist_ok=True)
+        destino.write_bytes(b"ID3amostra")
+        return {"provedor": "edge", "voz": voz.voz_edge_do_perfil(perfil)}
+
+    monkeypatch.setattr(voz, "falar", falar)
+    r = cliente.post(f"/api/personagens/{pid}/ouvir", json={"texto": "Oi!", "voz_edge": opcao})
+    assert r.status_code == 200
+    assert r.json()["voz"] == opcao
+    assert cliente.get(r.json()["url"]).content == b"ID3amostra"
+    assert next(p for p in cliente.get("/api/personagens").json() if p["id"] == pid)["voz_edge"] == ""
+    assert cliente.patch(f"/api/personagens/{pid}", json={"voz_edge": opcao}).json()["voz_edge"] == opcao
+
+
+def test_sequencia_e_catalogada_em_ordem_numerica(cliente):
+    from app import config
+
+    pasta = config.PERSONAGENS / "leo"
+    pasta.mkdir(parents=True, exist_ok=True)
+    for n in (10, 2, 1):
+        (pasta / f"seq-erguer-braco-{n}.png").write_bytes(b"")
+    lista = cliente.get("/api/agente/biblioteca").json()["sequencias_imagem"]["L\u00e9o"]
+    assert [q.rsplit("-", 1)[-1] for q in lista[0]["quadros"]] == ["1.png", "2.png", "10.png"]

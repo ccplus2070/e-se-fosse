@@ -47,6 +47,22 @@ def ffmpeg() -> str:
         return achado
 
 
+# Prazo de cada chamada do ffmpeg. A fila roda um trabalho por vez; sem prazo,
+# um ffmpeg pendurado deixava a produção parada para sempre.
+TEMPO_FFMPEG = 900       # converter, mixar e gravar
+TEMPO_MEDICAO = 180      # loudness: só decodifica, não grava
+
+
+def _rodar_ffmpeg(cmd: list[str], tempo: int = TEMPO_FFMPEG,
+                  **kwargs: Any) -> subprocess.CompletedProcess:
+    """Roda o ffmpeg com prazo, para a fila não esperar um processo pendurado."""
+    try:
+        return subprocess.run(cmd, timeout=tempo, **kwargs)
+    except subprocess.TimeoutExpired as erro:
+        raise RuntimeError(f"o ffmpeg passou de {tempo}s e foi interrompido "
+                           f"(saída: {cmd[-1]})") from erro
+
+
 # --------------------------------------------------------------------------- #
 # Tipografia
 # --------------------------------------------------------------------------- #
@@ -96,6 +112,56 @@ def _quebrar(texto: str, fonte, largura_max: int, d: ImageDraw.ImageDraw) -> lis
     if atual:
         linhas.append(atual)
     return linhas
+
+
+def _coracao(d: ImageDraw.ImageDraw, cx: float, cy: float, r: float, cor) -> None:
+    d.ellipse((cx - r, cy - r * 0.8, cx, cy + r * 0.2), fill=cor)
+    d.ellipse((cx, cy - r * 0.8, cx + r, cy + r * 0.2), fill=cor)
+    d.polygon([(cx - r * 0.98, cy - r * 0.15), (cx + r * 0.98, cy - r * 0.15), (cx, cy + r * 1.05)], fill=cor)
+
+
+def painel_comentario(quadro: Image.Image, f: "Formato", palavra: str, segundos: float,
+                      canal: str = "E Se Fosse?") -> Image.Image:
+    """Painel de comentário que sobe e "digita" a palavra pedida (CTA do fim do Short).
+
+    0–0,35 s sobe da borda; depois cada letra entra a cada 0,12 s com cursor
+    piscando; quando a palavra termina, um coração aparece no canto."""
+    largura = int(f.largura * (0.84 if f.vertical else 0.48))
+    altura = int(f.altura * (0.12 if f.vertical else 0.20))
+    x = (f.largura - largura) // 2
+    # no meio: a pergunta fica no alto e o mascote embaixo
+    alvo_y = int(f.altura * (0.43 if f.vertical else 0.40))
+    sobe = min(1.0, max(0.0, segundos / 0.35))
+    sobe = 1 - (1 - sobe) ** 3
+    y = int(f.altura + (alvo_y - f.altura) * sobe)
+
+    base = quadro.convert("RGBA")
+    camada = Image.new("RGBA", base.size, (0, 0, 0, 0))
+    d = ImageDraw.Draw(camada)
+    raio = int(altura * 0.22)
+    d.rounded_rectangle((x + 8, y + 10, x + largura + 8, y + altura + 10), raio, fill=(0, 0, 0, 90))
+    d.rounded_rectangle((x, y, x + largura, y + altura), raio, fill=(255, 255, 255, 250),
+                        outline=(26, 26, 26, 255), width=max(3, altura // 40))
+    av = int(altura * 0.56)
+    ax, ay = x + int(altura * 0.22), y + (altura - av) // 2
+    d.ellipse((ax, ay, ax + av, ay + av), fill=(255, 212, 59, 255), outline=(26, 26, 26, 255), width=3)
+    d.text((ax + av / 2, ay + av / 2), "?", font=_fonte(int(av * 0.62)), fill=(26, 26, 26), anchor="mm")
+
+    tx = ax + av + int(altura * 0.18)
+    d.text((tx, y + altura * 0.30), f"@voce · {canal}", font=_fonte(int(altura * 0.17), negrito=False),
+           fill=(110, 110, 110), anchor="lm")
+    digitar = max(0.0, segundos - 0.45)
+    n = min(len(palavra), int(digitar / 0.12))
+    texto = palavra[:n]
+    cursor = "|" if (n < len(palavra) or int(segundos * 2.5) % 2 == 0) else ""
+    fonte = _fonte_que_cabe(d, palavra + "|", int(altura * 0.36), largura - (tx - x) - int(altura * 0.6))
+    d.text((tx, y + altura * 0.66), texto + cursor, font=fonte, fill=(26, 26, 26), anchor="lm")
+    if n >= len(palavra) and palavra:
+        pop = min(1.0, (digitar - len(palavra) * 0.12) / 0.2)
+        r = altura * 0.13 * (0.6 + 0.4 * pop)
+        _coracao(d, x + largura - altura * 0.30, y + altura * 0.52, r, (235, 64, 90, 255))
+    base.alpha_composite(camada)
+    return base.convert("RGB")
 
 
 # --------------------------------------------------------------------------- #
@@ -212,7 +278,7 @@ def _distancia(a, b) -> int:
 # O contorno branco usa filtro de máximo, que é caro. Como a peça redimensionada
 # se repete entre quadros, o resultado fica guardado.
 _cache_contorno: dict[tuple, Image.Image] = {}
-_cache_peca: dict[tuple, Image.Image] = {}
+_cache_peca: dict[tuple, tuple[Image.Image, Image.Image]] = {}
 
 
 def _com_contorno(peca: Image.Image, espessura: int) -> Image.Image:
@@ -241,18 +307,22 @@ def compor_quadro(f: Formato, fundo: Image.Image, atores: list[dict[str, Any]],
 
     for ator in atores:
         img: Image.Image = ator["imagem"]
-        escala = ator.get("escala", 1.0) * (1 + 0.012 * math.sin(t * 2.2 + ator.get("fase", 0)))
+        escala = ator.get("escala", 1.0)
         # Squash & stretch: estica e achata sem trocar o desenho nem o traço.
         escala_y = escala * ator.get("escala_y", 1.0)
         alvo_h = max(1, int(f.altura * ator.get("altura_rel", 0.45) * escala_y))
         alvo_w = max(1, int(img.width * alvo_h / img.height * ator.get("escala_x", 1.0)))
         chave_peca = (id(img), alvo_w, alvo_h)
-        peca = _cache_peca.get(chave_peca)
-        if peca is None:
+        cacheada = _cache_peca.get(chave_peca)
+        if cacheada is None:
             peca = img.resize((alvo_w, alvo_h), Image.LANCZOS)
-            if len(_cache_peca) > 300:
+            if len(_cache_peca) >= 96:
                 _cache_peca.clear()
-            _cache_peca[chave_peca] = peca
+            # Mantém a origem viva enquanto seu id é usado como chave.
+            _cache_peca[chave_peca] = (img, peca)
+        else:
+            _, peca = cacheada
+        margem = 0
         if ator.get("giro"):
             # gira em volta do pé, não do centro: senão o personagem desliza
             margem = int(max(alvo_w, alvo_h) * 0.12)
@@ -263,10 +333,8 @@ def compor_quadro(f: Formato, fundo: Image.Image, atores: list[dict[str, Any]],
             alvo_w, alvo_h = peca.size
         if ator.get("contorno"):
             peca = _com_contorno(peca, 7)
-        # o vetor já respira e pula pelo esqueleto: não soma o balanço genérico
-        pulo = 0 if ator.get("vetor") else int(abs(math.sin(t * 2.4 + ator.get("fase", 0))) * f.altura * 0.006)
         x = int(f.largura * ator.get("x_rel", 0.5) - alvo_w / 2 + tremida)
-        y = int(f.altura * ator.get("y_rel", 0.78) - alvo_h - pulo)
+        y = int(f.altura * ator.get("y_rel", 0.78) - alvo_h)
         if ator.get("pode_sair"):
             # objeto atravessando: pode entrar e sair pelas laterais
             pass
@@ -279,6 +347,7 @@ def compor_quadro(f: Formato, fundo: Image.Image, atores: list[dict[str, Any]],
             y = min(y, int(f.altura * ator.get("y_rel", 0.78)) - alvo_h)
             if y + alvo_h > f.altura:
                 y = f.altura - alvo_h
+        y += margem  # compensa a folga inferior da rotação em torno dos pés
         quadro.alpha_composite(peca, (max(-alvo_w, x), max(-alvo_h, y)))
         # Onde o desenho está de verdade dentro da imagem (o vetor tem folga
         # em volta para pulo e braço): é o que a legenda evita e onde vai a etiqueta.
@@ -408,8 +477,8 @@ def _ler_wav(caminho: Path) -> np.ndarray:
 
 def mp3_para_wav(origem: Path, destino: Path) -> Path:
     destino.parent.mkdir(parents=True, exist_ok=True)
-    subprocess.run([ffmpeg(), "-y", "-loglevel", "error", "-i", str(origem),
-                    "-ar", str(TAXA), "-ac", "1", str(destino)], check=True)
+    _rodar_ffmpeg([ffmpeg(), "-y", "-loglevel", "error", "-i", str(origem),
+                   "-ar", str(TAXA), "-ac", "1", str(destino)], check=True)
     return destino
 
 
@@ -431,13 +500,16 @@ class Mixer:
             self.dados = np.pad(self.dados, (0, fim - len(self.dados)))
         self.dados[ini:fim] += onda * volume
 
-    def em_loop(self, onda: np.ndarray, inicio: float, fim: float, volume: float) -> None:
+    def em_loop(self, onda: np.ndarray, inicio: float, fim: float, volume: float,
+                rampa_s: float = 0.5) -> None:
         if len(onda) == 0:
             return
         total = int(TAXA * (fim - inicio))
+        if total <= 0:
+            return
         repetido = np.tile(onda, int(total / len(onda)) + 1)[:total]
-        # suaviza entrada e saída
-        rampa = min(len(repetido) // 8, TAXA // 2)
+        # suaviza entrada e saída (curta quando é emenda entre cenas: sem "buraco")
+        rampa = min(len(repetido) // 8, int(TAXA * rampa_s))
         if rampa > 0:
             repetido[:rampa] *= np.linspace(0, 1, rampa)
             repetido[-rampa:] *= np.linspace(1, 0, rampa)
@@ -461,10 +533,10 @@ class Mixer:
 
 def _loudness(caminho: Path) -> float | None:
     """Loudness integrado (LUFS) do arquivo, medido pelo loudnorm."""
-    r = subprocess.run(
+    r = _rodar_ffmpeg(
         [ffmpeg(), "-hide_banner", "-i", str(caminho),
          "-af", "loudnorm=print_format=json", "-f", "null", "-"],
-        capture_output=True, text=True)
+        tempo=TEMPO_MEDICAO, capture_output=True, text=True)
     ini, fim = r.stderr.rfind("{"), r.stderr.rfind("}")
     if ini < 0 or fim <= ini:
         return None
@@ -483,10 +555,10 @@ def normalizar_audio(origem: Path, destino: Path, alvo: float = -14.0) -> Path:
     import json as _json
 
     filtro = f"loudnorm=I={alvo}:TP=-1.5:LRA=11"
-    medicao = subprocess.run(
+    medicao = _rodar_ffmpeg(
         [ffmpeg(), "-hide_banner", "-i", str(origem),
          "-af", f"{filtro}:print_format=json", "-f", "null", "-"],
-        capture_output=True, text=True)
+        tempo=TEMPO_MEDICAO, capture_output=True, text=True)
     texto = medicao.stderr
     ini, fim = texto.rfind("{"), texto.rfind("}")
     if ini < 0 or fim <= ini:
@@ -497,7 +569,7 @@ def normalizar_audio(origem: Path, destino: Path, alvo: float = -14.0) -> Path:
                 f":measured_thresh={dados['input_thresh']}"
                 f":offset={dados['target_offset']}:linear=true")
     destino.parent.mkdir(parents=True, exist_ok=True)
-    subprocess.run(
+    _rodar_ffmpeg(
         [ffmpeg(), "-y", "-loglevel", "error", "-i", str(origem),
          "-af", aplicado, "-ar", str(TAXA), "-ac", "1", str(destino)],
         check=True)
@@ -512,7 +584,7 @@ def normalizar_audio(origem: Path, destino: Path, alvo: float = -14.0) -> Path:
         if abs(diferenca) < 0.4:
             break
         ajuste = destino.with_name(destino.stem + "-ajuste.wav")
-        subprocess.run(
+        _rodar_ffmpeg(
             [ffmpeg(), "-y", "-loglevel", "error", "-i", str(destino),
              "-af", f"volume={diferenca:.2f}dB,alimiter=limit=0.841:level=false",
              "-ar", str(TAXA), "-ac", "1", str(ajuste)], check=True)

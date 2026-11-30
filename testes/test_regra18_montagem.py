@@ -186,3 +186,63 @@ def test_desenhista_repassa_erro_de_licenca():
         raise imagem_ia.ErroLicencaImagem("não comercial")
     with pytest.raises(imagem_ia.ErroLicencaImagem):
         desenhista.desenhar(desenhista.Pedido("cenario", "x", config.DADOS / "c.png"), gerar=gerar)
+
+
+def test_ator_em_imagem_tem_pe_firme_sem_acao():
+    fundo = Image.new("RGB", (720, 1280))
+    formato = montagem.Formato("short", 720, 1280)
+    ator = {"imagem": Image.new("RGBA", (60, 100), (255, 0, 0, 255))}
+    quadros = [montagem.compor_quadro(formato, fundo, [ator], t=t)
+               for t in (0.0, 0.3, 0.6)]
+    assert len({quadro.tobytes() for quadro in quadros}) == 1
+
+
+def test_pulo_da_fala_tem_um_apice_e_volta_a_pose_neutra():
+    from app.servicos.diretor import movimento_do_ator
+
+    inicio = movimento_do_ator("pular", 0)
+    assert inicio == movimento_do_ator("pular", 1)
+    assert inicio["y"] == 0
+    assert movimento_do_ator("pular", 0.5)["y"] < movimento_do_ator("pular", 0.25)["y"] < 0
+    assert movimento_do_ator("reacao", 0.125, reacao=True)["y"] == 0
+
+def test_encenacao_move_ator_calado_e_objeto_sem_sumir_no_close(monkeypatch):
+    from app.servicos.vetor import escolha, objetos
+
+    roteiro = _roteiro()
+    cena = roteiro["cenas"][0]
+    cena["personagens"].append({"nome": "Mel"})
+    cena["acoes"] = [{"personagem": "Mel", "movimento": "andar", "inicio": 0.1,
+                       "fim": 0.9, "dx": 0.2}]
+    cena["objetos_cena"] = [{"objeto": "bola", "inicio": 0.1, "fim": 0.8, "x": 0.2, "x_final": 0.8}]
+    pasta = _preparar_desenhos()
+    monkeypatch.setattr(escolha, "tipos", lambda: {})
+    monkeypatch.setattr(objetos, "carregar", lambda id_: {
+        "w": 10, "h": 10, "svg": '<circle cx="5" cy="5" r="5" fill="red"/>',
+    })
+
+    quadros = []
+
+    def compor(f, fundo, atores, **kw):
+        quadros.append(atores)
+        return Image.new("RGB", (f.largura, f.altura))
+
+    monkeypatch.setattr(montagem, "compor_quadro", compor)
+    list(produtor.render_formato(roteiro, _linha(roteiro), {}, PEQUENO, fps=10, pasta=pasta))
+    quadros = [a for a in quadros if a]
+    assert all([a["etiqueta"] for a in q[:2]] == ["L\u00e9o", "Mel"] for q in quadros)
+    assert len({q[0]["x_rel"] for q in quadros}) == 1
+    assert quadros[-1][1]["x_rel"] - quadros[0][1]["x_rel"] == pytest.approx(0.2)
+    assert quadros[-1][2]["x_rel"] == pytest.approx(0.8)
+    assert any(len(q) == 3 and 0.2 < q[2]["x_rel"] < 0.8 for q in quadros)
+
+
+def test_encenacao_recusa_acoes_sobrepostas_para_o_mesmo_ator():
+    from app.servicos import conformidade
+
+    roteiro = _roteiro()
+    roteiro["cenas"][0]["acoes"] = [
+        {"personagem": "L\u00e9o", "movimento": "andar", "inicio": 0.1, "fim": 0.8},
+        {"personagem": "L\u00e9o", "movimento": "cair", "inicio": 0.6, "fim": 0.9},
+    ]
+    assert "encenacao" in conformidade.conferir_roteiro(roteiro)["reprovadas"]

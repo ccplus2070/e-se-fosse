@@ -13,10 +13,23 @@ from typing import Any
 
 from PIL import Image
 
-from . import boneco_arte, movimentos, personagens
+from . import boneco_arte, fala as fonemas, movimento_arte, movimentos, personagens
 
 VIEWBOX = (-180, -140, 760, 760)    # cabe o pulo, o braço levantado e o corpo deitado
 FPS_CACHE = 30
+
+
+def _chao(esqueleto: dict[str, Any]) -> dict[str, float]:
+    """Chão do esqueleto simplificado (pivô do quadril + comprimento da perna)."""
+    perna = movimentos.PERNA if esqueleto is personagens.ESQUELETO_HUMANO else 92.0
+    return {"x": esqueleto["raiz"]["pivo"][0], "y": esqueleto["raiz"]["pivo"][1] + perna,
+            "raio": 0.5 * perna, "perna": perna, "escala": 1.0}
+
+
+def _sombra_svg(pose: dict[str, dict[str, float]], esqueleto: dict[str, Any]) -> str:
+    sm = movimentos.sombra(pose, _chao(esqueleto))
+    return (f'<ellipse cx="{sm["cx"]:.1f}" cy="{sm["cy"]:.1f}" rx="{sm["rx"]:.1f}" '
+            f'ry="{sm["ry"]:.1f}" fill="#000" opacity="{sm["opacidade"]:.2f}"/>')
 
 
 def boneco_da_arte(nome: str) -> dict[str, Any] | None:
@@ -31,6 +44,14 @@ def _transformar(pivo: tuple[float, float], p: dict[str, float]) -> str:
             f'scale({p.get("sx", 1):.4f},{p.get("sy", 1):.4f})')
 
 
+def _braco_alternativo(nome: str, movimento: str, segundos: float, objeto: str | None) -> dict | None:
+    if objeto or movimento not in movimento_arte.POSES:
+        return None
+    from ..produtor import apelido
+    return movimento_arte.peca_no_tempo(
+        movimento_arte.carregar(apelido(nome), movimento), movimento, segundos)
+
+
 def svg(nome: str, movimento: str = "parado", segundos: float = 0.0, expressao: str = "neutro",
         boca: str | None = None, piscando: bool = False, pose_extra: dict | None = None,
         objeto: str | None = None, efeito: tuple[str, float] | None = None) -> str:
@@ -42,14 +63,26 @@ def svg(nome: str, movimento: str = "parado", segundos: float = 0.0, expressao: 
     boneco = boneco_da_arte(nome)
     if boneco is not None:              # arte original vetorizada (traço do canal) vence o simplificado
         from . import objetos
-        return boneco_arte.svg(boneco, pose, expressao, boca, objetos.carregar(objeto), efeito)
+        gesto = movimentos.MOVIMENTOS[movimentos.nome_do_movimento(movimento)]
+        marco = gesto.get("solta_objeto_em")
+        soltura = None
+        if objeto and marco is not None:
+            progresso = segundos / gesto["duracao"]
+            if progresso >= marco:
+                soltura = (movimentos.pose(movimento, gesto["duracao"] * marco),
+                           min(1.0, (progresso - marco) / (1 - marco)))
+        braco = _braco_alternativo(nome, movimentos.nome_do_movimento(movimento), segundos, objeto)
+        return boneco_arte.svg(boneco, pose, expressao, boca, objetos.carregar(objeto), efeito, soltura, braco)
     s = personagens.spec(nome)
     if s is None:
         raise KeyError(f"{nome} não tem versão vetorial")
     esqueleto = personagens.ESQUELETOS.get(s.get("esqueleto", "humano"), personagens.ESQUELETO_HUMANO)
     pecas = personagens.partes(s)
     boca = boca or personagens.BOCA_DA_EXPRESSAO.get(expressao, "X")
-    cara = personagens.rosto(s, expressao, piscando, boca)
+    # olhar e sobrancelha saem da própria pose: o rosto acompanha o gesto
+    atuacao = movimentos.rosto(pose)
+    cara = personagens.rosto(s, expressao, piscando, boca,
+                             tuple(atuacao["olhar"]), atuacao["sobrancelha"])
     pecas["cabeca"] = pecas.get("cabeca", "").replace("{ROSTO}", cara).replace("{ROSTO_CAO}", cara)
 
     def grupo(osso: str, dentro: str) -> str:
@@ -61,13 +94,15 @@ def svg(nome: str, movimento: str = "parado", segundos: float = 0.0, expressao: 
     tronco = grupo("tronco", braco_d + pecas.get("tronco", "") + braco_e + cabeca)
     raiz = grupo("raiz", grupo("perna_d", pecas.get("perna_d", "")) +
                  grupo("perna_e", pecas.get("perna_e", "")) + tronco)
+    sombra = _sombra_svg(pose, esqueleto)
     x, y, w, h = VIEWBOX
     return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="{x} {y} {w} {h}" '
-            f'width="{w}" height="{h}">{raiz}</svg>')
+            f'width="{w}" height="{h}">{sombra}{raiz}</svg>')
 
 
 _cache: "OrderedDict[tuple, Image.Image]" = OrderedDict()
-_LIMITE = 3000
+# Quadros RGBA em resolução de produção ocupam vários MiB cada.
+_LIMITE = 160
 
 
 def imagem(nome: str, movimento: str = "parado", segundos: float = 0.0, expressao: str = "neutro",
@@ -76,12 +111,18 @@ def imagem(nome: str, movimento: str = "parado", segundos: float = 0.0, expressa
     """PNG RGBA da pose, no tamanho pedido (cache por quadro de 1/30 s)."""
     import resvg_py
     efeito = (efeito[0], round(efeito[1] * 30) / 30) if efeito else None
-    chave = (nome, movimentos.nome_do_movimento(movimento), round(segundos * FPS_CACHE),
-             expressao, boca, piscando, altura, objeto, efeito)
+    movimento = movimentos.nome_do_movimento(movimento)
+    gesto = movimentos.MOVIMENTOS[movimento]
+    duracao = gesto["duracao"]
+    tempo = segundos % duracao if gesto["loop"] else min(duracao, max(0, segundos))
+    tempo = min(duracao, round(tempo * FPS_CACHE) / FPS_CACHE)
+    braco = _braco_alternativo(nome, movimento, tempo, objeto)
+    variante = (braco["svg"], tuple(braco["ombro"]), braco["h"]) if braco else None
+    chave = (nome, movimento, tempo, expressao, boca, piscando, altura, objeto, efeito, variante)
     if chave in _cache:
         _cache.move_to_end(chave)
         return _cache[chave]
-    texto = svg(nome, movimento, round(segundos * FPS_CACHE) / FPS_CACHE, expressao, boca, piscando,
+    texto = svg(nome, movimento, tempo, expressao, boca, piscando,
                 objeto=objeto, efeito=efeito)
     png = resvg_py.svg_to_bytes(svg_string=texto, height=altura)
     img = Image.open(io.BytesIO(bytes(png))).convert("RGBA")
@@ -95,9 +136,22 @@ def imagem(nome: str, movimento: str = "parado", segundos: float = 0.0, expressa
 _SEQ_BOCA = ("A", "E", "M", "O", "E", "A", "X", "E")
 
 
-def boca_falando(t: float, nivel: float | None = None) -> str:
+def boca_falando(t: float, nivel: float | None = None, texto: str | None = None,
+                 duracao: float | None = None) -> str:
+    """Forma da boca agora.
+
+    Com o texto e a duração da fala, a boca segue os fonemas da frase (fala.py),
+    que é o que dá a leitura de "está falando isto". O nível do áudio cala a boca
+    no silêncio; sem texto, cai no nível e, sem nível, na sequência antiga.
+    """
+    if nivel is not None and nivel < 0.06:
+        return "X"
+    if texto and duracao and duracao > 0:
+        return fonemas.boca(texto, duracao, t)
     if nivel is not None:
-        return "X" if nivel < 0.08 else "E" if nivel < 0.3 else "A"
+        if nivel < 0.32:
+            return "E"
+        return "O" if nivel < 0.56 else "A"
     return _SEQ_BOCA[int(t * 11) % len(_SEQ_BOCA)]
 
 
@@ -108,9 +162,19 @@ def piscando(nome: str, t: float) -> bool:
 
 def quadro_do_ator(nome: str, movimento: str, segundos: float, t: float, expressao: str,
                    falando: bool, altura: int = 760, objeto: str | None = None,
-                   efeito: tuple[str, float] | None = None) -> Image.Image:
-    """O que a montagem chama: pose + piscar + boca (+ objeto na mão e efeito), prontos."""
-    boca = boca_falando(t) if falando else None
+                   efeito: tuple[str, float] | None = None, nivel_boca: float | None = None,
+                   fala: dict[str, Any] | None = None) -> Image.Image:
+    """O que a montagem chama: pose + piscar + boca (+ objeto na mão e efeito), prontos.
+
+    `fala`: a fala da cena (início, fim e texto) — com ela a boca segue os fonemas.
+    """
+    if not falando:
+        boca = None
+    elif fala:
+        boca = boca_falando(t - float(fala.get("inicio", 0.0)), nivel_boca,
+                            fala.get("texto"), float(fala["fim"]) - float(fala["inicio"]))
+    else:
+        boca = boca_falando(t, nivel_boca)
     return imagem(nome, movimento, segundos, expressao, boca, piscando(nome, t), altura,
                   objeto=objeto, efeito=efeito)
 
@@ -119,7 +183,17 @@ def info(nome: str) -> dict[str, Any]:
     """Esqueleto, partes e ordem: o que a prévia animada do painel usa."""
     boneco = boneco_da_arte(nome)
     if boneco is not None:              # o mesmo boneco que vai para o vídeo
-        return {"nome": nome, "origem": "arte", "esqueleto": "humano", "arte": boneco_arte.info(boneco)}
+        arte = boneco_arte.info(boneco)
+        arte["bracos_por_movimento"] = {}
+        for movimento in movimento_arte.POSES:
+            dados = movimento_arte.carregar(boneco["slug"], movimento)
+            if dados:
+                arte["bracos_por_movimento"][movimento] = {
+                    "fim": dados["fim"],
+                    "quadros": [{"t": q["t"], "svg": boneco_arte.encaixar_braco(boneco["bracos"]["d"], q["peca"])}
+                                for q in dados["quadros"]],
+                }
+        return {"nome": nome, "origem": "arte", "esqueleto": "humano", "arte": arte}
     s = personagens.spec(nome)
     if s is None:
         raise KeyError(nome)
@@ -130,4 +204,5 @@ def info(nome: str) -> dict[str, Any]:
               for b in personagens.BOCAS for p in (False, True)}
     return {"nome": nome, "origem": s.get("origem"), "esqueleto": s.get("esqueleto", "humano"),
             "pivos": {k: v["pivo"] for k, v in esq.items()}, "partes": pecas, "rostos": rostos,
-            "viewbox": VIEWBOX, "boca_da_expressao": personagens.BOCA_DA_EXPRESSAO}
+            "viewbox": VIEWBOX, "boca_da_expressao": personagens.BOCA_DA_EXPRESSAO,
+            "chao": _chao(esq)}

@@ -1167,6 +1167,79 @@ def ver_metricas(episodio_id: int | None = Query(None), desde: str = Query(""),
 
 
 # --------------------------------------------------------------------------- #
+# Portal de análises (o que olhar 48 h depois de postar)
+# --------------------------------------------------------------------------- #
+
+class MetricasExtra(BaseModel):
+    """Campos do Studio que a tabela de métricas não tinha. Porcentagem ou fração."""
+    fonte: str = "manual"
+    itens: list[dict[str, Any]]
+
+
+class Curva(BaseModel):
+    video_id: str
+    pontos: list[Any]
+    fonte: str = "manual"
+
+
+class Experimento(BaseModel):
+    variavel: str = ""
+    hipotese: str = ""
+    metrica_alvo: str = ""
+    resultado_d2: str | None = None
+    resultado_d7: str | None = None
+    proximo_teste: str | None = None
+
+
+@rota.get("/analises", response_model=Resposta, operation_id="agente_analises", responses=ERROS,
+          summary="Portal de análises: normal do canal, outliers, prisão, diagnóstico de 48 h, degrau, temas")
+def ver_analises() -> dict[str, Any]:
+    from .servicos import analises
+    return {"ok": True, **analises.painel()}
+
+
+@rota.post("/analises/extra", response_model=Resposta, operation_id="agente_registrar_analises_extra",
+           responses=ERROS, summary="Registrar continuaram assistindo, duração média, impressões, tráfego…")
+def registrar_analises_extra(m: MetricasExtra) -> dict[str, Any]:
+    from .servicos import analises
+    return {"ok": True, "gravados": analises.registrar_extra(m.itens, m.fonte)}
+
+
+@rota.post("/analises/curva", response_model=Resposta, operation_id="agente_registrar_curva",
+           responses=ERROS, summary="Registrar a curva de retenção ([fração do vídeo, retenção])")
+def registrar_curva(c: Curva) -> dict[str, Any]:
+    from .servicos import analises
+    return {"ok": True, "pontos": analises.registrar_curva(c.video_id, c.pontos, c.fonte)}
+
+
+@rota.get("/analises/experimento/{eid}", response_model=Resposta, operation_id="agente_experimento",
+          responses=ERROS, summary="Ficha do experimento de um episódio")
+def ver_experimento(eid: int) -> dict[str, Any]:
+    from .servicos import analises
+    return {"ok": True, "experimento": analises.experimento(eid), "variaveis": list(analises.VARIAVEIS)}
+
+
+@rota.post("/analises/experimento/{eid}", response_model=Resposta, operation_id="agente_gravar_experimento",
+           responses=ERROS, summary="Gravar a ficha do experimento (UMA variável por vídeo)")
+def gravar_experimento(eid: int, e: Experimento) -> dict[str, Any]:
+    from .servicos import analises
+    dados = {k: v for k, v in e.model_dump().items() if v is not None}
+    return {"ok": True, "experimento": analises.gravar_experimento(eid, dados)}
+
+
+@rota.get("/episodios/{eid}/conferencia", response_model=Resposta, operation_id="agente_conferencia",
+          responses=ERROS, summary="Conferência automática do último render (ritmo, close, som, volume)")
+def ver_conferencia(eid: int) -> dict[str, Any]:
+    from .servicos import conferencia_video
+    for pasta in sorted(config.EPISODIOS.glob(f"ep{eid:03d}-*")):
+        laudo = conferencia_video.ler(pasta / "saida")
+        if laudo:
+            return {"ok": True, "conferencia": laudo}
+    return {"ok": True, "conferencia": None}
+
+
+
+# --------------------------------------------------------------------------- #
 # Banco de imagens e desenho vetorial (leitura)
 # --------------------------------------------------------------------------- #
 
@@ -1198,7 +1271,7 @@ def vetor() -> dict[str, Any]:
                              "desenho": "arte original" if render.boneco_da_arte(n) else "simplificado"}
                             for n in escolha.disponiveis()],
             "tipo_por_personagem": tipos,
-            "movimentos": sorted(movimentos.MOVIMENTOS), "apelidos": movimentos.APELIDOS}
+            "movimentos": sorted(movimentos.catalogo(persistido=True)["movimentos"]), "apelidos": movimentos.APELIDOS}
 
 
 @rota.get("/biblioteca", response_model=Resposta, operation_id="agente_biblioteca", responses=ERROS,
@@ -1213,9 +1286,9 @@ def biblioteca() -> dict[str, Any]:
     - expressoes: personagem → emoções com rosto desenhado (as outras usam a mais parecida);
     - movimentos: os do esqueleto (campo "movimento"/acao_visual).
     """
-    from .servicos import cenarios
+    from .servicos import banco_imagens as imagens, cenarios
     from .servicos.produtor import apelido
-    from .servicos.vetor import arte, efeitos, escolha, movimentos, objetos
+    from .servicos.vetor import arte, efeitos, escolha, movimento_arte, movimentos, objetos
     lista_cen = {}
     for id_, c in cenarios.listar().items():
         horas = sorted({h for h in ("dia", "tarde", "noite", "roxo")
@@ -1231,7 +1304,10 @@ def biblioteca() -> dict[str, Any]:
             exps[nome] = sorted((arte.carregar(apelido(nome)) or {}).get("expressoes", {}))
     return {"ok": True, "cenarios": lista_cen, "objetos": lista_obj,
             "efeitos": {k: {c: v for c, v in e.items() if c != "desenho"} for k, e in efeitos.EFEITOS.items()},
-            "expressoes": exps, "movimentos": sorted(movimentos.MOVIMENTOS),
+            "sequencias_imagem": {nome: seq for nome in tipos
+                                  if (seq := imagens.sequencias_personagem(nome))},
+            "expressoes": exps, "movimentos": sorted(movimentos.catalogo(persistido=True)["movimentos"]),
+            "variantes_arte_movimentos": movimento_arte.listar(),
             "limites_por_episodio": {"novos_personagens": 2, "novos_cenarios": cenarios.MAX_NOVOS,
                                      "novos_objetos": objetos.MAX_NOVOS, "efeitos_por_cena": 1}}
 

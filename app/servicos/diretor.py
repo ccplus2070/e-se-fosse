@@ -38,6 +38,43 @@ class Acao:
 
 # Verbos que desenham a cena. A ordem importa: o primeiro que casar vence.
 ACOES: tuple[Acao, ...] = (
+    Acao("erguer_braco", ("ergue o braço", "erguendo o braço", "levanta o braço"),
+         "raising one arm", "erguer_braco"),
+    Acao("andar", ("andar", "andando", "caminha", "caminhando"),
+         "walking with alternating steps", "andar"),
+    Acao("abaixar", ("abaixa", "abaixar", "abaixando", "agacha", "agachando"),
+         "ducking down and straightening back up", "abaixar"),
+    Acao("sentar", ("sentando", "senta no chão", "senta na cadeira"),
+         "sitting down and staying seated", "sentar"),
+    Acao("levantar", ("se levanta", "levantando do chão", "levanta da cadeira"),
+         "standing up from a seated position", "levantar"),
+    Acao("girar", ("girando", "gira no lugar", "dá uma volta no lugar"),
+         "spinning in place with arms out", "girar"),
+    Acao("soltar", ("solta", "soltando", "deixa cair", "deixando cair"),
+         "dropping {obj} from an open hand", "soltar"),
+    Acao("tropecar_e_cair", ("tropeça e cai", "tropeçando e caindo"),
+         "stumbling and falling onto the floor, staying down", "tropecar_e_cair"),
+    Acao("tropecar", ("tropeça e se equilibra", "tropeça sem cair", "tropeçando sem cair"),
+         "stumbling and regaining balance", "tropecar"),
+    Acao("assentir", ("assente", "assentindo"),
+         "nodding once in agreement", "assentir"),
+    Acao("negar", ("nega com a cabeça", "negando com a cabeça"),
+         "shaking their head in disagreement", "negar"),
+    Acao("olhar_de_lado", ("olha de lado", "olhando de lado", "olha de canto"),
+         "glancing sideways, staying still", "olhar_de_lado"),
+    Acao("dar_de_ombros", ("dá de ombros", "dando de ombros"),
+         "shrugging with both hands open", "dar_de_ombros"),
+    Acao("recuar", ("recua de susto", "se encolhe de susto"),
+         "recoiling in surprise with both feet planted", "recuar"),
+    Acao("sussurrar", ("sussurra", "sussurrando", "sussurrou"),
+         "whispering, hand near the mouth", "sussurrar"),
+    Acao("apresentar", ("exibe", "exibindo", "apresenta o objeto"),
+         "holding up {obj} for others to see", "apresentar"),
+    Acao("levitar", ("levita", "levitando", "flutua no ar", "flutuando no ar"),
+         "levitating gently above the ground", "levitar"),
+    Acao("mexer",
+         ("mexer", "mexendo", "misturar", "misturando", "remexer", "remexendo"),
+         "stirring with {obj}, moving the arm while keeping both feet planted", "mexer"),
     Acao("comer",
          ("comendo", "comer", "come", "comeu", "mastiga", "mastigando", "mordendo",
           "morde", "devora", "devorando", "engole", "merenda", "lancha", "almoca",
@@ -73,6 +110,8 @@ ACOES: tuple[Acao, ...] = (
     Acao("dormir",
          ("dorme", "dormiu", "dormindo", "sono", "cochila"),
          "sleeping standing up, head tilted to one side, eyes closed", "dormir"),
+    Acao("acenar", ("acena", "acenar", "acenando"),
+         "waving hello with one hand", "acenar"),
     Acao("apontar",
          ("aponta", "apontou", "apontando", "mostra", "indica", "olha ali"),
          "pointing straight ahead with one arm, eyebrows raised", "apontar"),
@@ -118,15 +157,24 @@ OBJETOS: tuple[tuple[str, str], ...] = (
 )
 
 # Objeto padrão quando a ação pede um e a fala não disse qual.
-PADRAO = {"comer": "a snack", "beber": "a juice box", "pegar": "it",
+PADRAO = {"mexer": "a spoon", "comer": "a snack", "beber": "a juice box", "pegar": "it",
           "escrever": "a notebook", "jogar": "a ball"}
 
 # Nome que aparece no painel para o diretor escolher a ação à mão.
 ROTULOS = {
+    "erguer_braco": "Erguendo o braço", "andar": "Andando", "abaixar": "Abaixando", "sentar": "Sentando",
+    "levantar": "Levantando", "girar": "Girando", "soltar": "Soltando objeto",
+    "tropecar_e_cair": "Tropeçando e caindo",
+    "tropecar": "Tropeçando e recuperando o equilíbrio",
+    "assentir": "Assentindo", "negar": "Negando com a cabeça",
+    "olhar_de_lado": "Olhando de lado", "dar_de_ombros": "Dando de ombros",
+    "recuar": "Recuando de susto", "sussurrar": "Sussurrando",
+    "apresentar": "Exibindo um objeto", "levitar": "Levitando",
+    "mexer": "Mexendo com um objeto",
     "comer": "Comendo", "beber": "Bebendo", "correr": "Correndo",
     "pular": "Pulando", "cair": "Caindo", "tremer": "Tremendo",
     "rir": "Rindo", "chorar": "Chorando", "dormir": "Dormindo",
-    "apontar": "Apontando", "esconder": "Escondendo", "pegar": "Pegando",
+    "acenar": "Acenando", "apontar": "Apontando", "esconder": "Escondendo", "pegar": "Pegando",
     "escrever": "Escrevendo", "jogar": "Jogando", "empurrar": "Empurrando",
     "abracar": "Abraçando", "dancar": "Dançando", "gritar": "Gritando",
 }
@@ -184,10 +232,20 @@ def _cita(descricao: str, personagem: Any) -> bool:
 
 # Verbo em inglês (quando o roteirista já escreveu acao_visual) -> movimento.
 PISTAS_MOVIMENTO = (
+    ("raising one arm", "erguer_braco"), ("raising an arm", "erguer_braco"),
+    ("walking", "andar"), ("ducking", "abaixar"), ("crouching", "abaixar"),
+    ("sitting down", "sentar"), ("standing up", "levantar"), ("spinning", "girar"),
+    ("dropping", "soltar"), ("letting go", "soltar"),
+    ("stumbling and falling", "tropecar_e_cair"), ("stumbling", "tropecar"),
+    ("nodding", "assentir"), ("shaking their head", "negar"), ("shaking his head", "negar"),
+    ("shaking her head", "negar"), ("glancing sideways", "olhar_de_lado"),
+    ("shrugging", "dar_de_ombros"), ("recoiling", "recuar"), ("whispering", "sussurrar"),
+    ("holding up", "apresentar"), ("levitating", "levitar"),
+    ("stirring", "mexer"), ("mixing", "mexer"),
     ("eating", "comer"), ("chewing", "comer"), ("drinking", "beber"),
     ("running", "correr"), ("jumping", "pular"), ("falling", "cair"),
     ("shaking", "tremer"), ("laughing", "rir"), ("crying", "chorar"),
-    ("sleeping", "dormir"), ("pointing", "apontar"), ("writing", "escrever"),
+    ("sleeping", "dormir"), ("waving", "acenar"), ("grabbing", "pegar"), ("pointing", "apontar"), ("writing", "escrever"),
     ("throwing", "jogar"), ("pushing", "empurrar"), ("hugging", "abracar"),
     ("dancing", "dancar"), ("shouting", "gritar"), ("hiding", "esconder"),
 )
@@ -314,7 +372,7 @@ def movimento_do_ator(chave: str, p: float, reacao: bool = False) -> dict[str, f
         m["giro"] = 6.0
         m["escala_x"] = 1.04          # esticado na direção da corrida
     elif chave == "pular":
-        salto = abs(onda(1))
+        salto = math.sin(p * math.pi) ** 2
         m["y"] = -0.060 * salto
         m["escala_y"] = 1 + 0.055 * salto
         m["escala_x"] = 1 - 0.03 * salto
@@ -364,6 +422,12 @@ def movimento_do_ator(chave: str, p: float, reacao: bool = False) -> dict[str, f
         m["escala_y"] = 1 + 0.020 * grito
         m["x"] = 0.004 * math.sin(p * math.pi * 24)
     elif reacao:
-        # quem só ouve uma cena violenta dá um pulinho de reação
-        m["y"] = -0.012 * abs(onda(2))
+        # Reação breve com os pés apoiados.
+        m["giro"] = -3.0 * math.sin(math.pi * min(1.0, p * 4)) ** 2
+    # A pose entra e sai suavemente nos limites da fala.
+    borda = min(1.0, p * 8, (1 - p) * 8)
+    peso = borda * borda * (3 - 2 * borda)
+    for eixo in m:
+        repouso = 1.0 if eixo.startswith("escala") else 0.0
+        m[eixo] = repouso + (m[eixo] - repouso) * peso
     return m

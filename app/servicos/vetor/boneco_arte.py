@@ -19,7 +19,7 @@ import re
 from pathlib import Path
 from typing import Any
 
-from . import arte
+from . import arte, movimentos, olhos as olhos_arte
 
 ALTURA_ESQUELETO = 575       # altura do personagem no esqueleto simplificado (unidades dos movimentos)
 # mesmo lugar na área de desenho que o boneco simplificado (a montagem posiciona pela imagem inteira):
@@ -68,6 +68,12 @@ def _montar(slug: str, pasta: Path) -> dict[str, Any] | None:
         per = json.loads((pasta / "pernas.json").read_text("utf-8")) if (pasta / "pernas.json").exists() else None
         cabecas = {k: {**it, "svg": _miolo((pasta / "cabecas" / f"{k}.svg").read_text("utf-8"))}
                    for k, it in cab["itens"].items()}
+        # onde estão os olhos de cada cabeça: a pupila é a única camada da arte
+        # que dá para animar (o resto do traço é um desenho só)
+        for c in cabecas.values():
+            c["olhos"] = olhos_arte.achar(
+                f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {c["w"]} {c["h"]}">{c["svg"]}</svg>',
+                float(c["w"]), float(c["h"]))
         bracos = {l: {**d, "svg": _miolo((pasta / "bracos" / f"braco_{l}.svg").read_text("utf-8"))}
                   for l, d in bra["lados"].items()}
         pernas = None
@@ -99,6 +105,9 @@ def _montar(slug: str, pasta: Path) -> dict[str, Any] | None:
             "altura": float(altura), "ancoras": ancoras, "mao_d": mao_d, "pes": float(pes),
             "pescoco": cab.get("pescoco") or roupa["pescoco"], "bracos": bracos, "roupa": roupa,
             "pernas": pernas, "quadril": (cx, quadril_y), "escala": altura / ALTURA_ESQUELETO,
+            # sombra no chão: pés no fim da perna, largura do corpo, altura no quadril
+            "chao": {"x": cx, "y": float(pes), "raio": 0.30 * float(altura),
+                     "perna": float(pes) - quadril_y, "escala": altura / ALTURA_ESQUELETO},
             # mesma folga do esqueleto simplificado: pés a ~92% da altura, centrado no pescoço
             "viewbox": (cx - lado / 2, pes + (1 - PES) * lado - lado, lado, lado)}
 
@@ -133,6 +142,14 @@ def _giro(p: dict[str, float], px: float, py: float, k: float) -> str:
 EXPRESSOES_PAINEL = ("neutro", "feliz", "panico", "surpresa", "bravo", "triste")
 
 
+def encaixar_braco(original: dict, variante: dict) -> str:
+    px, py = original["junta"]
+    ox, oy = variante["ombro"]
+    escala = (original["y"] + original["h"] - py) / max(1, variante["h"] - oy)
+    return (f'<g transform="translate({px},{py}) scale({escala:.4f}) translate({-ox},{-oy})">'
+            f'{variante["svg"]}</g>')
+
+
 def info(boneco: dict[str, Any]) -> dict[str, Any]:
     """O que a prévia animada do painel usa: o boneco montado uma vez (um <g data-osso> por osso,
     pivôs e regras de giro) + as cabeças. O navegador só troca as transformações, com a mesma conta
@@ -162,19 +179,60 @@ def info(boneco: dict[str, Any]) -> dict[str, Any]:
         tronco += f'<g data-osso="braco_{lado}_sup">{peca(d)}</g>'
     tronco += '<g data-osso="cabeca"><g data-cabeca></g></g>'
     corpo = f'<g data-osso="raiz">{pernas}<g data-osso="tronco">{tronco}</g></g>'
-    cabecas = {k: f'<g transform="translate({c["x"]},{c["y"] - c.get("dy", 0)})">{c["svg"]}</g>'
+    cabecas = {k: f'<g transform="translate({c["x"]},{c["y"] - c.get("dy", 0)})">{c["svg"]}'
+                  f'<g data-olhos-arte=""></g></g>'
                for k, c in boneco["cabecas"].items()}
     cabeca_por = {f"{e}|{b}": cabeca_para(boneco, e, b if b != "X" else None)
                   for e in EXPRESSOES_PAINEL for b in ("A", "E", "O", "M", "X")}
     return {"corpo": corpo, "pivos": pivos, "escala": boneco["escala"], "viewbox": list(boneco["viewbox"]),
-            "cabecas": cabecas, "cabeca_por": cabeca_por,
+            "cabecas": cabecas, "cabeca_por": cabeca_por, "chao": boneco["chao"],
+            "olhos": {k: c.get("olhos") for k, c in boneco["cabecas"].items()},
             "regras": {"antebraco": PARTE_DO_ANTEBRACO, "braco_alto": BRACO_ALTO,
                        "braco_max_dentro": BRACO_MAX_DENTRO, "perna": PERNA}}
 
 
+def olhar_na_cabeca(cabeca: dict[str, Any], olhar) -> str:
+    """Pupila nova por cima da cabeça da arte, quando o olhar sai do centro.
+
+    A arte é um desenho só: para a pupila andar, a antiga é coberta com a cor do
+    branco do olho e a nova é desenhada deslocada. A cobertura usa o raio medido
+    em `olhos.achar` (para no contorno) e o deslocamento é preso dentro do branco,
+    então nem a tampa nem a pupila nova passam do olho. Sem olhos achados, não
+    desenha nada — a cabeça fica exatamente como saiu da vetorização.
+    """
+    achados = cabeca.get("olhos")
+    if not achados or not any(abs(float(v)) > 0.2 for v in olhar):
+        return ""
+    partes = []
+    for o in achados:
+        r, pr = float(o["r"]), float(o["pr"])
+        dx = (float(olhar[0]) / movimentos.OLHAR_X) * 0.45 * r
+        dy = (float(olhar[1]) / movimentos.OLHAR_Y) * 0.45 * r
+        # a pupila nova nunca escapa do branco do olho: o centro dela, contado do
+        # meio do olho, não passa de r - pr (vale também para pupila já deslocada)
+        hx, hy = float(o["px"]) - float(o["x"]), float(o["py"]) - float(o["y"])
+        partida = math.hypot(hx, hy)
+        # pupila que já nasceu fora do meio (arte desigual) fica onde está: o limite
+        # só impede que o olhar a leve mais para fora, sem puxão no primeiro quadro
+        limite = max(max(0.0, r - pr) * 0.95, partida)
+        cx, cy = hx + dx, hy + dy
+        longe = math.hypot(cx, cy)
+        if longe > limite and longe > 0:
+            cx, cy = cx * limite / longe, cy * limite / longe
+        dx, dy = cx - hx, cy - hy
+        tampa = float(o.get("tampa", pr * 1.05))
+        partes.append(f'<circle cx="{o["px"]:.1f}" cy="{o["py"]:.1f}" '
+                      f'r="{tampa:.1f}" fill="{o["branco"]}"/>')
+        partes.append(f'<circle cx="{o["px"] + dx:.1f}" cy="{o["py"] + dy:.1f}" '
+                      f'r="{pr:.1f}" fill="{o["pupila"]}"/>')
+    return "".join(partes)
+
+
 def svg(boneco: dict[str, Any], pose: dict[str, dict[str, float]], expressao: str = "neutro",
         boca: str | None = None, objeto: dict[str, Any] | None = None,
-        efeito: tuple[str, float] | None = None) -> str:
+        efeito: tuple[str, float] | None = None,
+        soltura: tuple[dict, float] | None = None,
+        braco_alternativo: dict | None = None) -> str:
     """O quadro do boneco. `objeto` (objetos.carregar) vai na mão direita da tela e gira com o
     braço; `efeito` = (nome, p) de efeitos.py, desenhado por cima, na âncora do efeito."""
     k = boneco["escala"]
@@ -202,20 +260,43 @@ def svg(boneco: dict[str, Any], pose: dict[str, dict[str, float]], expressao: st
     nx, ny = r["pescoco"]
     tronco = (f'<ellipse cx="{nx}" cy="{ny - 14}" rx="42" ry="34" fill="rgb{tuple(r["pele"])}"/>'   # pescoço
               + peca(r))
+    def giro_braco(lado: str, quadro: dict) -> dict:
+        sup = quadro.get(f"braco_{lado}_sup", {})
+        inf = quadro.get(f"braco_{lado}_inf", {})
+        return {**sup, "r": angulo_braco(lado, sup.get("r", 0) + PARTE_DO_ANTEBRACO * inf.get("r", 0))}
+
+    objeto_caindo = ""
     for lado in ("e", "d"):
         d = boneco["bracos"][lado]
-        sup, inf = pose.get(f"braco_{lado}_sup", {}), pose.get(f"braco_{lado}_inf", {})
-        giro = {**sup, "r": angulo_braco(lado, sup.get("r", 0) + PARTE_DO_ANTEBRACO * inf.get("r", 0))}
+        giro = giro_braco(lado, pose)
         na_mao = ""
         if objeto and lado == "d":
             mx, my = boneco["mao_d"]
             s = objeto["tamanho"] * boneco["altura"] / max(objeto["w"], objeto["h"])
             na_mao = (f'<g transform="translate({mx:.1f},{my:.1f}) scale({s:.4f}) '
                       f'translate({-objeto["w"] / 2:.1f},{-objeto["h"] / 2:.1f})">{objeto["svg"]}</g>')
-        tronco += f'<g transform="{_giro(giro, d["junta"][0], d["junta"][1], k)}">{peca(d)}{na_mao}</g>'
+        if na_mao and soltura:
+            quadro, progresso = soltura
+            px, py = d["junta"]
+            pose_solta = giro_braco(lado, quadro)
+            ang = math.radians(pose_solta["r"])
+            centro_y = py + pose_solta.get("y", 0) * k + (mx - px) * math.sin(ang) + (my - py) * math.cos(ang)
+            raio = s * math.hypot(objeto["w"], objeto["h"]) / 2
+            queda = max(0.0, boneco["pes"] - centro_y - raio) * progresso ** 2
+            objeto_caindo = (f'<g transform="translate(0,{queda:.2f})"><g transform="'
+                             f'{_giro(pose_solta, px, py, k)}">{na_mao}</g></g>')
+            na_mao = ""
+        px, py = d["junta"]
+        desenho = peca(d)
+        if braco_alternativo is not None and lado == "d" and not objeto:
+            desenho = encaixar_braco(d, braco_alternativo)
+        tronco += f'<g transform="{_giro(giro, px, py, k)}">{desenho}{na_mao}</g>'
+    tronco += objeto_caindo
     c = boneco["cabecas"][cabeca_para(boneco, expressao, boca)]
     px, py = boneco["pescoco"]
-    tronco += g("cabeca", px, py, f'<g transform="translate({c["x"]},{c["y"] - c.get("dy", 0)})">{c["svg"]}</g>')
+    olhar = movimentos.rosto(pose)["olhar"]
+    tronco += g("cabeca", px, py, f'<g transform="translate({c["x"]},{c["y"] - c.get("dy", 0)})">'
+                                  f'{c["svg"]}{olhar_na_cabeca(c, olhar)}</g>')
     camada_efeito = ""
     if efeito:
         from . import efeitos
@@ -232,6 +313,9 @@ def svg(boneco: dict[str, Any], pose: dict[str, dict[str, float]], expressao: st
         raiz["y"] = min(raiz["y"], max(0.0, chao) / k)
     corpo = (f'<g transform="{_giro(raiz, hx, hy, k)}">'
              f'{pernas}{g("tronco", hx, hy, tronco)}{camada_efeito}</g>')
+    sm = movimentos.sombra(pose, boneco["chao"])
+    sombra = (f'<ellipse cx="{sm["cx"]:.1f}" cy="{sm["cy"]:.1f}" rx="{sm["rx"]:.1f}" '
+              f'ry="{sm["ry"]:.1f}" fill="#000" opacity="{sm["opacidade"]:.2f}"/>')
     x, y, w, h = boneco["viewbox"]
     return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="{x:.1f} {y:.1f} {w:.1f} {h:.1f}" '
-            f'width="{w:.0f}" height="{h:.0f}">{corpo}</svg>')
+            f'width="{w:.0f}" height="{h:.0f}">{sombra}{corpo}</svg>')

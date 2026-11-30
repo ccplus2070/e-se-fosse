@@ -1,0 +1,104 @@
+# Ritmo, conferência automática e portal de análises
+
+O que o estúdio faz para um Short segurar quem chega pelo feed, e como medir
+depois de postar. As metas vêm das boas práticas de Shorts que estudamos
+(30/11/2026) e ficam em constantes no código, fáceis de ajustar.
+
+## 1. Montagem no ritmo dos virais
+
+| O quê | Meta | Onde |
+|---|---|---|
+| Troca de imagem (corte, zoom de impacto, flash, efeito) | ~13 a cada 10 s, nunca mais de 2 s parado | `camera.tomadas_da_cena` (`TROCA_ALVO=0.95 s`) |
+| Rosto em close | 30% a 60% do tempo | tomada `fala`: close em quem fala, sozinho |
+| 1º quadro | rosto grande reagindo + título | `produtor.render_formato` (`quadro_abertura`) |
+| Palavra forte / onomatopeia | zoom de impacto + flash branco | `camera.pulso`, `produtor._clarao` |
+| Troca de cena | "whip" de câmera | `produtor.WHIP` |
+| Som entre falas | nunca cai 10 dB (música/ambiente se sobrepõem 0,15 s) | `produtor.EMENDA_SOM`, `Mixer.em_loop(rampa_s=…)` |
+| Final | painel de comentário digitando UMA palavra; últimos 0,35 s emendam no 1º quadro (loop) | `montagem.painel_comentario`, `produtor.LOOP` |
+| Volume | -14 LUFS | `montagem.normalizar_audio` |
+
+Cena encenada (andar, objeto cruzando) não fecha no rosto: alterna médio e
+aberto. A palavra do comentário sai de `roteiro.comentario` ("Comenta PASTEL").
+
+## 2. Conferência automática (antes da prévia)
+
+`servicos/conferencia_video.py` roda no fim de toda produção e grava
+`saida/conferencia.json`. Também está em `GET /api/episodios/{id}/conferencia`
+(painel) e `GET /api/agente/episodios/{id}/conferencia` (agente).
+
+- **Linha do tempo:** trocas por 10 s, maior trecho sem troca, % de close, duração.
+- **Vídeo pronto (ffmpeg):** cortes reais (`scene`) e tela parada (`freezedetect`).
+- **Mix:** buracos de som entre falas e LUFS.
+- **Falas (opcional):** com `faster-whisper` instalado, ouve o vídeo e aponta
+  fala trocada ou coberta. Sem ele, o item fica "manual".
+
+Nada reprova sozinho: cada item volta `ok`, `aviso` ou `manual` com a dica. No
+ep 7 antigo a conferência achou 23 cortes em 47 s e 5 buracos de som; com a
+montagem nova, 11,9 trocas/10 s, 51% de close e nenhum buraco.
+
+A produção também grava `saida/linha.json` (cena, falas e tempos): é o que
+liga o "degrau" da curva de retenção à fala que estava na tela.
+
+## 3. Roteiro
+
+`roteirista.REGRAS` e `conferir_boas_praticas` (conserta o que dá, avisa o resto):
+
+- a 1ª fala lê a pergunta do título;
+- pergunta → 3 a 5 degraus de escalada → virada → segunda virada;
+- tema com porta de entrada: pessoa que todo mundo conhece + verbo simples;
+- comentário de UMA palavra em MAIÚSCULA; nada de "inscreva-se" no meio nem
+  "obrigado por assistir";
+- `titulo_feed` até 50 caracteres e sem `#`; `titulos_teste` (3 títulos para
+  o teste A/B) e `comentario_fixado`.
+
+As regras do canal (docs/PROMPT-AGENTES.md, seção 2) continuam iguais.
+
+## 4. Publicação
+
+`publicacao.json` traz `titulos_teste`, `comentario_fixado`, descrição curta
+sem hashtag (as hashtags vão só nas tags) e um checklist. O upload manda
+`selfDeclaredMadeForKids=false` e `containsSyntheticMedia=false` (desenho 2D
+não parece real). Agendar sempre; nunca apagar e repostar.
+
+## 5. Portal de análises (menu Estúdio › Análises)
+
+`servicos/analises.py`. Tabelas próprias, criadas na primeira chamada:
+`metrica_extra`, `curva_retencao`, `experimento`.
+
+| Indicador | Regra |
+|---|---|
+| Continuaram assistindo | meta 80%; abaixo de 70% o feed para de mostrar |
+| Duração média % | média ÷ duração (com loop passa de 90%) |
+| Normal do canal | mediana das views dos Shorts com 48 h+ |
+| × normal | views ÷ normal; 3x+ é outlier ("faça 5 variações") |
+| Prisão | 3 últimos na mesma faixa (1 mil / 10 mil / 30 mil): mude o vídeo, não a quantidade |
+| Diagnóstico de 48 h | aguardar · começo fraco · queda no meio (com o degrau) · sem ação · quase · bom |
+| Degrau | maior queda da curva em ~2 s, com a fala daquele segundo |
+| Ficha do experimento | UMA variável, hipótese antes de postar, resultado D+2 e D+7, próximo teste |
+| Cadência | Shorts em 30 dias; aviso quando há mais de 1 por dia |
+| Bônus de Shorts | Shorts públicos no mês; lembrete de aceitar até o dia 15 |
+
+### Rotas
+
+Painel: `GET /api/analises`, `POST /api/analises/metricas` (um vídeo, aceita
+82 ou 0.82), `POST /api/analises/curva`, `GET|POST /api/analises/experimento/{id}`,
+`GET /api/analises/vizinhos?a=&b=`, `POST /api/analises/sincronizar`.
+
+Agente: `GET /api/agente/analises`, `POST /api/agente/analises/extra`,
+`POST /api/agente/analises/curva`, `GET|POST /api/agente/analises/experimento/{id}`.
+
+### Coleta automática (YouTube Analytics)
+
+`servicos/metricas_youtube.py`, com token próprio só de leitura
+(`dados/youtube-analytics-token.json`), separado do token de upload:
+
+```powershell
+.\.venv\Scripts\python.exe -m app.servicos.metricas_youtube autorizar   # uma vez
+.\.venv\Scripts\python.exe -m app.servicos.metricas_youtube             # coleta 28 dias
+```
+
+Traz, por vídeo: views, minutos, duração média, % assistida, likes,
+comentários, compartilhamentos, inscritos, views engajadas (se o canal tiver),
+a curva de retenção e a % do feed de Shorts e da busca. **Não vêm pela API:**
+o "continuaram assistindo" e o CTR dos Shorts. Esses se digitam no portal
+(botão "Números").

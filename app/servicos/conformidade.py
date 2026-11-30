@@ -222,6 +222,19 @@ def conferir_roteiro(roteiro: dict[str, Any], elenco: set[str] | None = None) ->
                         f"Encurte para até {MAX_PALAVRAS} palavras: é legenda na tela.")
                   if longas else _item("14p", "ok"))
 
+    from . import encenacao
+
+    falhas_de_cena = []
+    for c in cenas:
+        if "acoes" not in c and "objetos_cena" not in c:
+            continue
+        try:
+            encenacao.preparar(c)
+        except ValueError as erro:
+            falhas_de_cena.append(f"cena {c.get('id')}: {erro}")
+    if falhas_de_cena:
+        regras.append(_item("encenacao", "erro", "; ".join(falhas_de_cena),
+                            "Revise os personagens, movimentos e intervalos da cena."))
     return _resultado("roteiro", regras)
 
 

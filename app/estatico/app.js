@@ -303,7 +303,7 @@ const estadoEpisodio = (ep, ativo) => {
 // =========================================================================
 
 const MENU = [
-  ['Estúdio', [['', 'Visão geral', 'casa'], ['ideias', 'Ideias', 'lampada'], ['episodios', 'Episódios', 'filme'], ['agenda', 'Agenda', 'calendario']]],
+  ['Estúdio', [['', 'Visão geral', 'casa'], ['ideias', 'Ideias', 'lampada'], ['episodios', 'Episódios', 'filme'], ['agenda', 'Agenda', 'calendario'], ['analises', 'Análises', 'pulso']]],
   ['Acervo', [['galeria', 'Galeria', 'imagem'], ['banco', 'Banco de imagens', 'arquivo'], ['elenco', 'Elenco', 'pessoas'], ['som', 'Som', 'musica']]],
   ['Sistema', [['monitor', 'Monitor', 'pulso'], ['ajustes', 'Ajustes', 'engrenagem']]],
 ];
@@ -388,13 +388,23 @@ const GAVETA = { tipo: null, id: null, aba: null, dados: null, relogio: null };
 
 function abrirGaveta(html) {
   const g = $('#gaveta');
+  liberarAmostraVoz();
   g.innerHTML = html;
   g.classList.add('aberta');
   g.setAttribute('aria-hidden', 'false');
   $('#gaveta-fundo').hidden = false;
   document.body.style.overflow = 'hidden';
 }
+function liberarAmostraVoz() {
+  const audio = $('#pe-audio');
+  if (!audio) return;
+  audio.pause();
+  if (audio.src.startsWith('blob:')) URL.revokeObjectURL(audio.src);
+  audio.removeAttribute('src');
+  audio.load();
+}
 function fecharGaveta() {
+  liberarAmostraVoz();
   clearInterval(GAVETA.relogio);
   Object.assign(GAVETA, { tipo: null, id: null, aba: null, dados: null, relogio: null });
   const g = $('#gaveta');
@@ -1538,7 +1548,11 @@ async function desenharElenco() {
   const corpo = $('#elenco-corpo');
   pararRelogios();
   if (ELENCO.aba === 'personagens') {
-    const [lista, vet] = await Promise.all([api('/personagens'), api('/vetor/personagens').catch(() => ({ personagens: [] }))]);
+    const [lista, vet, vozes] = await Promise.all([
+      api('/personagens'), api('/vetor/personagens').catch(() => ({ personagens: [] })),
+      api('/personagens/vozes'),
+    ]);
+    ELENCO.vozes = vozes;
     ELENCO.lista = lista;
     ELENCO.vetoriais = new Set(vet.personagens.map((v) => v.nome));
     const l = ELENCO.lista;
@@ -1558,7 +1572,7 @@ async function desenharElenco() {
             <span class="dica">${esc(p.papel)}</span>
             <div class="ator-selos">
               <span class="tag ${p.retrato ? 'verde' : ''}">${p.total} poses</span>
-              <span class="tag ${p.tem_voz ? 'verde' : ''}">${p.tem_voz ? 'voz pronta' : 'sem voz'}</span>
+              <span class="tag ${p.tem_voz ? 'verde' : ''}">${esc(p.voz_disponivel || 'voz a configurar')}</span>
               <span class="tag">${p.episodios} ep.</span>
               <span class="tag ${p.arte_tipo === 'vetor' ? 'roxa' : 'azul'}" title="Como é desenhado nos vídeos">${p.arte_tipo === 'vetor' ? 'vetor' : 'imagem'}</span>
             </div>
@@ -1661,7 +1675,19 @@ function abrirPersonagem(p, aba = 'perfil') {
             ${ELENCO.vetoriais?.has(p.nome) ? `<button class="btn p" data-acao="abrir-vetor" data-nome="${esc(p.nome)}">${ic('play', 'p')}Ver animação</button>` : ''}
           </section>
           <section class="cartao">
-            <span class="sobre">Voz escalada</span>
+            <h2>Voz do personagem</h2>
+            <div class="campo"><label for="pe-voz-edge">Voz Edge em português</label>
+              <select id="pe-voz-edge">
+                <option value="">Automática pelo perfil</option>
+                ${[['Português do Brasil', true], ['Multilíngues', false]].map(([grupo, brasileira]) => `
+                  <optgroup label="${grupo}">
+                    ${Object.entries(ELENCO.vozes?.edge || {})
+                      .filter(([id]) => id.startsWith('pt-BR-') === brasileira)
+                      .map(([id, nome]) => `<option value="${esc(id)}" ${p.voz_edge === id ? 'selected' : ''}>${esc(nome)}</option>`).join('')}
+                  </optgroup>`).join('')}
+              </select>
+              ${ELENCO.vozes?.provedor === 'edge' ? '' : '<span class="dica">Esta escolha vale para amostras e produções com Edge TTS.</span>'}
+            </div>
             <div class="acoes">
               <span class="tag">${esc(v.idade)}</span><span class="tag">${esc(v.sexo)}</span><span class="tag">energia ${esc(v.energia)}</span>
               <span class="tag">tom ${v.altura > 0 ? '+' : ''}${v.altura}</span><span class="tag">${v.velocidade}×</span>
@@ -1669,10 +1695,11 @@ function abrirPersonagem(p, aba = 'perfil') {
             </div>
             <div class="campo" style="margin:14px 0 8px"><input id="pe-ouvir" value="Deixa comigo! Isso aqui vai dar muito errado." aria-label="Frase de teste"></div>
             <div class="acoes">
-              <button class="btn p" data-acao="ouvir-personagem">${ic('play', 'p')}Ouvir</button>
-              <button class="btn p" data-acao="voz-personagem">${ic('microfone', 'p')}${p.tem_voz ? 'Refazer voz' : 'Criar voz'}</button>
+              <button class="btn p" data-acao="ouvir-personagem">${ic('play', 'p')}Ouvir amostra</button>
+              <button class="btn p" data-acao="salvar-voz-personagem">Salvar voz</button>
+              ${ELENCO.vozes?.provedor !== 'edge' ? `<button class="btn p" data-acao="voz-personagem">${ic('microfone', 'p')}${p.tem_referencia_voz ? 'Refazer referência' : 'Criar referência'}</button>` : ''}
             </div>
-            <audio id="pe-audio" hidden></audio>
+            <audio id="pe-audio" controls preload="none" style="width:100%;margin-top:10px" hidden aria-label="Amostra de voz"></audio>
           </section>
         </div>
         <div class="pilha">
@@ -1682,6 +1709,14 @@ function abrirPersonagem(p, aba = 'perfil') {
             ${p.poses.length ? `<div class="poses">${p.poses.map((q) => `<figure class="pose"><img src="${esc(q.url)}" alt="${esc(q.nome)}" loading="lazy"><figcaption>${esc(q.nome)}</figcaption></figure>`).join('')}</div>`
               : '<p class="dica">Sem desenhos ainda.</p>'}
           </section>
+          ${p.sequencias?.length ? `<section class="cartao">
+            <h2>Sequências reaproveitáveis</h2>
+            ${p.sequencias.map((seq) => `<details><summary>${esc(seq.id.replaceAll('-', ' '))} · ${seq.quadros.length} quadros</summary>
+              <div class="poses">${seq.quadros.map((url, i) => `<figure class="pose">
+                <a href="${esc(url)}" target="_blank" rel="noopener"><img src="${esc(url)}" alt="Quadro ${i + 1}" loading="lazy"></a>
+                <figcaption>Quadro ${i + 1}</figcaption></figure>`).join('')}</div>
+            </details>`).join('')}
+          </section>` : ''}
           <section class="cartao">
             <h2 style="margin-bottom:14px">Perfil</h2>
             ${campos(p)}
@@ -1691,11 +1726,15 @@ function abrirPersonagem(p, aba = 'perfil') {
       </div>
     </div>`);
 }
+const lerVozPersonagem = () => ({
+  voz_sexo: $('#pe-sexo').value, voz_idade: $('#pe-idade').value,
+  voz_edge: $('#pe-voz-edge')?.value || '',
+});
 const lerPersonagem = () => ({
   papel: $('#pe-papel').value.trim(), descricao: $('#pe-desc').value.trim(),
   nunca_faz: $('#pe-nunca').value.trim(), bordoes: $('#pe-bordoes').value.trim(),
   prompt_arte: $('#pe-arte').value.trim(), cor: $('#pe-cor').value,
-  voz_sexo: $('#pe-sexo').value, voz_idade: $('#pe-idade').value, mascote: $('#pe-mascote').checked,
+  ...lerVozPersonagem(), mascote: $('#pe-mascote').checked,
 });
 const personagemAberto = () => ELENCO.lista.find((x) => x.id === GAVETA.id);
 async function reabrirPersonagem() {
@@ -1740,10 +1779,44 @@ ACOES['arte-personagem'] = async (b) => {
   const r = await ocupado(b, () => api(`/personagens/${GAVETA.id}/arte`, { metodo: 'POST' }), 'desenhando…');
   if (r) { avisar(`${plural(r.gerados.length, 'desenho novo', 'desenhos novos')}.`, 'bom'); reabrirPersonagem(); }
 };
+ACOES['salvar-voz-personagem'] = async (b) => {
+  if (await ocupado(b, () => api(`/personagens/${GAVETA.id}`,
+    { metodo: 'PATCH', corpo: lerVozPersonagem() }), 'salvando…')) {
+    avisar('Voz salva.', 'bom');
+    await reabrirPersonagem();
+  }
+};
 ACOES['ouvir-personagem'] = async (b) => {
-  const p = personagemAberto();
-  const r = await ocupado(b, () => api(`/personagens/${GAVETA.id}/ouvir`, { metodo: 'POST', corpo: { personagem: p?.nome || '', texto: $('#pe-ouvir').value.trim() || 'Oi!' } }), 'gerando…');
-  if (r) { const a = $('#pe-audio'); a.src = r.url; a.play(); avisar(`Tocando com ${r.provedor}.`); }
+  const id = GAVETA.id;
+  const audio = $('#pe-audio');
+  const texto = $('#pe-ouvir').value.trim() || 'Oi!';
+  await ocupado(b, async () => {
+    const r = await api(`/personagens/${id}/ouvir`,
+      { metodo: 'POST', corpo: { ...lerVozPersonagem(), texto } });
+    if (!audio?.isConnected) return;
+    const token = lerTokenSalvo();
+    const url = `${r.url}?v=${Date.now()}`;
+    if (token) {
+      const resposta = await fetch(url, { headers: { 'X-Estudio-Token': token } });
+      if (!resposta.ok) throw new Error(`Falha ao carregar a amostra (${resposta.status}).`);
+      const blob = await resposta.blob();
+      if (!audio.isConnected || GAVETA.id !== id) return;
+      const fonte = URL.createObjectURL(blob);
+      if (audio.src.startsWith('blob:')) URL.revokeObjectURL(audio.src);
+      audio.src = fonte;
+    } else {
+      audio.src = url;
+    }
+    audio.hidden = false;
+    audio.onerror = () => avisar('O navegador não conseguiu carregar a amostra.', 'erro');
+    try { await audio.play(); }
+    catch (erro) {
+      if (erro.name !== 'NotAllowedError') throw erro;
+      avisar('Amostra pronta. Aperte o play no player.');
+      return;
+    }
+    avisar(r.aviso || `Tocando com ${r.voz || r.provedor}.`);
+  }, 'gerando…');
 };
 
 // =========================================================================
@@ -2131,7 +2204,7 @@ ACOES['guardar-chave'] = async (b) => {
 // Desenho vetorial: tocador "animação de site" (mesmos quadros-chave do vídeo)
 // =========================================================================
 
-const VETOR = { catalogo: null, info: {} };
+const VETOR = { catalogo: null };
 
 function suavizar(nome, p) {
   p = Math.max(0, Math.min(1, p));
@@ -2153,23 +2226,115 @@ function valorTrilha(quadros, prop, p) {
   }
   return com[com.length - 1][prop];
 }
+// As mesmas duas regras do movimentos.pose (Python): pose segurada no desenho
+// ("em duas") e ação secundária. As constantes vêm do catálogo, para a prévia
+// nunca divergir do vídeo.
+const ANIMACAO_PADRAO = {
+  desenhos_por_segundo: 15,
+  atraso_secundario: 0.10,
+  seguidores: { braco_e_inf: ['braco_e_sup', 0.30], braco_d_inf: ['braco_d_sup', 0.30], cabeca: ['tronco', 0.18] },
+};
+function tempoDoMovimento(mov, segundos, extra = 0) {
+  const t = segundos + extra;
+  if (!mov.loop) return Math.min(mov.duracao, Math.max(0, t));
+  return ((t % mov.duracao) + mov.duracao) % mov.duracao;
+}
+function desenhoDe(mov, t, anim) {
+  if (!mov.loop && t >= mov.duracao) return mov.duracao;
+  return Math.floor(t * anim.desenhos_por_segundo) / anim.desenhos_por_segundo;
+}
+// Pé no chão (IK de perna): sem passo, a perna gira e encurta o quanto for
+// preciso para o tornozelo continuar onde estava, com o quadril balançando,
+// girando ou descendo. Mesma conta do movimentos._pregar_pes (Python).
+function pregarPes(mov, pose, cat) {
+  if (mov.passo) return;
+  const raiz = pose.raiz;
+  if (!raiz) return;
+  const perna = (cat.animacao && cat.animacao.perna) || 182;
+  const dx = raiz.x || 0, dy = raiz.y || 0, giro = raiz.r || 0, baixo = raiz.sy || 1;
+  if (Math.abs(dx) < 0.01 && Math.abs(dy) < 0.01 && Math.abs(giro) < 0.01 && Math.abs(baixo - 1) < 0.01) return;
+  const alvo = perna / baixo - dy;
+  const a = -giro * Math.PI / 180;
+  const vx = -dx * Math.cos(a) - alvo * Math.sin(a);
+  const vy = -dx * Math.sin(a) + alvo * Math.cos(a);
+  const dist = Math.hypot(vx, vy);
+  if (dist < 1e-6 || dist > perna * 1.18) return;
+  const r = Math.atan2(vx, vy) * 180 / Math.PI;
+  const sy = Math.min(1.18, Math.max(0.55, dist / perna));
+  for (const osso of ['perna_e', 'perna_d']) {
+    pose[osso] = pose[osso] || { ...PADRAO_POSE };
+    pose[osso].r = r;
+    pose[osso].sy = sy;
+  }
+}
+
+// Atuação do rosto: o braço levantado puxa o olhar para o seu lado e levanta a
+// sobrancelha; o tronco empurrando para a frente baixa a sobrancelha. Mesma
+// conta do movimentos.rosto (Python), com as constantes do catálogo.
+function rostoDe(pose, regras) {
+  const R = regras || { olhar_x: 6, olhar_y: 5, sobrancelha: 7, braco_erguido: 40, braco_alto: 70 };
+  let ox = 0, acima = 0, esforco = 0;
+  for (const [lado, tela] of [['e', -1], ['d', 1]]) {
+    const r = ((pose[`braco_${lado}_sup`] || PADRAO_POSE).r) || 0;
+    const fora = lado === 'e' ? r : -r;
+    const peso = Math.max(0, Math.min(1, (fora - R.braco_erguido) / 60));
+    ox += tela * peso;
+    acima = Math.max(acima, Math.max(0, Math.min(1, (fora - R.braco_alto) / 60)));
+    esforco = Math.max(esforco, peso);
+  }
+  const tronco = ((pose.tronco || PADRAO_POSE).r) || 0;
+  const inclina = Math.max(0, Math.min(1, (-tronco - 8) / 12));
+  return { olhar: [Math.max(-1, Math.min(1, ox)) * R.olhar_x, -acima * R.olhar_y],
+           sobrancelha: (esforco * 0.6 - inclina * 0.7) * R.sobrancelha };
+}
+
+// Sombra no chão: encolhe e clareia conforme o corpo sobe (mesma conta do
+// movimentos.sombra).
+function sombraDe(pose, chao) {
+  const anim = (VETOR.catalogo && VETOR.catalogo.animacao) || ANIMACAO_PADRAO;
+  const regra = anim.sombra || { altura: 0.22, opacidade: 0.30 };
+  const raiz = pose.raiz || PADRAO_POSE;
+  const k = chao.escala || 1;
+  const altura = Math.max(0, -(raiz.y || 0) * k);
+  const encolhe = 1 / (1 + altura / Math.max(1e-6, chao.perna || 1));
+  const rx = chao.raio * encolhe;
+  const ry = rx * regra.altura;
+  return { cx: chao.x + (raiz.x || 0) * k, cy: chao.y - ry * 0.8, rx, ry,
+           opacidade: regra.opacidade * encolhe };
+}
+
 function poseVetor(nome, segundos) {
   const cat = VETOR.catalogo;
+  const anim = cat.animacao || ANIMACAO_PADRAO;
   const chave = cat.apelidos[nome] || nome;
   const mov = cat.movimentos[chave] || cat.movimentos.fala;
-  const p = mov.loop ? (segundos % mov.duracao) / mov.duracao : Math.min(1, segundos / mov.duracao);
+  const dur = mov.duracao;
+  const segurado = desenhoDe(mov, tempoDoMovimento(mov, segundos), anim);
+  const p = segurado / dur;
   const pose = {};
   for (const [osso, quadros] of Object.entries(mov.trilhas)) {
     pose[osso] = {};
     for (const prop of ['r', 'x', 'y', 'sx', 'sy']) pose[osso][prop] = valorTrilha(quadros, prop, p);
+  }
+  pregarPes(mov, pose, cat);
+  const fade = mov.loop ? 1 : Math.max(0, Math.min(1, Math.min(segurado / 0.10, (dur - segurado) / 0.15)));
+  if (fade <= 0) return pose;
+  for (const [osso, [pai, fator]] of Object.entries(anim.seguidores || {})) {
+    const quadros = mov.trilhas[pai];
+    if (!quadros) continue;
+    const antesT = desenhoDe(mov, tempoDoMovimento(mov, segurado, -anim.atraso_secundario), anim);
+    const antes = valorTrilha(quadros, 'r', antesT / dur);
+    const delta = pose[pai].r - antes;
+    if (Math.abs(delta) < 0.01) continue;
+    pose[osso] = pose[osso] || { ...PADRAO_POSE };
+    pose[osso].r = pose[osso].r - fator * delta * fade;
   }
   return pose;
 }
 
 async function carregarVetor(nome) {
   if (!VETOR.catalogo) VETOR.catalogo = await api('/vetor/movimentos');
-  if (!VETOR.info[nome]) VETOR.info[nome] = await api(`/vetor/personagens/${encodeURIComponent(nome)}`);
-  return VETOR.info[nome];
+  return api(`/vetor/personagens/${encodeURIComponent(nome)}`);
 }
 
 // Monta o SVG com um <g> por osso e anima com requestAnimationFrame.
@@ -2181,8 +2346,10 @@ function tocadorVetor(caixa, info, estado) {
   const cabeca = g('cabeca', '<g data-cabeca></g>');
   const corpo = g('raiz', g('perna_d', p.perna_d || '') + g('perna_e', p.perna_e || '') +
     g('tronco', braco('d') + (p.tronco || '') + braco('e') + cabeca));
-  caixa.innerHTML = `<svg viewBox="${vx} ${vy} ${vw} ${vh}" style="width:100%;height:100%" aria-label="${esc(info.nome)} animado">${corpo}</svg>`;
+  const sombra = info.chao ? '<ellipse data-sombra fill="#000" rx="1" ry="1"/>' : '';
+  caixa.innerHTML = `<svg viewBox="${vx} ${vy} ${vw} ${vh}" style="width:100%;height:100%" aria-label="${esc(info.nome)} animado">${sombra}${corpo}</svg>`;
   const ossos = Object.fromEntries([...caixa.querySelectorAll('[data-osso]')].map((n) => [n.dataset.osso, n]));
+  const sombraEl = caixa.querySelector('[data-sombra]');
   const alvoCabeca = caixa.querySelector('[data-cabeca]');
   let rostoAtual = '';
   const inicio = performance.now();
@@ -2195,6 +2362,21 @@ function tocadorVetor(caixa, info, estado) {
       const [px, py] = info.pivos[osso] || [0, 0];
       const v = pose[osso] || PADRAO_POSE;
       no.setAttribute('transform', `translate(${px + (v.x || 0)},${py + (v.y || 0)}) rotate(${v.r || 0}) scale(${v.sx ?? 1},${v.sy ?? 1})`);
+    }
+    if (sombraEl) {
+      const sm = sombraDe(pose, info.chao);
+      sombraEl.setAttribute('cx', sm.cx.toFixed(1));
+      sombraEl.setAttribute('cy', sm.cy.toFixed(1));
+      sombraEl.setAttribute('rx', sm.rx.toFixed(1));
+      sombraEl.setAttribute('ry', sm.ry.toFixed(1));
+      sombraEl.setAttribute('opacity', sm.opacidade.toFixed(2));
+    }
+    const rosto = rostoDe(pose, (VETOR.catalogo.animacao || {}).rosto);
+    for (const el of caixa.querySelectorAll('[data-pupila]')) {
+      el.setAttribute('transform', `translate(${rosto.olhar[0].toFixed(2)},${rosto.olhar[1].toFixed(2)})`);
+    }
+    for (const el of caixa.querySelectorAll('[data-sobrancelha]')) {
+      el.setAttribute('transform', `translate(0,${(-rosto.sobrancelha).toFixed(2)})`);
     }
     const piscando = (s % 3.7) < 0.13;
     const bocas = ['A', 'E', 'M', 'O', 'E', 'A', 'X', 'E'];
@@ -2211,13 +2393,41 @@ function tocadorVetor(caixa, info, estado) {
   return () => { rodando = false; };
 }
 
+// Olhos da cabeça da arte: a arte é um desenho só, então a pupila antiga é
+// coberta com a cor do branco do olho e a nova é desenhada deslocada. A tampa
+// usa o raio medido no Python (para no contorno) e o deslocamento fica preso no
+// branco. Mesma conta do vetor/boneco_arte.olhar_na_cabeca.
+function olhosArte(achados, olhar, regras) {
+  if (!achados || !achados.length || (!olhar[0] && !olhar[1])) return '';
+  const R = regras || { olhar_x: 6, olhar_y: 5 };
+  return achados.map((o) => {
+    const hx = o.px - o.x, hy = o.py - o.y;
+    let dx = (olhar[0] / R.olhar_x) * 0.45 * o.r;
+    let dy = (olhar[1] / R.olhar_y) * 0.45 * o.r;
+    const limite = Math.max(Math.max(0, o.r - o.pr) * 0.95, Math.hypot(hx, hy));
+    const longe = Math.hypot(hx + dx, hy + dy);
+    if (longe > limite && longe > 0) {
+      const f = limite / longe;
+      dx = (hx + dx) * f - hx;
+      dy = (hy + dy) * f - hy;
+    }
+    const tampa = o.tampa > 0 ? o.tampa : o.pr * 1.05;
+    return `<circle cx="${o.px.toFixed(1)}" cy="${o.py.toFixed(1)}" r="${tampa.toFixed(1)}" fill="${o.branco}"/>` +
+      `<circle cx="${(o.px + dx).toFixed(1)}" cy="${(o.py + dy).toFixed(1)}" r="${o.pr.toFixed(1)}" fill="${o.pupila}"/>`;
+  }).join('');
+}
+
 // Boneco da arte original (peças vetorizadas): mesma conta do vídeo (vetor/boneco_arte.py).
 function tocadorArte(caixa, info, estado) {
   const a = info.arte, k = a.escala, R = a.regras;
   const [vx, vy, vw, vh] = a.viewbox;
-  caixa.innerHTML = `<svg viewBox="${vx} ${vy} ${vw} ${vh}" style="width:100%;height:100%" aria-label="${esc(info.nome)} animado">${a.corpo}</svg>`;
+  caixa.innerHTML = `<svg viewBox="${vx} ${vy} ${vw} ${vh}" style="width:100%;height:100%" aria-label="${esc(info.nome)} animado">${a.chao ? '<ellipse data-sombra fill="#000" rx="1" ry="1"/>' : ''}${a.corpo}</svg>`;
   const ossos = Object.fromEntries([...caixa.querySelectorAll('[data-osso]')].map((n) => [n.dataset.osso, n]));
+  const sombraEl = caixa.querySelector('[data-sombra]');
   const alvoCabeca = caixa.querySelector('[data-cabeca]');
+  const alvoBraco = ossos.braco_d_sup;
+  const bracoOriginal = alvoBraco.innerHTML;
+  let bracoAtual = bracoOriginal;
   const giroBraco = (lado, r) => {
     let fora = lado === 'e' ? r : -r;
     if (fora < -R.braco_max_dentro) fora = -R.braco_max_dentro;
@@ -2225,12 +2435,23 @@ function tocadorArte(caixa, info, estado) {
     return lado === 'e' ? fora : -fora;
   };
   let cabecaAtual = '';
+  let olhosHtml = '';
+  const regrasRosto = (VETOR.catalogo.animacao || {}).rosto;
   const inicio = performance.now();
   let rodando = true;
   const quadro = (agora) => {
     if (!rodando || !caixa.isConnected) return;
-    const s = (agora - inicio) / 1000;
+    const s = (agora - (estado.inicioMovimento ?? inicio)) / 1000;
     const pose = poseVetor(estado.movimento, s);
+    const variante = a.bracos_por_movimento?.[estado.movimento];
+    const progresso = s / VETOR.catalogo.movimentos[estado.movimento].duracao;
+    const braco = variante && progresso < variante.fim
+      ? variante.quadros.filter((q) => q.t <= progresso).at(-1)?.svg : null;
+    const desenhoBraco = braco || bracoOriginal;
+    if (desenhoBraco !== bracoAtual) {
+      bracoAtual = desenhoBraco;
+      alvoBraco.innerHTML = desenhoBraco;
+    }
     for (const [osso, no] of Object.entries(ossos)) {
       const [px, py] = a.pivos[osso] || [0, 0];
       const v = { ...PADRAO_POSE, ...(pose[osso] || {}) };
@@ -2239,10 +2460,29 @@ function tocadorArte(caixa, info, estado) {
       if (osso.startsWith('perna_')) v.r *= R.perna;
       no.setAttribute('transform', `translate(${px + v.x * k},${py + v.y * k}) rotate(${v.r}) scale(${v.sx},${v.sy}) translate(${-px},${-py})`);
     }
+    if (sombraEl) {
+      const sm = sombraDe(pose, a.chao);
+      sombraEl.setAttribute('cx', sm.cx.toFixed(1));
+      sombraEl.setAttribute('cy', sm.cy.toFixed(1));
+      sombraEl.setAttribute('rx', sm.rx.toFixed(1));
+      sombraEl.setAttribute('ry', sm.ry.toFixed(1));
+      sombraEl.setAttribute('opacity', sm.opacidade.toFixed(2));
+    }
     const bocas = ['A', 'E', 'M', 'O', 'E', 'A', 'X', 'E'];
     const boca = estado.falando ? bocas[Math.floor(s * 11) % bocas.length] : 'X';
     const chave = a.cabeca_por[`${estado.expressao}|${boca}`] || a.cabeca_por['neutro|X'];
-    if (chave !== cabecaAtual) { cabecaAtual = chave; alvoCabeca.innerHTML = a.cabecas[chave] || ''; }
+    if (chave !== cabecaAtual) {
+      cabecaAtual = chave;
+      alvoCabeca.innerHTML = a.cabecas[chave] || '';
+      olhosHtml = '';                    // a cabeça nova vem sem as pupilas deslocadas
+    }
+    const olhar = rostoDe(pose, regrasRosto).olhar;
+    const html = olhosArte((a.olhos || {})[chave], olhar, regrasRosto);
+    if (html !== olhosHtml) {
+      olhosHtml = html;
+      const alvoOlhos = alvoCabeca.querySelector('[data-olhos-arte]');
+      if (alvoOlhos) alvoOlhos.innerHTML = html;
+    }
     requestAnimationFrame(quadro);
   };
   requestAnimationFrame(quadro);
@@ -2274,7 +2514,10 @@ async function abrirVetor(nome) {
       </section>
     </div>`;
   const parar = (info.arte ? tocadorArte : tocadorVetor)($('#vetor-palco'), info, estado);
-  $('#vt-mov').onchange = (e) => { estado.movimento = e.target.value; };
+  $('#vt-mov').onchange = (e) => {
+    estado.movimento = e.target.value;
+    estado.inicioMovimento = performance.now();
+  };
   $('#vt-exp').onchange = (e) => { estado.expressao = e.target.value; };
   $('#vt-fala').onchange = (e) => { estado.falando = e.target.checked; };
   GAVETA.relogio = null;
@@ -2447,6 +2690,8 @@ ACOES['vetorizar-cabecas'] = async (b) => {
 
 const ROTAS = {
   '': telaInicio, ideias: telaIdeias, episodios: telaEpisodios, agenda: telaAgenda,
+  // portal de análises: módulo à parte, carregado na hora (sem cache velho)
+  analises: async () => (await import(`./analises.js?v=${Date.now()}`)).telaAnalises({ api, esc, ic, alerta, vazio, avisar, tela, quando }),
   galeria: telaGaleria, banco: telaBanco, elenco: telaElenco, som: telaSom, monitor: telaMonitor, ajustes: telaAjustes,
 };
 

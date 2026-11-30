@@ -6,7 +6,7 @@ quando você troca de provedor:
   voicestudio  VoiceStudio rodando na sua máquina, com motor comercial dentro
                (Chatterbox pt-BR ou Qwen3-TTS). Grátis. É o padrão.
   elevenlabs   API oficial. Precisa de plano pago para uso comercial.
-  edge         Vozes prontas da Microsoft. Grátis, não clona, só 3 em pt-BR.
+  edge         Vozes prontas da Microsoft em português, incluindo multilíngues.
                Serve para rascunho rápido e para conferir o tempo das falas.
 
 O perfil de voz de cada personagem vem do elenco_audio, que decide sozinho.
@@ -23,12 +23,29 @@ import httpx
 from .. import config
 from .elenco_audio import PerfilVoz, escolher_perfil
 
-# As únicas vozes pt-BR que o edge-tts oferece hoje (conferido em 29/11/2026).
+# Padrões automáticos. As vozes multilíngues são escolhas manuais.
 EDGE_PT_BR = {
     "masculino": "pt-BR-AntonioNeural",
     "feminino": "pt-BR-FranciscaNeural",
     "neutro": "pt-BR-ThalitaMultilingualNeural",
 }
+
+VOZES_EDGE = {
+    "pt-BR-AntonioNeural": "Antonio",
+    "pt-BR-FranciscaNeural": "Francisca",
+    "pt-BR-ThalitaMultilingualNeural": "Thalita",
+    "en-US-AndrewMultilingualNeural": "Andrew",
+    "en-US-AvaMultilingualNeural": "Ava",
+    "en-US-BrianMultilingualNeural": "Brian",
+    "en-US-EmmaMultilingualNeural": "Emma",
+}
+
+
+def voz_edge_do_perfil(perfil: PerfilVoz) -> str:
+    if perfil.voz_edge in VOZES_EDGE:
+        return perfil.voz_edge
+    return EDGE_PT_BR.get(perfil.sexo, EDGE_PT_BR["neutro"])
+
 
 # Motores cujos pesos não permitem uso comercial: o painel recusa no render final.
 MOTORES_BLOQUEADOS = {"omnivoice", "f5-tts", "f5tts", "f5", "xtts", "xtts-v2"}
@@ -157,13 +174,16 @@ async def motor_ativo(base_url: str, chave: str | None) -> dict[str, Any]:
 async def _falar_edge(texto: str, perfil: PerfilVoz, destino: Path) -> Path:
     import edge_tts
 
-    voz = EDGE_PT_BR.get(perfil.sexo, EDGE_PT_BR["neutro"])
+    voz = voz_edge_do_perfil(perfil)
     # edge-tts aceita variação de tom e velocidade em porcentagem/Hz.
     taxa = f"{int(round((perfil.velocidade - 1) * 100)):+d}%"
     tom = f"{int(round(perfil.altura * 12)):+d}Hz"
     destino.parent.mkdir(parents=True, exist_ok=True)
     fala = edge_tts.Communicate(texto, voz, rate=taxa, pitch=tom)
-    await fala.save(str(destino))
+    try:
+        await asyncio.wait_for(fala.save(str(destino)), timeout=35)
+    except Exception as erro:
+        raise ErroVoz("O Edge TTS não conseguiu gerar o áudio. Verifique a conexão do estúdio e tente de novo.") from erro
     return destino
 
 
@@ -224,8 +244,8 @@ async def falar(texto: str, perfil: PerfilVoz, destino: Path,
 
     if provedor == "edge":
         caminho = await _falar_edge(texto, perfil, destino)
-        return {"provedor": "edge", "voz": EDGE_PT_BR.get(perfil.sexo), "arquivo": str(caminho),
-                "aviso": "Voz de rascunho: só 3 vozes em pt-BR e sem clonagem."}
+        return {"provedor": "edge", "voz": voz_edge_do_perfil(perfil), "arquivo": str(caminho),
+                "aviso": "Amostra gerada com Edge TTS."}
 
     if provedor == "elevenlabs":
         chave = config.segredo("elevenlabs")

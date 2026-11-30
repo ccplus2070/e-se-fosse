@@ -172,7 +172,10 @@ def corpo_do_upload(meta: dict, privacidade: str, publicar_em: str | None = None
     Com publicar_em, o vídeo sobe privado com status.publishAt: o próprio
     YouTube publica na hora marcada (agendamento nativo).
     """
-    status: dict = {"privacyStatus": privacidade, "selfDeclaredMadeForKids": False}
+    # containsSyntheticMedia=False: o rótulo de IA só é obrigatório quando o
+    # vídeo PARECE real (pessoa real, lugar real alterado). Desenho 2D não é.
+    status: dict = {"privacyStatus": privacidade, "selfDeclaredMadeForKids": False,
+                    "containsSyntheticMedia": False}
     if publicar_em:
         quando = datetime.fromisoformat(str(publicar_em).replace("Z", "+00:00"))
         if quando.tzinfo is None:

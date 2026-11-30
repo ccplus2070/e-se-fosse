@@ -91,8 +91,14 @@ def agora() -> str:
 @contextmanager
 def conectar() -> Iterator[sqlite3.Connection]:
     config.garantir_pastas()
-    con = sqlite3.connect(config.BANCO)
+    # A fila grava enquanto o painel lê o mesmo arquivo. Sem WAL e sem espera,
+    # isso virava "database is locked" no meio da produção: o timeout e o
+    # busy_timeout fazem a conexão esperar em vez de falhar na hora.
+    con = sqlite3.connect(config.BANCO, timeout=10)
     con.row_factory = sqlite3.Row
+    con.execute("PRAGMA busy_timeout = 10000")
+    con.execute("PRAGMA journal_mode = WAL")
+    con.execute("PRAGMA synchronous = NORMAL")
     con.execute("PRAGMA foreign_keys = ON")
     try:
         yield con
@@ -103,7 +109,23 @@ def conectar() -> Iterator[sqlite3.Connection]:
 
 # Esquema 4 (API do agente): eventos persistentes, idempotência, checkpoints
 # humanos, pedidos de publicação, métricas e a tabela trabalho usada de verdade.
-ESQUEMA_VERSAO = 5
+ESQUEMA_VERSAO = 8
+
+ESQUEMA_8 = """
+CREATE TABLE IF NOT EXISTS movimento_arte (
+    personagem TEXT NOT NULL,
+    movimento TEXT NOT NULL REFERENCES movimento(chave),
+    definicao_json TEXT NOT NULL,
+    PRIMARY KEY (personagem, movimento)
+);
+"""
+
+ESQUEMA_6 = """
+CREATE TABLE IF NOT EXISTS movimento (
+    chave TEXT PRIMARY KEY,
+    definicao_json TEXT NOT NULL
+);
+"""
 
 ESQUEMA_4 = """
 CREATE TABLE IF NOT EXISTS meta (
@@ -177,6 +199,15 @@ CREATE TABLE IF NOT EXISTS metrica (
     coletado_em       TEXT NOT NULL,
     PRIMARY KEY (video_id, data)
 );
+
+-- Índices das consultas quentes: trabalho por episódio (fila, resumo e retrato
+-- do episódio), evento por data (limpeza de 30 dias e visão geral), pedidos de
+-- publicação por episódio e métricas por vídeo (o prefixo da chave primária já
+-- cobre video_id; o índice fica explícito para quem consulta só por ele).
+CREATE INDEX IF NOT EXISTS trabalho_episodio ON trabalho (episodio_id);
+CREATE INDEX IF NOT EXISTS evento_em ON evento (em);
+CREATE INDEX IF NOT EXISTS pedido_publicacao_episodio ON pedido_publicacao (episodio_id);
+CREATE INDEX IF NOT EXISTS metrica_video ON metrica (video_id);
 """
 
 # Colunas que a tabela trabalho ganhou no esquema 4 (ADD COLUMN idempotente).
@@ -192,11 +223,14 @@ _COLUNAS_TRABALHO = {
 
 # Esquema 5: cada personagem escolhe como é desenhado ("imagem" = IA, como
 # antes; "vetor" = esqueleto vetorial animado por código).
-_COLUNAS_PERSONAGEM = {"arte_tipo": "TEXT NOT NULL DEFAULT 'imagem'"}
+_COLUNAS_PERSONAGEM = {
+    "arte_tipo": "TEXT NOT NULL DEFAULT 'imagem'",
+    "voz_edge": "TEXT NOT NULL DEFAULT ''",
+}
 
 
 def _migrar(con: sqlite3.Connection) -> None:
-    con.executescript(ESQUEMA_4)
+    con.executescript(ESQUEMA_4 + ESQUEMA_6 + ESQUEMA_8)
     for tabela, colunas in (("trabalho", _COLUNAS_TRABALHO), ("personagem", _COLUNAS_PERSONAGEM)):
         existentes = {r["name"] for r in con.execute(f"PRAGMA table_info({tabela})").fetchall()}
         for coluna, tipo in colunas.items():
@@ -216,8 +250,22 @@ def iniciar() -> None:
     with conectar() as con:
         con.executescript(ESQUEMA)
         _migrar(con)
+        from .servicos.vetor.movimentos import MOVIMENTOS
+
+        con.executemany(
+            "INSERT INTO movimento (chave, definicao_json) VALUES (?, ?) "
+            "ON CONFLICT(chave) DO UPDATE SET definicao_json = excluded.definicao_json "
+            "WHERE movimento.definicao_json <> excluded.definicao_json",
+            [(chave, json.dumps(mov, ensure_ascii=False)) for chave, mov in MOVIMENTOS.items()],
+        )
         if con.execute("SELECT COUNT(*) AS n FROM personagem").fetchone()["n"] == 0:
             _semear(con)
+
+
+def listar_movimentos() -> dict[str, Any]:
+    with conectar() as con:
+        linhas = con.execute("SELECT chave, definicao_json FROM movimento ORDER BY chave").fetchall()
+    return {linha["chave"]: json.loads(linha["definicao_json"]) for linha in linhas}
 
 
 def dic(linha: sqlite3.Row | None) -> dict[str, Any] | None:

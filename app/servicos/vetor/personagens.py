@@ -77,15 +77,29 @@ BOCAS = ("X", "M", "E", "A", "O", "sorriso", "bravo", "triste")
 # Rosto
 # --------------------------------------------------------------------------- #
 
-def _olhos(spec: dict[str, Any], expressao: str, piscando: bool) -> str:
+def _olhos(spec: dict[str, Any], expressao: str, piscando: bool,
+           olhar: tuple[float, float] = (0.0, 0.0), sobrancelha: float = 0.0) -> str:
+    """Olhos e sobrancelhas. As pupilas andam dentro do branco do olho e a
+    sobrancelha sobe/desce — é a atuação do rosto (`olhar`, `sobrancelha`).
+
+    As duas camadas ficam marcadas (data-pupila / data-sobrancelha) para a prévia
+    do painel mexer nelas a cada quadro, como as camadas do boneco.
+    """
     y = -92
+    olhos = pupila = ""
     if piscando or (spec.get("sono") and expressao == "neutro"):
         olhos = f'<path d="M-44 {y} h26 M18 {y} h26" stroke="{CONTORNO}" stroke-width="6" stroke-linecap="round"/>'
     else:
         r = 17 if expressao in ("panico", "surpresa") else 14
         pup = 7 if expressao != "panico" else 5
-        olhos = (f'<circle cx="-31" cy="{y}" r="{r}" fill="#fff" {LINHA}/><circle cx="31" cy="{y}" r="{r}" fill="#fff" {LINHA}/>'
-                 f'<circle cx="-28" cy="{y + 2}" r="{pup}" fill="{CONTORNO}"/><circle cx="28" cy="{y + 2}" r="{pup}" fill="{CONTORNO}"/>')
+        olhos = (f'<circle cx="-31" cy="{y}" r="{r}" fill="#fff" {LINHA}/>'
+                 f'<circle cx="31" cy="{y}" r="{r}" fill="#fff" {LINHA}/>')
+        limite = 0.42 * r                    # a pupila não sai do branco do olho
+        dx = max(-limite, min(limite, float(olhar[0])))
+        dy = max(-limite, min(limite, float(olhar[1])))
+        pupila = (f'<g data-pupila="" transform="translate({dx:.2f},{dy:.2f})">'
+                  f'<circle cx="-28" cy="{y + 2}" r="{pup}" fill="{CONTORNO}"/>'
+                  f'<circle cx="28" cy="{y + 2}" r="{pup}" fill="{CONTORNO}"/></g>')
     larg = 10 if spec.get("sobrancelha_grossa") else 6
     sobe = {"surpresa": -14, "panico": -12, "bravo": 4, "triste": -6}.get(expressao, -6)
     if expressao == "bravo":
@@ -98,7 +112,10 @@ def _olhos(spec: dict[str, Any], expressao: str, piscando: bool) -> str:
     if spec.get("oculos"):
         oculos = (f'<circle cx="-31" cy="{y}" r="24" fill="none" {LINHA}/><circle cx="31" cy="{y}" r="24" fill="none" {LINHA}/>'
                   f'<path d="M-7 {y} h14" {LINHA}/>')
-    return (olhos + f'<path d="{sob}" fill="none" stroke="{CONTORNO}" stroke-width="{larg}" stroke-linecap="round"/>' + oculos)
+    sobrancelhas = (f'<g data-sobrancelha="" transform="translate(0,{-float(sobrancelha) + 0.0:.2f})">'
+                    f'<path d="{sob}" fill="none" stroke="{CONTORNO}" stroke-width="{larg}" '
+                    f'stroke-linecap="round"/></g>')
+    return olhos + pupila + sobrancelhas + oculos
 
 
 def _boca(forma: str) -> str:
@@ -246,10 +263,11 @@ def partes(s: dict[str, Any]) -> dict[str, str]:
     return _partes_cao(s) if s.get("esqueleto") == "cao" else _partes_humano(s)
 
 
-def rosto(s: dict[str, Any], expressao: str, piscando: bool, boca: str) -> str:
+def rosto(s: dict[str, Any], expressao: str, piscando: bool, boca: str,
+          olhar: tuple[float, float] = (0.0, 0.0), sobrancelha: float = 0.0) -> str:
     if s.get("esqueleto") == "cao":
         return _rosto_cao(expressao, piscando, boca)
-    return _olhos(s, expressao, piscando) + _boca(boca)
+    return _olhos(s, expressao, piscando, olhar, sobrancelha) + _boca(boca)
 
 
 def gravar_personalizado(dados: dict[str, Any]) -> None:
