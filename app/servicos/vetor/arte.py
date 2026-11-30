@@ -612,22 +612,151 @@ def vetorizar_roupa(slug: str) -> dict[str, Any]:
         corpo &= ~(fora & (yy <= ay + 2) & (yy >= topo - 10) & (np.abs(xx - ax) < 0.9 * (ay - topo)) & ~p["mascara"]
                    & _perto_do(p["mascara"], 3))     # sobra da manga encostada no corte
         linhas[lado] = [[float(ax), float(ay)], [round(float(x_topo), 1), float(topo + ESPESSURA / 2)]]
+    destino = pasta_arte(slug)
+    destino.mkdir(parents=True, exist_ok=True)
+    pernas = separar_pernas(im, info, corpo)
+    if pernas:
+        corpo &= ~pernas["todas"]
+        gravar_pernas(slug, im, pernas, base.stem)
+    else:                                   # pernas juntas (saia longa): ficam na roupa
+        (destino / "pernas.json").unlink(missing_ok=True)
+        for velho in (destino / "pernas").glob("perna_*.svg") if (destino / "pernas").exists() else ():
+            velho.unlink()
     v = vetorizar(im, corpo)
     traco = "".join(
         f'<polyline points="{a[0] - v["x"]:.1f},{a[1] - v["y"]:.1f} {b[0] - v["x"]:.1f},{b[1] - v["y"]:.1f}" '
         f'fill="none" stroke="#000" stroke-width="{ESPESSURA}" stroke-linecap="round"/>'
         for a, b in linhas.values())
-    destino = pasta_arte(slug)
-    destino.mkdir(parents=True, exist_ok=True)
     (destino / "roupa.svg").write_text(
         f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {v["w"]} {v["h"]}">{v["svg"]}{traco}</svg>', "utf-8")
     man = {"personagem": slug, "versao": 1, "origem": "vetorizado", "licenca": "própria", "arte": base.stem,
            "x": int(v["x"]), "y": int(v["y"]), "w": int(v["w"]), "h": int(v["h"]), "caminhos": v["caminhos"],
-           "linhas_manga": linhas,
+           "linhas_manga": linhas, "pernas": bool(pernas),
            # pescoço: pele por baixo da cabeça, para ela poder inclinar sem abrir buraco
            "pescoco": [int(info["cx"]), int(info["gola"])], "pele": list(info["pele"])}
     (destino / "roupa.json").write_text(json.dumps(man, ensure_ascii=False, indent=1), "utf-8")
     return man
+
+
+# ================================================================== passo 4: as pernas
+# Cada perna é uma peça que gira no quadril, desenhada ATRÁS da roupa: a barra da camiseta (ou do
+# vestido) esconde o topo dela. A peça ganha uma aba escondida acima do corte, para não abrir buraco
+# quando gira; na calça, um enchimento do quadril (atrás das pernas) tapa o gancho.
+ABA_PERNA = 32
+
+
+def separar_pernas(im: np.ndarray, info: dict[str, Any], corpo: np.ndarray) -> dict[str, Any] | None:
+    """Máscaras das pernas (abaixo da barra da roupa), junta do quadril e enchimento. None se juntas."""
+    r, g, b, _ = _canais(im)
+    opaco = im[..., 3] > 40
+    alt, larg = corpo.shape
+    cx, gola = int(info["cx"]), int(info["gola"])
+    preto = np.maximum(np.maximum(r, g), b) < 95
+    d_roupa = np.min(np.stack([np.abs(r - c[0]) + np.abs(g - c[1]) + np.abs(b - c[2])
+                               for c in info.get("roupas") or [info["roupa"]]]), axis=0)
+    camisa = corpo & (d_roupa < 90) & ~preto
+    camisa[: gola] = False
+    # só o pano da roupa (borda da perna às vezes puxa para o roxo); dilata para o xadrez virar um pedaço só
+    rc, nc = rotular(dilatar(camisa, 5))
+    if not nc:
+        return None
+    camisa &= rc == (np.argmax(np.bincount(rc.ravel())[1:]) + 1)
+    tem = camisa.any(axis=0)
+    ultimo = np.where(tem, alt - 1 - np.argmax(camisa[::-1], axis=0), -1)
+    centro = ultimo[max(0, cx - 15): cx + 16]
+    centro = centro[centro > gola]
+    if not len(centro):
+        return None
+    barra = int(np.median(centro)) + ESPESSURA + 2                 # a barra (contorno) fica na roupa
+    gancho = next((y for y in range(barra, alt) if not opaco[y, max(0, cx - 3): cx + 4].any()), None)
+    if gancho is None or gancho > alt - 40:
+        return None
+    barra_col = np.maximum(np.where(tem & (ultimo > gola), ultimo + ESPESSURA + 2, barra), barra - 25)
+    vizinhas = np.pad(barra_col, 6, mode="edge")          # linha preta do xadrez: vale a coluna do lado
+    barra_col = np.minimum(np.max(np.stack([vizinhas[i: i + larg] for i in range(13)]), axis=0), barra + 2)
+    yy = np.arange(alt)[:, None]
+    abaixo = corpo & (yy > barra_col[None, :]) & (yy > gola + 20)
+    rot, n = rotular(abaixo)
+    todas = np.zeros_like(corpo)
+    for k in range(1, n + 1):                 # só o que desce até abaixo do gancho (as pernas de verdade)
+        m = rot == k
+        if m[gancho:].sum() > 200:
+            todas |= m
+    if not todas[gancho:].any():
+        return None
+    perto = dilatar(todas, 3)
+    for k in range(1, n + 1):                 # pedacinho encostado na perna (separado por um fio) vai junto
+        m = rot == k
+        if not (m & todas).any() and (m & perto).any():
+            todas |= m
+    xx = np.arange(larg)[None, :]
+    lados: dict[str, Any] = {}
+    for lado, lado_m in (("e", xx < cx), ("d", xx >= cx)):
+        m = todas & lado_m
+        if m.sum() < 1500 or not m[gancho:].any():
+            return None
+        ys, xs = np.nonzero(m)
+        topo = int(ys.min())
+        com_cor = np.nonzero((m & ~preto).sum(axis=1) > 6)[0]     # 1ª linha com a cor da perna (não a barra)
+        if not len(com_cor):
+            return None
+        y0 = int(com_cor[0])
+        faixa = m[y0: y0 + 8] & ~preto[y0: y0 + 8]
+        fy, fx = np.nonzero(faixa)
+        cor = _cor_mais_comum(im[y0: y0 + 8][faixa][:, :3])
+        lados[lado] = {"mascara": m, "topo": y0, "aba": [int(fx.min()), int(fx.max())],
+                       "cor": cor, "junta": (float(fx.mean()), float(y0 + 10))}
+    quadril = None
+    if gancho - barra >= 15:                  # calça: enchimento entre a barra e o gancho
+        dentro = _erodir(todas & ~preto, 2)
+        forma = _erodir(todas, ESPESSURA // 2)       # com o contorno (traço do enchimento cai em cima dele)
+        esq, dir_ = [], []
+        for y in range(barra, gancho):
+            xs = np.nonzero(forma[y])[0]
+            if len(xs):
+                esq.append((int(xs.min()), y)); dir_.append((int(xs.max()), y))
+        if esq:
+            topo_q = (esq[0][0], barra - ABA_PERNA), (dir_[0][0], barra - ABA_PERNA)
+            pontos = [topo_q[0]] + esq + dir_[::-1] + [topo_q[1]]
+            cor = _cor_mais_comum(im[barra:gancho][dentro[barra:gancho]][:, :3])
+            quadril = {"pontos": pontos, "cor": cor}
+    return {"lados": lados, "todas": todas, "barra": barra, "gancho": int(gancho), "quadril": quadril}
+
+
+def _hex(c) -> str:
+    return "#%02x%02x%02x" % tuple(int(v) for v in c[:3])
+
+
+def gravar_pernas(slug: str, im: np.ndarray, pernas: dict[str, Any], arte_base: str) -> dict[str, Any]:
+    destino = pasta_arte(slug) / "pernas"
+    destino.mkdir(parents=True, exist_ok=True)
+    man: dict[str, Any] = {"personagem": slug, "versao": 1, "origem": "vetorizado", "licenca": "própria",
+                           "arte": arte_base, "barra": pernas["barra"], "gancho": pernas["gancho"], "lados": {}}
+    for lado, p in pernas["lados"].items():
+        v = vetorizar(im, p["mascara"])
+        x0, x1 = p["aba"]
+        # aba escondida embaixo da roupa: a cor da perna, do corte para cima
+        aba = (f'<rect x="{x0 - v["x"]}" y="0" width="{x1 - x0 + 1}" height="{p["topo"] - v["y"] + ABA_PERNA + 6}" '
+               f'fill="{_hex(p["cor"])}"/>')
+        (destino / f"perna_{lado}.svg").write_text(
+            f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {v["w"]} {v["h"] + ABA_PERNA}">{aba}'
+            f'<g transform="translate(0,{ABA_PERNA})">{v["svg"]}</g></svg>', "utf-8")
+        man["lados"][lado] = {"x": int(v["x"]), "y": int(v["y"]) - ABA_PERNA, "w": int(v["w"]),
+                              "h": int(v["h"]) + ABA_PERNA, "caminhos": v["caminhos"],
+                              "junta": [round(p["junta"][0], 1), round(p["junta"][1], 1)]}
+    q = pernas["quadril"]
+    # enchimento do quadril (atrás das pernas), com contorno: perna aberta mostra a costura do gancho
+    man["quadril"] = ({"pontos": [[int(x), int(y)] for x, y in q["pontos"]], "cor": _hex(q["cor"]),
+                       "contorno": ESPESSURA} if q else None)
+    (pasta_arte(slug) / "pernas.json").write_text(json.dumps(man, ensure_ascii=False, indent=1), "utf-8")
+    return man
+
+
+def carregar_pernas(slug: str) -> dict[str, Any] | None:
+    try:
+        return json.loads((pasta_arte(slug) / "pernas.json").read_text("utf-8"))
+    except (OSError, ValueError):
+        return None
 
 
 def _perto_do(m: np.ndarray, r: int) -> np.ndarray:
@@ -672,7 +801,8 @@ def personagens() -> list[dict[str, Any]]:
         bra = carregar_bracos(pasta.name) or {}
         saida.append({"slug": pasta.name, "artes": len(artes), "cabecas": len(man.get("itens", {})),
                       "descartadas": len(man.get("descartados", {})), "expressoes": man.get("expressoes", {}),
-                      "bracos": len(bra.get("lados", {})), "roupa": carregar_roupa(pasta.name) is not None})
+                      "bracos": len(bra.get("lados", {})), "roupa": carregar_roupa(pasta.name) is not None,
+                      "pernas": (pasta_arte(pasta.name) / "pernas.json").exists()})
     return saida
 
 

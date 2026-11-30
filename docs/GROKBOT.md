@@ -101,8 +101,13 @@ O que muda para você:
   separa a cabeça de cada desenho original e vetoriza no traço do canal (categoria
   `cabeça vetorial`, origem `vetorizado` no banco). Cada expressão é uma peça que gira no
   pescoço. Desenho com mão no rosto fica de fora. Quem roda e quem tira uma cabeça
-  ("Não usar") é o Julio, no painel (Banco de imagens › Vetorizar cabeças). Corpo, braço
-  + manga e pernas são os próximos passos.
+  ("Não usar") é o Julio, no painel (Banco de imagens › Vetorizar a arte).
+  Passos 2 a 4 prontos, a partir do desenho neutro: **braço + manga** (por cima da roupa,
+  gira no ombro), **roupa** (completa sem as mangas, fechada com linha reta que a manga
+  esconde) e **pernas** (atrás da roupa, giram no quadril; a barra esconde o topo; na
+  calça, um enchimento do quadril tapa o gancho). Camadas, de trás para a frente:
+  quadril → pernas → pescoço → roupa → braços → cabeça. Personagem sem vão entre braço e
+  corpo (Tucano) ainda precisa da axila marcada à mão.
 
 **Banco de imagens:** `.\estudio.ps1 banco [-Tipo vetor|imagem] [-Personagem Léo]`
 lista tudo o que já foi desenhado, com tipo, categoria, origem (código, vetorizado,

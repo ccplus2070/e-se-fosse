@@ -723,7 +723,7 @@ async def vetor_arte_roupa(slug: str) -> dict:
         raise HTTPException(422, str(erro))
     finally:
         _vetorizando.discard(chave)
-    return {"slug": slug, "linhas_manga": man["linhas_manga"]}
+    return {"slug": slug, "linhas_manga": man["linhas_manga"], "pernas": man.get("pernas", False)}
 
 
 @rota.post("/vetor/arte/{slug}/cabecas/{arquivo}/{acao}")

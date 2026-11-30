@@ -178,6 +178,39 @@ def test_roupa_sem_mangas(cliente):
     assert cliente.post("/api/vetor/arte/roupa/roupa").status_code == 200
 
 
+def test_pernas_soltas_atras_da_roupa(cliente):
+    pasta = config.PERSONAGENS / "pernas"
+    pasta.mkdir(parents=True, exist_ok=True)
+    im = boneco_com_bracos()
+    d = ImageDraw.Draw(im)
+    d.rectangle((503, 850, 527, 990), fill=PRETO)                         # vão entre as pernas (gancho)
+    d.rectangle((510, 858, 520, 990), fill=(255, 255, 255, 0))
+    im.save(pasta / "neutro-A.png")
+    man = arte.vetorizar_roupa("pernas")
+    assert man["pernas"] is True
+    p = arte.carregar_pernas("pernas")
+    e, d_ = p["lados"]["e"], p["lados"]["d"]
+    assert e["junta"][0] < 512 < d_["junta"][0]                           # cada quadril do seu lado
+    assert 765 <= p["barra"] <= 790 and 850 <= p["gancho"] <= 870
+    assert p["quadril"] and p["quadril"]["contorno"] == arte.ESPESSURA      # enchimento atrás (calça)
+    assert e["y"] < p["barra"] - 20                                         # aba escondida embaixo da roupa
+    assert man["y"] + man["h"] < 800                                       # a roupa não leva as pernas
+    svg = (arte.pasta_arte("pernas") / "pernas" / "perna_e.svg").read_text("utf-8")
+    assert "<rect" in svg and "ff00ff" not in svg.lower()
+    itens = banco_imagens.consultar(categoria="perna")["itens"]
+    assert {i["nome"] for i in itens} == {"perna_e", "perna_d"}
+    assert any(x["slug"] == "pernas" and x["pernas"] for x in cliente.get("/api/vetor/arte").json()["personagens"])
+    assert cliente.post("/api/vetor/arte/pernas/roupa").json()["pernas"] is True
+
+
+def test_roupa_sem_vao_nas_pernas_fica_inteira():
+    pasta = config.PERSONAGENS / "saia"
+    pasta.mkdir(parents=True, exist_ok=True)
+    boneco_com_bracos().save(pasta / "neutro-A.png")                      # calça sem vão: pernas juntas
+    arte.vetorizar_roupa("saia")
+    assert arte.carregar_pernas("saia") is None
+
+
 def test_bracos_sem_vao_pede_marcar():
     pasta = config.PERSONAGENS / "colado"
     pasta.mkdir(parents=True, exist_ok=True)

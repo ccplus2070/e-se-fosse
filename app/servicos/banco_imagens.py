@@ -134,6 +134,11 @@ def listar() -> list[dict[str, Any]]:
             for svg in sorted(pasta_bracos.glob("braco_*.svg")):
                 itens.append(_item(svg, "braço + manga", origem="vetorizado", licenca="própria",
                                    personagem=nomes.get(p["slug"], p["slug"]), slug=p["slug"], peca="braco"))
+        pasta_pernas = arte.pasta_arte(p["slug"]) / "pernas"
+        if pasta_pernas.exists():
+            for svg in sorted(pasta_pernas.glob("perna_*.svg")):
+                itens.append(_item(svg, "perna", origem="vetorizado", licenca="própria",
+                                   personagem=nomes.get(p["slug"], p["slug"]), slug=p["slug"], peca="perna"))
     objetos = config.DADOS / "vetores" / "objetos"
     if objetos.exists():
         for arq in sorted(objetos.glob("*.svg")):

@@ -2320,12 +2320,12 @@ ACOES['cabeca-nao-usar'] = async (b) => {
 ACOES['vetorizar-arte'] = async () => {
   const { personagens } = await api('/vetor/arte');
   Object.assign(GAVETA, { tipo: 'vetorizar-arte', id: 'arte' });
-  abrirGaveta(`${topoGaveta('Vetorizar a arte do canal', '<span class="dica">por partes: cabeças, braço + manga, roupa</span>')}
+  abrirGaveta(`${topoGaveta('Vetorizar a arte do canal', '<span class="dica">por partes: cabeças, braço + manga, roupa + pernas</span>')}
     <div class="gaveta-corpo">
       <p class="dica" style="margin-bottom:14px">Separa a cabeça de cada desenho do personagem e vetoriza no traço original. Cada expressão vira uma peça que gira no pescoço. Desenhos com mão no rosto ou outra pose são deixados de fora sozinhos; o que escapar, tire em <b>Não usar</b>.</p>
       <div class="lista">${personagens.map((p) => `<div class="lista-item">
         <div class="corpo"><strong>${esc(p.slug)}</strong>
-          <span class="dica">${plural(p.artes, 'desenho', 'desenhos')} · ${p.cabecas ? `${plural(p.cabecas, 'cabeça vetorial', 'cabeças vetoriais')} · ${p.descartadas} fora` : 'ainda não vetorizado'}${Object.keys(p.expressoes || {}).length ? ` · ${esc(Object.keys(p.expressoes).join(', '))}` : ''}${p.bracos ? ' · braço + manga ✓' : ''}${p.roupa ? ' · roupa ✓' : ''}</span></div>
+          <span class="dica">${plural(p.artes, 'desenho', 'desenhos')} · ${p.cabecas ? `${plural(p.cabecas, 'cabeça vetorial', 'cabeças vetoriais')} · ${p.descartadas} fora` : 'ainda não vetorizado'}${Object.keys(p.expressoes || {}).length ? ` · ${esc(Object.keys(p.expressoes).join(', '))}` : ''}${p.bracos ? ' · braço + manga ✓' : ''}${p.roupa ? ' · roupa ✓' : ''}${p.pernas ? ' · pernas ✓' : ''}</span></div>
         <button class="btn p" data-acao="vetorizar-cabecas" data-slug="${esc(p.slug)}">${p.cabecas ? 'Refazer cabeças' : 'Cabeças'}</button>
         <button class="btn p" data-acao="vetorizar-bracos" data-slug="${esc(p.slug)}">${p.bracos ? 'Refazer braços' : 'Braços'}</button>
         <button class="btn p" data-acao="vetorizar-roupa" data-slug="${esc(p.slug)}">${p.roupa ? 'Refazer roupa' : 'Roupa'}</button></div>`).join('')}</div>
@@ -2340,8 +2340,9 @@ ACOES['vetorizar-bracos'] = async (b) => {
   }
 };
 ACOES['vetorizar-roupa'] = async (b) => {
-  if (await ocupado(b, () => api(`/vetor/arte/${encodeURIComponent(b.dataset.slug)}/roupa`, { metodo: 'POST' }))) {
-    avisar(`${b.dataset.slug}: roupa completa, sem as mangas.`, 'bom');
+  const r = await ocupado(b, () => api(`/vetor/arte/${encodeURIComponent(b.dataset.slug)}/roupa`, { metodo: 'POST' }));
+  if (r) {
+    avisar(`${b.dataset.slug}: roupa completa, sem as mangas${r.pernas ? ', e as duas pernas soltas' : ' (pernas juntas: ficam na roupa)'}.`, 'bom');
     ACOES['vetorizar-arte'](); if (GLOBAL.rota === 'banco') telaBanco();
   }
 };
