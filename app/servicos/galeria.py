@@ -9,6 +9,10 @@ from typing import Any
 from .. import config
 from . import montagem
 
+# O ffmpeg aqui só lê o cabeçalho para medir a duração; com prazo, um arquivo
+# corrompido não segura a tela.
+TEMPO_FFMPEG = 120
+
 TIPOS = {
     "short.mp4": ("Short", "video", "9:16"),
     "longo.mp4": ("Vídeo longo", "video", "16:9"),
@@ -62,7 +66,7 @@ def _medir_duracao(arquivo: Path) -> float | None:
     try:
         r = subprocess.run(
             [montagem.ffmpeg(), "-i", str(arquivo)],
-            capture_output=True, text=True, errors="ignore")
+            capture_output=True, text=True, errors="ignore", timeout=TEMPO_FFMPEG)
         for linha in (r.stderr or "").splitlines():
             if "Duration:" in linha:
                 bruto = linha.split("Duration:")[1].split(",")[0].strip()
@@ -145,7 +149,7 @@ def _pasta_segura(nome: str) -> Path:
     if not nome or "/" in nome or "\\" in nome or nome.startswith("."):
         raise ValueError("Nome de pasta inválido.")
     alvo = (config.EPISODIOS / nome).resolve()
-    if not str(alvo).startswith(str(config.EPISODIOS.resolve())):
+    if not alvo.is_relative_to(config.EPISODIOS.resolve()):
         raise ValueError("Caminho fora da pasta de episódios.")
     return alvo
 
@@ -166,7 +170,7 @@ def arquivar(nome: str) -> dict[str, Any]:
 
 def restaurar(nome: str) -> dict[str, Any]:
     origem = (config.EPISODIOS / ARQUIVO / nome).resolve()
-    if not str(origem).startswith(str((config.EPISODIOS / ARQUIVO).resolve())):
+    if not origem.is_relative_to((config.EPISODIOS / ARQUIVO).resolve()):
         raise ValueError("Caminho inválido.")
     if not origem.is_dir():
         raise FileNotFoundError("Não está no arquivo.")
@@ -205,7 +209,7 @@ def apagar(nome: str, do_arquivo: bool = False) -> dict[str, Any]:
 
     base = config.EPISODIOS / ARQUIVO if do_arquivo else config.EPISODIOS
     alvo = (base / nome).resolve()
-    if not str(alvo).startswith(str(base.resolve())) or not alvo.is_dir():
+    if not alvo.is_relative_to(base.resolve()) or not alvo.is_dir():
         raise FileNotFoundError("Episódio não encontrado.")
     tamanho = round(sum(f.stat().st_size for f in alvo.rglob("*") if f.is_file())
                     / (1024 * 1024), 1)

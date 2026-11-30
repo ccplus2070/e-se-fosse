@@ -15,6 +15,14 @@ quadro não cita continua com o valor do quadro anterior.
 Ossos: raiz (quadril), tronco, cabeca, braco_e_sup, braco_e_inf,
 braco_d_sup, braco_d_inf, perna_e, perna_d. "e" = esquerda de quem olha a
 tela. Ângulo positivo gira no sentido horário.
+
+Duas regras de desenho de TV entram na hora de avaliar a pose, e valem para o
+vídeo e para a prévia do painel (o app.js lê as mesmas constantes em
+GET /vetor/movimentos):
+  - a pose é segurada no desenho atual (15 desenhos por segundo, "em duas"),
+    em vez de interpolar todos os ossos a 30 fps — é o que tira o ar de
+    "boneco de site";
+  - antebraço e cabeça chegam depois do braço e do tronco (ação secundária).
 """
 from __future__ import annotations
 
@@ -23,6 +31,18 @@ from typing import Any
 
 PROPS = ("r", "x", "y", "sx", "sy")
 PADRAO = {"r": 0.0, "x": 0.0, "y": 0.0, "sx": 1.0, "sy": 1.0}
+
+# Animação "em duas", como desenho de TV: a pose muda 15 vezes por segundo e
+# cada desenho fica 2 quadros do vídeo de 30 fps.
+DESENHOS_POR_SEGUNDO = 15
+# Ação secundária: o antebraço e a cabeça chegam um pouco depois do braço e do
+# tronco, e passam do ponto. Sem isso o gesto termina todo no mesmo quadro.
+ATRASO_SECUNDARIO = 0.10        # segundos (~1,5 desenho)
+SEGUIDORES = {                  # osso: (osso que ele segue, fração do atraso)
+    "braco_e_inf": ("braco_e_sup", 0.30),
+    "braco_d_inf": ("braco_d_sup", 0.30),
+    "cabeca": ("tronco", 0.18),
+}
 
 
 # --------------------------------------------------------------------------- #
@@ -356,13 +376,58 @@ def _valor(quadros: list[dict[str, Any]], prop: str, p: float) -> float:
     return float(com[-1][prop])
 
 
+def _tempo(mov: dict[str, Any], segundos: float) -> float:
+    """Segundo dentro do movimento (loop volta ao começo; sem loop, para no fim)."""
+    dur = float(mov["duracao"])
+    return segundos % dur if mov.get("loop") else min(dur, max(0.0, segundos))
+
+
+def _desenho(mov: dict[str, Any], t: float) -> float:
+    """Instante do desenho que está na tela: a pose fica segurada nele."""
+    dur = float(mov["duracao"])
+    if not mov.get("loop") and t >= dur:
+        return dur          # o último desenho é a pose final, inteira
+    return math.floor(t * DESENHOS_POR_SEGUNDO) / DESENHOS_POR_SEGUNDO
+
+
+def _fade_secundario(mov: dict[str, Any], t: float) -> float:
+    """Some no começo e no fim do gesto, para o personagem não congelar torto."""
+    if mov.get("loop"):
+        return 1.0
+    dur = float(mov["duracao"])
+    return max(0.0, min(1.0, min(t / 0.10, (dur - t) / 0.15)))
+
+
 def pose(nome: str, segundos: float) -> dict[str, dict[str, float]]:
-    """Pose do esqueleto: {osso: {r, x, y, sx, sy}} no segundo `segundos`."""
+    """Pose do esqueleto: {osso: {r, x, y, sx, sy}} no segundo `segundos`.
+
+    A pose é a do desenho atual (segurada, "em duas") e o antebraço/cabeça
+    entram com atraso, como no desenho feito à mão.
+    """
     mov = MOVIMENTOS[nome_do_movimento(nome)]
     dur = float(mov["duracao"])
-    p = (segundos % dur) / dur if mov.get("loop") else min(1.0, max(0.0, segundos / dur))
-    return {osso: {prop: _valor(quadros, prop, p) for prop in PROPS}
-            for osso, quadros in mov["trilhas"].items()}
+    t = _desenho(mov, _tempo(mov, segundos))
+    p = t / dur
+    saida = {osso: {prop: _valor(quadros, prop, p) for prop in PROPS}
+             for osso, quadros in mov["trilhas"].items()}
+
+    fade = _fade_secundario(mov, t)
+    if fade <= 0:
+        return saida
+    for osso, (pai, fator) in SEGUIDORES.items():
+        quadros = mov["trilhas"].get(pai)
+        if quadros is None:
+            continue
+        # o quadro de trás também é um desenho inteiro: o atraso não pode
+        # interpolar a 30 fps e desmanchar o "em duas".
+        antes_t = _desenho(mov, _tempo(mov, t - ATRASO_SECUNDARIO))
+        antes = _valor(quadros, "r", antes_t / dur)
+        delta = saida[pai]["r"] - antes
+        if abs(delta) < 0.01:       # parado: nada para seguir
+            continue
+        destino = saida.setdefault(osso, dict(PADRAO))
+        destino["r"] = round(destino["r"] - fator * delta * fade, 4)
+    return saida
 
 
 def catalogo(*, persistido: bool = False) -> dict[str, Any]:
@@ -373,4 +438,9 @@ def catalogo(*, persistido: bool = False) -> dict[str, Any]:
     return {"movimentos": {chave: cadastrados.get(chave, mov) for chave, mov in MOVIMENTOS.items()},
             "apelidos": APELIDOS,
             "ossos": ["raiz", "tronco", "cabeca", "braco_e_sup", "braco_e_inf",
-                      "braco_d_sup", "braco_d_inf", "perna_e", "perna_d"]}
+                      "braco_d_sup", "braco_d_inf", "perna_e", "perna_d"],
+            # o painel (app.js) aplica as mesmas duas regras da pose com estes números
+            "animacao": {"desenhos_por_segundo": DESENHOS_POR_SEGUNDO,
+                         "atraso_secundario": ATRASO_SECUNDARIO,
+                         "seguidores": {osso: [pai, fator]
+                                        for osso, (pai, fator) in SEGUIDORES.items()}}}

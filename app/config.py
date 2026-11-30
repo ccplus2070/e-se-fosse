@@ -7,6 +7,8 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -183,20 +185,75 @@ def _do_ambiente(cfg: dict) -> dict:
     return cfg
 
 
+def _json_valido(caminho: Path) -> dict | None:
+    """Lê um JSON de objeto; qualquer problema devolve None (nunca levanta)."""
+    try:
+        dados = json.loads(caminho.read_text("utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return None
+    return dados if isinstance(dados, dict) else None
+
+
+def _escrever_atomico(caminho: Path, dados: dict) -> None:
+    """Grava num temporário ao lado e troca de uma vez com os.replace.
+
+    write_text direto deixava o config.json pela metade se o processo caísse
+    no meio da gravação; e um config.json pela metade fazia o estúdio voltar
+    aos padrões, perdendo os Ajustes.
+    """
+    caminho.parent.mkdir(parents=True, exist_ok=True)
+    temporario = caminho.with_name(caminho.name + ".tmp")
+    temporario.write_text(json.dumps(dados, ensure_ascii=False, indent=2), "utf-8")
+    os.replace(temporario, caminho)
+
+
+BACKUP_CONFIG = "config.json.bak"
+
+
+def _recuperar_config() -> dict | None:
+    """config.json ilegível: guarda o arquivo quebrado e usa o backup mais novo.
+
+    Antes, JSONDecodeError devolvia os padrões em silêncio e o próximo salvar()
+    sobrescrevia o arquivo quebrado: o usuário perdia todos os Ajustes.
+    """
+    quebrado = CONFIG_JSON.with_name(f"config.json.corrompido-{datetime.now():%Y%m%d-%H%M%S}")
+    try:
+        CONFIG_JSON.replace(quebrado)
+    except OSError:
+        return None
+    backups = sorted(CONFIG_JSON.parent.glob("config.json.bak*"),
+                     key=lambda p: p.stat().st_mtime, reverse=True)
+    for backup in backups:
+        dados = _json_valido(backup)
+        if dados is not None:
+            _escrever_atomico(CONFIG_JSON, dados)   # o recuperado vira o atual
+            print(f"config.json ilegível; Ajustes recuperados de {backup.name} "
+                  f"(o arquivo quebrado ficou em {quebrado.name})")
+            return dados
+    print("config.json ilegível e nenhum backup válido; o arquivo quebrado ficou "
+          f"em {quebrado.name}")
+    return None
+
+
 def carregar() -> dict:
     garantir_pastas()
-    if CONFIG_JSON.exists():
-        try:
-            return _do_ambiente(_fundir(PADRAO, json.loads(CONFIG_JSON.read_text("utf-8"))))
-        except json.JSONDecodeError:
-            pass
+    dados = _json_valido(CONFIG_JSON) if CONFIG_JSON.exists() else None
+    if dados is None and CONFIG_JSON.exists():
+        dados = _recuperar_config()
+    if dados is not None:
+        return _do_ambiente(_fundir(PADRAO, dados))
     return _do_ambiente(json.loads(json.dumps(PADRAO)))
 
 
 def salvar(novo: dict) -> dict:
     garantir_pastas()
     atual = _fundir(carregar(), novo)
-    CONFIG_JSON.write_text(json.dumps(atual, ensure_ascii=False, indent=2), "utf-8")
+    if CONFIG_JSON.exists():        # ponto de volta antes de trocar o arquivo
+        try:
+            shutil.copy2(CONFIG_JSON, CONFIG_JSON.with_name(BACKUP_CONFIG))
+        except OSError:
+            pass
+    _escrever_atomico(CONFIG_JSON, atual)
     return atual
 
 
@@ -209,9 +266,6 @@ CONFIG_VERSAO = 3
 def migrar() -> dict[str, Any] | None:
     """Leva o config.json gravado para a versão atual. Devolve o que mudou
     (para virar evento) ou None se não havia nada a fazer."""
-    import shutil
-    from datetime import datetime
-
     if not CONFIG_JSON.exists():
         return None
     try:
@@ -243,7 +297,7 @@ def migrar() -> dict[str, Any] | None:
         mudou["imagem.dirigir_por_fala"] = {"antes": atual["imagem"].pop("dirigir_por_fala"),
                                             "depois": "removida (vale voltar_desenho_por_fala)"}
     atual["config_versao"] = CONFIG_VERSAO
-    CONFIG_JSON.write_text(json.dumps(atual, ensure_ascii=False, indent=2), "utf-8")
+    _escrever_atomico(CONFIG_JSON, atual)
     return {"de": versao, "para": CONFIG_VERSAO, "backup": backup.name, "mudou": mudou}
 
 

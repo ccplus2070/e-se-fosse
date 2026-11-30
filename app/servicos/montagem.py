@@ -47,6 +47,22 @@ def ffmpeg() -> str:
         return achado
 
 
+# Prazo de cada chamada do ffmpeg. A fila roda um trabalho por vez; sem prazo,
+# um ffmpeg pendurado deixava a produção parada para sempre.
+TEMPO_FFMPEG = 900       # converter, mixar e gravar
+TEMPO_MEDICAO = 180      # loudness: só decodifica, não grava
+
+
+def _rodar_ffmpeg(cmd: list[str], tempo: int = TEMPO_FFMPEG,
+                  **kwargs: Any) -> subprocess.CompletedProcess:
+    """Roda o ffmpeg com prazo, para a fila não esperar um processo pendurado."""
+    try:
+        return subprocess.run(cmd, timeout=tempo, **kwargs)
+    except subprocess.TimeoutExpired as erro:
+        raise RuntimeError(f"o ffmpeg passou de {tempo}s e foi interrompido "
+                           f"(saída: {cmd[-1]})") from erro
+
+
 # --------------------------------------------------------------------------- #
 # Tipografia
 # --------------------------------------------------------------------------- #
@@ -411,8 +427,8 @@ def _ler_wav(caminho: Path) -> np.ndarray:
 
 def mp3_para_wav(origem: Path, destino: Path) -> Path:
     destino.parent.mkdir(parents=True, exist_ok=True)
-    subprocess.run([ffmpeg(), "-y", "-loglevel", "error", "-i", str(origem),
-                    "-ar", str(TAXA), "-ac", "1", str(destino)], check=True)
+    _rodar_ffmpeg([ffmpeg(), "-y", "-loglevel", "error", "-i", str(origem),
+                   "-ar", str(TAXA), "-ac", "1", str(destino)], check=True)
     return destino
 
 
@@ -464,10 +480,10 @@ class Mixer:
 
 def _loudness(caminho: Path) -> float | None:
     """Loudness integrado (LUFS) do arquivo, medido pelo loudnorm."""
-    r = subprocess.run(
+    r = _rodar_ffmpeg(
         [ffmpeg(), "-hide_banner", "-i", str(caminho),
          "-af", "loudnorm=print_format=json", "-f", "null", "-"],
-        capture_output=True, text=True)
+        tempo=TEMPO_MEDICAO, capture_output=True, text=True)
     ini, fim = r.stderr.rfind("{"), r.stderr.rfind("}")
     if ini < 0 or fim <= ini:
         return None
@@ -486,10 +502,10 @@ def normalizar_audio(origem: Path, destino: Path, alvo: float = -14.0) -> Path:
     import json as _json
 
     filtro = f"loudnorm=I={alvo}:TP=-1.5:LRA=11"
-    medicao = subprocess.run(
+    medicao = _rodar_ffmpeg(
         [ffmpeg(), "-hide_banner", "-i", str(origem),
          "-af", f"{filtro}:print_format=json", "-f", "null", "-"],
-        capture_output=True, text=True)
+        tempo=TEMPO_MEDICAO, capture_output=True, text=True)
     texto = medicao.stderr
     ini, fim = texto.rfind("{"), texto.rfind("}")
     if ini < 0 or fim <= ini:
@@ -500,7 +516,7 @@ def normalizar_audio(origem: Path, destino: Path, alvo: float = -14.0) -> Path:
                 f":measured_thresh={dados['input_thresh']}"
                 f":offset={dados['target_offset']}:linear=true")
     destino.parent.mkdir(parents=True, exist_ok=True)
-    subprocess.run(
+    _rodar_ffmpeg(
         [ffmpeg(), "-y", "-loglevel", "error", "-i", str(origem),
          "-af", aplicado, "-ar", str(TAXA), "-ac", "1", str(destino)],
         check=True)
@@ -515,7 +531,7 @@ def normalizar_audio(origem: Path, destino: Path, alvo: float = -14.0) -> Path:
         if abs(diferenca) < 0.4:
             break
         ajuste = destino.with_name(destino.stem + "-ajuste.wav")
-        subprocess.run(
+        _rodar_ffmpeg(
             [ffmpeg(), "-y", "-loglevel", "error", "-i", str(destino),
              "-af", f"volume={diferenca:.2f}dB,alimiter=limit=0.841:level=false",
              "-ar", str(TAXA), "-ac", "1", str(ajuste)], check=True)

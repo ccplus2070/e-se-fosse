@@ -91,8 +91,14 @@ def agora() -> str:
 @contextmanager
 def conectar() -> Iterator[sqlite3.Connection]:
     config.garantir_pastas()
-    con = sqlite3.connect(config.BANCO)
+    # A fila grava enquanto o painel lê o mesmo arquivo. Sem WAL e sem espera,
+    # isso virava "database is locked" no meio da produção: o timeout e o
+    # busy_timeout fazem a conexão esperar em vez de falhar na hora.
+    con = sqlite3.connect(config.BANCO, timeout=10)
     con.row_factory = sqlite3.Row
+    con.execute("PRAGMA busy_timeout = 10000")
+    con.execute("PRAGMA journal_mode = WAL")
+    con.execute("PRAGMA synchronous = NORMAL")
     con.execute("PRAGMA foreign_keys = ON")
     try:
         yield con
@@ -184,6 +190,15 @@ CREATE TABLE IF NOT EXISTS metrica (
     coletado_em       TEXT NOT NULL,
     PRIMARY KEY (video_id, data)
 );
+
+-- Índices das consultas quentes: trabalho por episódio (fila, resumo e retrato
+-- do episódio), evento por data (limpeza de 30 dias e visão geral), pedidos de
+-- publicação por episódio e métricas por vídeo (o prefixo da chave primária já
+-- cobre video_id; o índice fica explícito para quem consulta só por ele).
+CREATE INDEX IF NOT EXISTS trabalho_episodio ON trabalho (episodio_id);
+CREATE INDEX IF NOT EXISTS evento_em ON evento (em);
+CREATE INDEX IF NOT EXISTS pedido_publicacao_episodio ON pedido_publicacao (episodio_id);
+CREATE INDEX IF NOT EXISTS metrica_video ON metrica (video_id);
 """
 
 # Colunas que a tabela trabalho ganhou no esquema 4 (ADD COLUMN idempotente).

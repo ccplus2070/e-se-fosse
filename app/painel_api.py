@@ -495,7 +495,7 @@ def roteiros_prontos() -> list[dict]:
 def usar_roteiro(nome: str) -> dict:
     """Cria um episódio com este roteiro já escrito, pronto para a Direção."""
     arq = (ROTEIROS / f"{nome}.json").resolve()
-    if not str(arq).startswith(str(ROTEIROS.resolve())) or not arq.exists():
+    if not arq.is_relative_to(ROTEIROS.resolve()) or not arq.exists():
         raise HTTPException(404, "Roteiro não encontrado.")
     r = _ler_json(arq, {}) or {}
     if not r.get("cenas"):

@@ -2226,15 +2226,47 @@ function valorTrilha(quadros, prop, p) {
   }
   return com[com.length - 1][prop];
 }
+// As mesmas duas regras do movimentos.pose (Python): pose segurada no desenho
+// ("em duas") e ação secundária. As constantes vêm do catálogo, para a prévia
+// nunca divergir do vídeo.
+const ANIMACAO_PADRAO = {
+  desenhos_por_segundo: 15,
+  atraso_secundario: 0.10,
+  seguidores: { braco_e_inf: ['braco_e_sup', 0.30], braco_d_inf: ['braco_d_sup', 0.30], cabeca: ['tronco', 0.18] },
+};
+function tempoDoMovimento(mov, segundos, extra = 0) {
+  const t = segundos + extra;
+  if (!mov.loop) return Math.min(mov.duracao, Math.max(0, t));
+  return ((t % mov.duracao) + mov.duracao) % mov.duracao;
+}
+function desenhoDe(mov, t, anim) {
+  if (!mov.loop && t >= mov.duracao) return mov.duracao;
+  return Math.floor(t * anim.desenhos_por_segundo) / anim.desenhos_por_segundo;
+}
 function poseVetor(nome, segundos) {
   const cat = VETOR.catalogo;
+  const anim = cat.animacao || ANIMACAO_PADRAO;
   const chave = cat.apelidos[nome] || nome;
   const mov = cat.movimentos[chave] || cat.movimentos.fala;
-  const p = mov.loop ? (segundos % mov.duracao) / mov.duracao : Math.min(1, segundos / mov.duracao);
+  const dur = mov.duracao;
+  const segurado = desenhoDe(mov, tempoDoMovimento(mov, segundos), anim);
+  const p = segurado / dur;
   const pose = {};
   for (const [osso, quadros] of Object.entries(mov.trilhas)) {
     pose[osso] = {};
     for (const prop of ['r', 'x', 'y', 'sx', 'sy']) pose[osso][prop] = valorTrilha(quadros, prop, p);
+  }
+  const fade = mov.loop ? 1 : Math.max(0, Math.min(1, Math.min(segurado / 0.10, (dur - segurado) / 0.15)));
+  if (fade <= 0) return pose;
+  for (const [osso, [pai, fator]] of Object.entries(anim.seguidores || {})) {
+    const quadros = mov.trilhas[pai];
+    if (!quadros) continue;
+    const antesT = desenhoDe(mov, tempoDoMovimento(mov, segurado, -anim.atraso_secundario), anim);
+    const antes = valorTrilha(quadros, 'r', antesT / dur);
+    const delta = pose[pai].r - antes;
+    if (Math.abs(delta) < 0.01) continue;
+    pose[osso] = pose[osso] || { ...PADRAO_POSE };
+    pose[osso].r = pose[osso].r - fator * delta * fade;
   }
   return pose;
 }
