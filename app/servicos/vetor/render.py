@@ -13,7 +13,7 @@ from typing import Any
 
 from PIL import Image
 
-from . import boneco_arte, fala as fonemas, movimentos, personagens
+from . import boneco_arte, fala as fonemas, movimento_arte, movimentos, personagens
 
 VIEWBOX = (-180, -140, 760, 760)    # cabe o pulo, o braço levantado e o corpo deitado
 FPS_CACHE = 30
@@ -44,6 +44,14 @@ def _transformar(pivo: tuple[float, float], p: dict[str, float]) -> str:
             f'scale({p.get("sx", 1):.4f},{p.get("sy", 1):.4f})')
 
 
+def _braco_alternativo(nome: str, movimento: str, segundos: float, objeto: str | None) -> dict | None:
+    if objeto or movimento not in movimento_arte.POSES:
+        return None
+    from ..produtor import apelido
+    return movimento_arte.peca_no_tempo(
+        movimento_arte.carregar(apelido(nome), movimento), movimento, segundos)
+
+
 def svg(nome: str, movimento: str = "parado", segundos: float = 0.0, expressao: str = "neutro",
         boca: str | None = None, piscando: bool = False, pose_extra: dict | None = None,
         objeto: str | None = None, efeito: tuple[str, float] | None = None) -> str:
@@ -63,7 +71,8 @@ def svg(nome: str, movimento: str = "parado", segundos: float = 0.0, expressao: 
             if progresso >= marco:
                 soltura = (movimentos.pose(movimento, gesto["duracao"] * marco),
                            min(1.0, (progresso - marco) / (1 - marco)))
-        return boneco_arte.svg(boneco, pose, expressao, boca, objetos.carregar(objeto), efeito, soltura)
+        braco = _braco_alternativo(nome, movimentos.nome_do_movimento(movimento), segundos, objeto)
+        return boneco_arte.svg(boneco, pose, expressao, boca, objetos.carregar(objeto), efeito, soltura, braco)
     s = personagens.spec(nome)
     if s is None:
         raise KeyError(f"{nome} não tem versão vetorial")
@@ -107,7 +116,9 @@ def imagem(nome: str, movimento: str = "parado", segundos: float = 0.0, expressa
     duracao = gesto["duracao"]
     tempo = segundos % duracao if gesto["loop"] else min(duracao, max(0, segundos))
     tempo = min(duracao, round(tempo * FPS_CACHE) / FPS_CACHE)
-    chave = (nome, movimento, tempo, expressao, boca, piscando, altura, objeto, efeito)
+    braco = _braco_alternativo(nome, movimento, tempo, objeto)
+    variante = (braco["svg"], tuple(braco["ombro"]), braco["h"]) if braco else None
+    chave = (nome, movimento, tempo, expressao, boca, piscando, altura, objeto, efeito, variante)
     if chave in _cache:
         _cache.move_to_end(chave)
         return _cache[chave]
@@ -172,7 +183,17 @@ def info(nome: str) -> dict[str, Any]:
     """Esqueleto, partes e ordem: o que a prévia animada do painel usa."""
     boneco = boneco_da_arte(nome)
     if boneco is not None:              # o mesmo boneco que vai para o vídeo
-        return {"nome": nome, "origem": "arte", "esqueleto": "humano", "arte": boneco_arte.info(boneco)}
+        arte = boneco_arte.info(boneco)
+        arte["bracos_por_movimento"] = {}
+        for movimento in movimento_arte.POSES:
+            dados = movimento_arte.carregar(boneco["slug"], movimento)
+            if dados:
+                arte["bracos_por_movimento"][movimento] = {
+                    "fim": dados["fim"],
+                    "quadros": [{"t": q["t"], "svg": boneco_arte.encaixar_braco(boneco["bracos"]["d"], q["peca"])}
+                                for q in dados["quadros"]],
+                }
+        return {"nome": nome, "origem": "arte", "esqueleto": "humano", "arte": arte}
     s = personagens.spec(nome)
     if s is None:
         raise KeyError(nome)

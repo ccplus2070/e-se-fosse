@@ -277,6 +277,45 @@ def test_boneco_da_arte_no_render():
     assert set(a["cabecas"]) == {"neutro-A", "falando-A"}
 
 
+def test_sequencia_de_braco_gerada_pelo_roteiro_e_reusada(monkeypatch):
+    from app import banco
+    from app.servicos import imagem_ia
+    from app.servicos.vetor import movimento_arte, movimentos, render
+
+    banco.iniciar()
+    pasta = config.PERSONAGENS / "pecas"
+    pasta.mkdir(parents=True)
+    boneco_moletom().save(pasta / "neutro-A.png")
+    arte.vetorizar_cabecas("pecas")
+    arte.marcar_axilas("pecas", {"e": [384, 500], "d": [646, 500]})
+    roteiro = {"cenas": [{"personagens": [{"nome": "Peças"}],
+                         "acoes": [{"personagem": "Peças", "movimento": "apontar"}]}]}
+    chamadas = []
+
+    def gerar(partes, **kwargs):
+        chamadas.append(partes[1])
+        img = Image.new("RGB", (140, 180), "white")
+        d = ImageDraw.Draw(img)
+        d.rectangle((50, 20, 83, 64), fill="#3456ab", outline="black", width=3)
+        d.rectangle((55, 64, 78, 135 + 7 * len(chamadas)), fill="#e7ae71", outline="black", width=3)
+        return img
+
+    monkeypatch.setattr(imagem_ia, "_gerar", gerar)
+    segundos = 0.5 * movimentos.MOVIMENTOS["apontar"]["duracao"]
+    antes = render.imagem("Peças", "apontar", segundos, altura=300)
+    assert movimento_arte.preparar(roteiro, {"Peças"}, 1) == {"novos": ["pecas: apontar"], "erros": []}
+    assert movimento_arte.preparar(roteiro, {"Peças"}, 2) == {"novos": [], "erros": []}
+    assert len(chamadas) == 2
+    assert movimento_arte.listar() == [{"personagem": "pecas", "movimento": "apontar"}]
+    variante = movimento_arte.carregar("pecas", "apontar")
+    assert variante["quadros"][1]["peca"]["svg"] in render.svg("Peças", "apontar", segundos)
+    assert variante["quadros"][1]["peca"]["svg"] not in render.svg("Peças", "apontar", 0)
+    previa = render.info("Peças")["arte"]["bracos_por_movimento"]["apontar"]
+    assert variante["quadros"][1]["peca"]["svg"] in previa["quadros"][1]["svg"]
+    depois = render.imagem("Peças", "apontar", segundos, altura=300)
+    assert antes.tobytes() != depois.tobytes()
+
+
 def test_api_do_agente_ve_e_vetoriza_so_o_que_falta(cliente):
     import time
     pasta = config.PERSONAGENS / "novo"

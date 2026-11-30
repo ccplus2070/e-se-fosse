@@ -1215,7 +1215,7 @@ def biblioteca() -> dict[str, Any]:
     """
     from .servicos import banco_imagens as imagens, cenarios
     from .servicos.produtor import apelido
-    from .servicos.vetor import arte, efeitos, escolha, movimentos, objetos
+    from .servicos.vetor import arte, efeitos, escolha, movimento_arte, movimentos, objetos
     lista_cen = {}
     for id_, c in cenarios.listar().items():
         horas = sorted({h for h in ("dia", "tarde", "noite", "roxo")
@@ -1234,6 +1234,7 @@ def biblioteca() -> dict[str, Any]:
             "sequencias_imagem": {nome: seq for nome in tipos
                                   if (seq := imagens.sequencias_personagem(nome))},
             "expressoes": exps, "movimentos": sorted(movimentos.catalogo(persistido=True)["movimentos"]),
+            "variantes_arte_movimentos": movimento_arte.listar(),
             "limites_por_episodio": {"novos_personagens": 2, "novos_cenarios": cenarios.MAX_NOVOS,
                                      "novos_objetos": objetos.MAX_NOVOS, "efeitos_por_cena": 1}}
 
