@@ -151,7 +151,8 @@ def test_envio_aprovado_sobe_privado_e_nunca_para_criancas(cliente, produzido, y
             break
         time.sleep(0.1)
     assert estado == "enviado"
-    assert youtube.enviados[0]["status"] == {"privacyStatus": "private", "selfDeclaredMadeForKids": False}
+    assert youtube.enviados[0]["status"] == {"privacyStatus": "private", "selfDeclaredMadeForKids": False,
+                                             "containsSyntheticMedia": False}
     assert cliente.get(f"/api/agente/episodios/{eid}").json()["episodio"]["youtube_id"] == "VIDEO123"
 
 

@@ -1098,15 +1098,29 @@ def metadados_publicacao(roteiro: dict, feito: dict[str, Any]) -> dict[str, Any]
         partes.append(str(roteiro["pergunta"]).strip())
     if roteiro.get("gancho"):
         partes.append(str(roteiro["gancho"]).strip())
-    partes.append("Animação original do canal E Se Fosse?")
-    partes.append(" ".join(hashtags))
+    # Aulas 9 e 11: Short de história vive do feed (95% das views), não da
+    # busca. Descrição curta e sem hashtag; as hashtags vão só nas tags.
+    descricao = "Animação original do canal E Se Fosse?"
+    titulo = (roteiro.get("titulo_feed") or roteiro.get("titulo", ""))[:100]
+    testes = [t for t in (roteiro.get("titulos_teste") or []) if t][:3] or [titulo]
     return {
-        "titulo": (roteiro.get("titulo_feed") or roteiro.get("titulo", ""))[:100],
+        "titulo": titulo,
         "titulo_marca": roteiro.get("titulo", ""),
-        "descricao": "\n\n".join(p for p in partes if p),
+        "titulos_teste": testes,
+        "descricao": descricao,
+        "descricao_longa": "\n\n".join(p for p in partes if p),
         "hashtags": hashtags,
+        "comentario_fixado": roteiro.get("comentario_fixado") or roteiro.get("pergunta", ""),
         "capas": feito.get("capas", []),
         "duracao": feito.get("duracao"),
+        "checklist": [
+            "Feito para crianças: NÃO (já vai no upload)",
+            "Conteúdo alterado/sintético: NÃO (desenho 2D não parece real; já vai no upload)",
+            "Agendar no horário fixo, nunca \"publicar agora\"",
+            "Teste A/B: até 3 títulos e 3 capas (Studio › Testar e comparar)",
+            "Quando entrar no ar: fixar o comentário e responder os primeiros",
+            "Nunca apagar e repostar um Short fraco",
+        ],
     }
 
 
@@ -1270,6 +1284,13 @@ async def _produzir(roteiro: dict, pasta: Path, personagens: dict[str, dict],
 
     # Conferência automática (ritmo, close, tela parada, buraco de som, volume)
     # antes da prévia chegar ao Julio. Nunca derruba a produção.
+    # A linha do tempo fica gravada: o portal cruza o "degrau" da curva de
+    # retenção com a fala que estava na tela naquele segundo.
+    try:
+        from . import analises
+        analises.gravar_linha(saida, linha)
+    except Exception as erro:
+        print(f"    linha do tempo não gravada ({str(erro)[:60]})")
     if "short" in feitos:
         from . import conferencia_video
         try:

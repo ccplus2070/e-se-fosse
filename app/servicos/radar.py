@@ -146,6 +146,18 @@ def pontuar(videos: list[dict[str, Any]]) -> list[dict[str, Any]]:
         dias = _idade_dias(v.get("publicado", ""))
         saida.append({**v, "mediana_canal": int(mediana), "outlier": outlier,
                       "views_por_dia": int(v["views"] / dias) if dias else 0})
+    # Aulas: "uma vez pode ser sorte, quatro vezes é formato". Canal com 2+
+    # vídeos acima de 5x o próprio normal tem um formato provado.
+    estouros: dict[str, int] = {}
+    for v in saida:
+        if v["outlier"] >= 5:
+            chave = v.get("canal_id") or v.get("canal", "")
+            estouros[chave] = estouros.get(chave, 0) + 1
+    for v in saida:
+        n = estouros.get(v.get("canal_id") or v.get("canal", ""), 0)
+        v["estouros_do_canal"] = n
+        v["formato_provado"] = n >= 2
+        v["nivel"] = "forte" if v["outlier"] >= 10 else "outlier" if v["outlier"] >= 5 else ""
     saida.sort(key=lambda x: (x["outlier"], x["views_por_dia"]), reverse=True)
     return saida
 
