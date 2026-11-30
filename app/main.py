@@ -487,6 +487,8 @@ def _pode_servir(alvo: Path, base: Path) -> bool:
         return False
     if alvo.suffix.lower() in _MIDIA:
         return True
+    if alvo.suffix.lower() == ".svg":                # só os vetores que o próprio estúdio gera
+        return len(partes) > 1 and partes[0] == "vetores"
     return alvo.suffix.lower() == ".json" and len(partes) > 1 and partes[0] in _JSON_PERMITIDO_EM
 
 
@@ -499,14 +501,15 @@ def _servir(caminho: str, intervalo: str | None = None):
     if not _pode_servir(alvo, base):
         raise HTTPException(404, "Arquivo não encontrado.")
 
-    tipos = {**_MIDIA, ".json": "application/json"}
+    tipos = {**_MIDIA, ".json": "application/json", ".svg": "image/svg+xml"}
     tipo = tipos.get(alvo.suffix.lower(), "application/octet-stream")
     tamanho = alvo.stat().st_size
 
     if not intervalo or not intervalo.startswith("bytes="):
-        return FileResponse(alvo, media_type=tipo,
-                            headers={"accept-ranges": "bytes",
-                                     "cache-control": "no-cache"})
+        cabecalhos = {"accept-ranges": "bytes", "cache-control": "no-cache"}
+        if tipo == "image/svg+xml":       # SVG aberto direto no navegador não roda script
+            cabecalhos["content-security-policy"] = "default-src 'none'; style-src 'unsafe-inline'"
+        return FileResponse(alvo, media_type=tipo, headers=cabecalhos)
 
     try:
         pedaco = intervalo.split("=", 1)[1].split(",")[0]

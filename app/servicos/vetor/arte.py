@@ -35,6 +35,7 @@ from PIL import Image
 from ... import config
 
 ESPESSURA = 9                 # grossura do contorno preto da arte do canal (px na arte 1024)
+MEIA_GROSSURA_ACESSORIO = 10  # mancha preta com meia grossura >= isto é acessório (gravata), não traço
 TOLERANCIA_TAMANHO = 0.10     # cabeça fora de ±10% do tamanho normal = mão/objeto colado
 FOLGA_CONTORNO = 18           # cabelo e boca mudam um pouco entre expressões
 SOBRA_MAXIMA = 2500           # px fora do contorno da cabeça neutra: acima disso é mão ou objeto
@@ -72,6 +73,10 @@ def dilatar(m: np.ndarray, r: int) -> np.ndarray:
         n[1:] |= m[:-1]; n[:-1] |= m[1:]; n[:, 1:] |= m[:, :-1]; n[:, :-1] |= m[:, 1:]
         m = n
     return m
+
+
+def _erodir(m: np.ndarray, r: int) -> np.ndarray:
+    return ~dilatar(~m, r)
 
 
 def distancia(origem: np.ndarray, maximo: int) -> np.ndarray:
@@ -114,10 +119,20 @@ def analisar(im: np.ndarray) -> dict[str, Any] | None:
     sel = opaco[caixa] & ~preto[caixa] & ~branco[caixa]
     if sel.sum() < 50:
         return None
-    roupa = _cor_mais_comum(im[caixa][sel])
-    e_roupa = opaco & ~preto & _perto(im, roupa, 90)
-    # gola: 1ª linha (de cima) com roupa no meio do corpo
-    faixa = slice(max(0, cx - 160), cx + 160)
+    roupas = _cores_comuns(im[caixa][sel])
+    roupa = roupas[0]
+    e_roupa = opaco & ~preto & np.any(np.stack([_perto(im, c, 90) for c in roupas]), axis=0)
+    # gola: 1ª linha (de cima) com roupa BEM NO MEIO do corpo, embaixo do queixo. Nas laterais não
+    # vale: o capuz do Tucano aparece dos lados do rosto, na altura das bochechas.
+    # E só o maior pedaço de roupa (a peça de verdade): a borda do cabelo preto tem pixels cinza
+    # que se confundiam com o moletom cinza do Tucano.
+    # (dilatado antes: no xadrez do Seu Jorge as linhas pretas picam a camisa em quadradinhos)
+    rot, n = rotular(dilatar(e_roupa[::2, ::2], 4))
+    if not n:
+        return None
+    maior = rot == (np.argmax(np.bincount(rot.ravel())[1:]) + 1)
+    e_roupa = e_roupa & np.repeat(np.repeat(maior, 2, axis=0), 2, axis=1)[:e_roupa.shape[0], :e_roupa.shape[1]]
+    faixa = slice(max(0, cx - 60), cx + 60)
     linhas = np.nonzero(e_roupa[:, faixa].sum(axis=1) > 25)[0]
     if not len(linhas):
         return None
@@ -127,7 +142,21 @@ def analisar(im: np.ndarray) -> dict[str, Any] | None:
     if not sel.any():
         return None
     pele = _cor_mais_comum(im[:gola][sel])
-    return {"roupa": roupa, "pele": pele, "gola": gola, "topo": topo, "cx": cx}
+    return {"roupa": roupa, "roupas": roupas, "pele": pele, "gola": gola, "topo": topo, "cx": cx}
+
+
+def _cores_comuns(pixels: np.ndarray, minimo: float = 0.10, maximo: int = 3) -> list[tuple[int, int, int]]:
+    """As cores (até 3) que cobrem pelo menos 10% da amostra: xadrez tem vários vermelhos."""
+    q = (pixels[:, :3] // 24).astype(int)
+    chave = q[:, 0] * 4096 + q[:, 1] * 64 + q[:, 2]
+    conta = np.bincount(chave)
+    saida = []
+    for k in np.argsort(conta)[::-1][:maximo]:
+        if conta[k] < minimo * len(chave) and saida:
+            break
+        sel = chave == k
+        saida.append(tuple(int(np.median(pixels[:, i][sel])) for i in range(3)))
+    return saida
 
 
 def _cor_mais_comum(pixels: np.ndarray) -> tuple[int, int, int]:
@@ -144,7 +173,8 @@ def mascara_cabeca(im: np.ndarray, info: dict[str, Any]) -> np.ndarray:
     gola, topo = info["gola"], info["topo"]
     opaco = a > 30
     preto = opaco & (np.maximum(np.maximum(r, g), b) < 95)
-    d_roupa = np.abs(r - info["roupa"][0]) + np.abs(g - info["roupa"][1]) + np.abs(b - info["roupa"][2])
+    d_roupa = np.min(np.stack([np.abs(r - c[0]) + np.abs(g - c[1]) + np.abs(b - c[2])
+                               for c in info.get("roupas") or [info["roupa"]]]), axis=0)
     d_pele = np.abs(r - info["pele"][0]) + np.abs(g - info["pele"][1]) + np.abs(b - info["pele"][2])
     roupa = opaco & ~preto & (d_roupa < 90) & (d_roupa < d_pele)
     pele = opaco & ~preto & (d_pele < 110) & ~roupa
@@ -163,12 +193,29 @@ def mascara_cabeca(im: np.ndarray, info: dict[str, Any]) -> np.ndarray:
         if np.nonzero(rp == k)[0].min() > perto_da_gola:
             corpo |= rp == k
     cor = m & ~preto & ~roupa & ~corpo
-    contorno = preto & m & (distancia(cor, ESPESSURA + 3) <= ESPESSURA)
-    # massa preta grossa longe da gola (cabelo preto do Tucano) é cabeça, não traço
-    d_dentro = distancia(~preto | ~m, 8)
-    grosso = dilatar(preto & m & (d_dentro >= 7), 7) & preto & m
-    grosso[int(gola - 0.12 * (gola - topo)):] = False
-    return cor | contorno | grosso
+    # tira o que é mais fino que 5 px: é a borda suavizada dos traços (cor entre o preto e a pele),
+    # que não é pele nem roupa e puxava junto os riscos do pescoço e do ombro
+    cor &= dilatar(_erodir(cor, 2), 2)
+    contorno = preto & m & (distancia(cor, ESPESSURA + 5) <= ESPESSURA + 2)
+    # linha do ombro: tudo o que é traço fino ABAIXO do queixo sai. Por coluna, o limite é o ponto mais
+    # baixo da cabeça (com vizinhas, para o contorno dos lados não sumir) + a grossura do contorno.
+    ys_cor = np.where(cor, np.arange(cor.shape[0])[:, None], -1).max(axis=0)
+    viz = np.max(np.stack([np.roll(ys_cor, k) for k in range(-14, 15)]), axis=0)
+    abaixo = np.arange(cor.shape[0])[:, None] > (viz + ESPESSURA + 2)[None, :]
+    contorno &= ~abaixo
+    # massa preta grossa = parte do personagem, não traço: cabelo preto (Tucano), gravatinha (Dona Sônia)
+    d_dentro = distancia(~preto | ~m, MEIA_GROSSURA_ACESSORIO + 1)
+    grosso = dilatar(preto & m & (d_dentro >= MEIA_GROSSURA_ACESSORIO), MEIA_GROSSURA_ACESSORIO) & preto & m
+    cabelo = dilatar(preto & m & (d_dentro >= 7), 7) & preto & m
+    cabelo[int(gola - 0.12 * (gola - topo)):] = False
+    cabeca = cor | contorno | cabelo
+    # acessório grosso só fica se encostar na cabeça
+    rg, ng = rotular(grosso & ~cabeca)
+    for k in range(1, ng + 1):
+        pedaco = rg == k
+        if (dilatar(pedaco, 2) & cabeca).any():
+            cabeca |= pedaco
+    return cabeca
 
 
 def pele_da_cabeca(im: np.ndarray, info: dict[str, Any], mascara: np.ndarray) -> np.ndarray:
@@ -259,7 +306,8 @@ def vetorizar_cabecas(slug: str, so: list[str] | None = None) -> dict[str, Any]:
         if info is None or abs(info["gola"] - info_base["gola"]) > 25:
             descartados[arq.stem] = "pose diferente (a gola não está no lugar de sempre)"
             continue
-        info = {**info, "roupa": info_base["roupa"], "pele": info_base["pele"]}   # cores do personagem
+        info = {**info, "roupa": info_base["roupa"], "roupas": info_base["roupas"],
+                "pele": info_base["pele"]}                                            # cores do personagem
         m = mascara_cabeca(im, info)
         if m.sum() < 1000:
             descartados[arq.stem] = "cabeça não encontrada"
@@ -310,7 +358,7 @@ def vetorizar_cabecas(slug: str, so: list[str] | None = None) -> dict[str, Any]:
     manifesto = {
         "personagem": slug, "versao": 1, "origem": "vetorizado", "licenca": "própria",
         "pescoco": [info_base["cx"], info_base["gola"]],
-        "cores": {"roupa": info_base["roupa"], "pele": info_base["pele"]},
+        "cores": {"roupa": info_base["roupas"], "pele": info_base["pele"]},
         "expressoes": expressoes,
         "itens": {k: {c: v for c, v in it.items() if c != "svg"} for k, it in itens.items()},
         "descartados": descartados,

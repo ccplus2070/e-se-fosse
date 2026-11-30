@@ -131,3 +131,12 @@ def test_rotas_do_painel(personagem, cliente):
     assert cliente.post("/api/vetor/arte/teste/cabecas/falando-A/apagar").status_code == 404
     assert cliente.post("/api/vetor/arte/nao-existe/cabecas").status_code == 404
     assert cliente.get("/api/vetor/arte/NAO_VALE/cabecas").status_code == 404
+
+
+def test_svg_so_sai_de_vetores(personagem, cliente):
+    arte.vetorizar_cabecas(personagem)
+    r = cliente.get("/api/arquivo/vetores/arte/teste/cabecas/neutro-A.svg")
+    assert r.status_code == 200 and r.headers["content-type"].startswith("image/svg+xml")
+    assert "default-src 'none'" in r.headers["content-security-policy"]       # não roda script
+    (config.PERSONAGENS / "teste" / "x.svg").write_text("<svg/>", "utf-8")
+    assert cliente.get("/api/arquivo/personagens/teste/x.svg").status_code == 404
