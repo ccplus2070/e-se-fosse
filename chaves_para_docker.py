@@ -1,9 +1,11 @@
-"""Copia as chaves do cofre do Windows para segredos/chaves.json, que é o que o container lê.
+"""Copia as chaves do cofre do Windows para o arquivo de chaves que o container lê.
 
     .\\.venv\\Scripts\\python.exe chaves_para_docker.py
 
-Nunca imprime valor de chave: só o nome de cada uma. Não sobrescreve o que já está no arquivo.
-segredos/ fica fora do Git (.gitignore) e do build (.dockerignore). Ver docs/DOCKER-WINDOWS.md.
+O arquivo é <ESTUDIO_SEGREDOS>/chaves.json: uma pasta FORA do projeto (no PC do Julio,
+%LOCALAPPDATA%\\e-se-fosse\\segredos), para a pasta do projeto nunca levar chave. Sem a variável,
+segredos/ do projeto (fora do Git e do build). Nunca imprime valor de chave: só o nome de cada
+uma. Não sobrescreve o que já está no arquivo. Ver docs/DOCKER-WINDOWS.md.
 """
 from __future__ import annotations
 

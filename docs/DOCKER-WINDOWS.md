@@ -20,13 +20,19 @@ próprio PC do Julio (Windows 11 + RTX 5070), com o código vindo do GitHub. Lig
  │  e-se-fosse-comfyui    (imagem e-se-fosse/comfyui)      │
  │   ComfyUI + FLUX.2 klein 4B na RTX 5070 (CUDA 12.8)     │
  └─────────────────────────────────────────────────────────┘
-        │ volumes (pastas do D:, fora da imagem)
+        │ volumes (pastas do PC, fora da imagem)
         ▼
  D:\Youtube\e-se-fosse\dados       episódios, elenco, bibliotecas, banco, config.json
- D:\Youtube\e-se-fosse\segredos    chaves de API (chaves.json)
  D:\Youtube\e-se-fosse\roteiros    roteiros prontos
  D:\Youtube\e-se-fosse\comfyui\models   modelos do ComfyUI (~12 GB)
+ %LOCALAPPDATA%\e-se-fosse\segredos     chaves de API (chaves.json) — FORA do projeto
 ```
+
+**As chaves nunca ficam na pasta do projeto.** A variável do usuário `ESTUDIO_SEGREDOS`
+(`C:\Users\<você>\AppData\Local\e-se-fosse\segredos`) diz onde elas estão; o painel local, o
+container (volume `${ESTUDIO_SEGREDOS}:/app/segredos`) e `chaves_para_docker.py` leem de lá. Assim,
+copiar, zipar ou mandar a pasta do projeto (ou o repositório) para outra IA não leva chave nenhuma.
+Sem a variável, vale a pasta `segredos/` do projeto (modo antigo).
 
 | Container | Imagem | Porta no PC | Reinicia sozinho |
 |---|---|---|---|
@@ -37,8 +43,9 @@ próprio PC do Julio (Windows 11 + RTX 5070), com o código vindo do GitHub. Lig
   reconstruir a imagem nunca apaga episódio, elenco nem biblioteca.
 - `.dockerignore` (raiz) tira `.venv`, `dados`, `segredos`, `comfyui` e `.git` do build do painel;
   `comfyui/.dockerignore` tira `models` e `output` do build do ComfyUI (senão iriam ~12 GB).
-- Dentro do container `ESTUDIO_DENTRO_DOCKER=1`: as chaves vêm de `segredos/chaves.json` (o cofre do
-  Windows não existe lá) e o ComfyUI de `ESTUDIO_COMFYUI_URL=http://comfyui:8188`.
+- Dentro do container `ESTUDIO_DENTRO_DOCKER=1`: as chaves vêm de `/app/segredos/chaves.json`, que é a
+  pasta do PC apontada por `ESTUDIO_SEGREDOS` (o cofre do Windows não existe lá), e o ComfyUI de
+  `ESTUDIO_COMFYUI_URL=http://comfyui:8188`.
 - Segurança: o painel só responde pelo nome `127.0.0.1`/`localhost` (`app/seguranca.py`); sem
   `ESTUDIO_TOKEN` ele roda como no modo local. Para abrir na rede: `ESTUDIO_BIND=0.0.0.0` +
   `ESTUDIO_LAN=1` + `ESTUDIO_TOKEN` (ver docs/GROKBOT.md).
@@ -49,11 +56,18 @@ próprio PC do Julio (Windows 11 + RTX 5070), com o código vindo do GitHub. Lig
    `winget install -e --id Microsoft.WSL` e `winget install -e --id Docker.DockerDesktop`.
 2. **Reiniciar o PC.** Abrir o Docker Desktop, aceitar os termos, esperar "Engine running".
    Marque "Start Docker Desktop when you sign in": assim os containers voltam sozinhos.
-3. **Chaves para o container.** No modo local elas ficam no cofre do Windows; o container lê
-   `segredos/chaves.json` (fora do Git e do build). Copiar sem exibir os valores:
-   `.\.venv\Scripts\python.exe chaves_para_docker.py`. Depois, deixe só o seu usuário ler a pasta:
-   `icacls segredos /inheritance:r /grant:r "$env:USERDOMAIN\$env:USERNAME:(OI)(CI)F" /grant:r "SYSTEM:(OI)(CI)F"`.
-   Chave nova se põe pelo painel (Ajustes › Chaves), que no container já grava nesse arquivo.
+3. **Chaves numa pasta só sua, fora do projeto.** No modo local elas ficam no cofre do Windows;
+   o container lê o arquivo da pasta apontada por `ESTUDIO_SEGREDOS`:
+
+   ```powershell
+   $p = "$env:LOCALAPPDATA\e-se-fosse\segredos"; New-Item -ItemType Directory -Force $p
+   [Environment]::SetEnvironmentVariable('ESTUDIO_SEGREDOS', $p, 'User'); $env:ESTUDIO_SEGREDOS = $p
+   icacls $p /inheritance:r /grant:r "$env:USERDOMAIN\$env:USERNAME:(OI)(CI)F" /grant:r "SYSTEM:(OI)(CI)F"
+   .\.venv\Scripts\python.exe chaves_para_docker.py     # copia do cofre, sem exibir valores
+   ```
+
+   Terminais abertos antes precisam ser reabertos para ver a variável. Chave nova se põe pelo
+   painel (Ajustes › Chaves), que no container grava nesse arquivo.
 4. **Modelo do ComfyUI** (~12 GB, uma vez): `.\comfyui.ps1 modelo`.
 5. **Código do GitHub e subir tudo:**
 
@@ -103,7 +117,8 @@ ClaudeCode) ou com `docker mcp profile server`. Depois de mudar, reabra o Claude
 | "Docker Desktop não está aberto" | motor parado | abrir o Docker Desktop e esperar "Engine running" |
 | Porta 8810 ocupada | `rodar-local.ps1` ainda ligado | `.\rodar-local.ps1 -Parar` |
 | Diagnóstico: "ComfyUI não está rodando em http://comfyui:8188" | container do ComfyUI parado ou ainda construindo | `.\comfyui.ps1 ligar` |
-| Roteiro ou desenho falham com "sem chave" | `segredos/chaves.json` sem a chave | Ajustes › Chaves (grava no arquivo) |
+| Roteiro ou desenho falham com "sem chave" | arquivo de chaves sem a chave, ou o container subiu sem `ESTUDIO_SEGREDOS` (montou a pasta vazia `./segredos`) | Ajustes › Chaves; ou reabra o terminal e `docker compose up -d estudio` |
+| Pasta `segredos/` apareceu no projeto | o compose subiu sem `ESTUDIO_SEGREDOS` no terminal | reabra o terminal (a variável é do usuário) e suba de novo; apague a pasta vazia |
 | ComfyUI não acha a placa | RTX 50 exige CUDA 12.8 | imagem com `ARG CUDA=cu128` (padrão); driver NVIDIA atualizado no Windows |
 | Vetorizar arte falha no container | dependência faltando | `vtracer` está no requirements.txt; `docker compose build estudio` |
 

@@ -20,7 +20,9 @@ services:
       - "127.0.0.1:8812:8812"                    # login do YouTube: só pelo túnel ssh
     volumes:
       - ./dados:/app/dados                 # episódios, elenco, trilhas, banco
-      - ./segredos:/app/segredos           # chaves de API (o painel grava aqui)
+      # chaves de API (o painel grava aqui). ESTUDIO_SEGREDOS = pasta FORA do projeto
+      # (no PC do Julio: %LOCALAPPDATA%\e-se-fosse\segredos); sem ela, ./segredos
+      - ${ESTUDIO_SEGREDOS:-./segredos}:/app/segredos
       - ./roteiros:/app/roteiros
       - ./comfyui/models:/comfyui/models   # para baixar_qwen.py / baixar_flux.py
       - ./.git:/app/.git:ro                # só leitura: a versão (commit) que o GrokBot vê em /versao

@@ -6,6 +6,7 @@ O resto fica em dados/config.json, editável pela tela de Ajustes.
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 from typing import Any
 
@@ -248,7 +249,10 @@ def migrar() -> dict[str, Any] | None:
 
 # No Docker não há cofre do Windows: as chaves ficam neste arquivo, fora de
 # dados/ (que pode ir para backup) e com permissão só do dono. Nunca versionar.
-SEGREDOS = RAIZ / "segredos" / "chaves.json"
+# ESTUDIO_SEGREDOS aponta para uma pasta FORA do projeto (no PC do Julio:
+# %LOCALAPPDATA%\e-se-fosse\segredos): copiar, zipar ou mandar a pasta do projeto
+# para outra IA nunca leva chave. Sem ela, vale a pasta segredos/ do projeto.
+SEGREDOS = Path(os.environ.get("ESTUDIO_SEGREDOS") or (RAIZ / "segredos")) / "chaves.json"
 
 
 def _dentro_docker() -> bool:
