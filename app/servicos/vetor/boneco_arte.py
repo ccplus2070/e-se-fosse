@@ -174,7 +174,8 @@ def info(boneco: dict[str, Any]) -> dict[str, Any]:
 
 def svg(boneco: dict[str, Any], pose: dict[str, dict[str, float]], expressao: str = "neutro",
         boca: str | None = None, objeto: dict[str, Any] | None = None,
-        efeito: tuple[str, float] | None = None) -> str:
+        efeito: tuple[str, float] | None = None,
+        soltura: tuple[dict, float] | None = None) -> str:
     """O quadro do boneco. `objeto` (objetos.carregar) vai na mão direita da tela e gira com o
     braço; `efeito` = (nome, p) de efeitos.py, desenhado por cima, na âncora do efeito."""
     k = boneco["escala"]
@@ -202,17 +203,34 @@ def svg(boneco: dict[str, Any], pose: dict[str, dict[str, float]], expressao: st
     nx, ny = r["pescoco"]
     tronco = (f'<ellipse cx="{nx}" cy="{ny - 14}" rx="42" ry="34" fill="rgb{tuple(r["pele"])}"/>'   # pescoço
               + peca(r))
+    def giro_braco(lado: str, quadro: dict) -> dict:
+        sup = quadro.get(f"braco_{lado}_sup", {})
+        inf = quadro.get(f"braco_{lado}_inf", {})
+        return {**sup, "r": angulo_braco(lado, sup.get("r", 0) + PARTE_DO_ANTEBRACO * inf.get("r", 0))}
+
+    objeto_caindo = ""
     for lado in ("e", "d"):
         d = boneco["bracos"][lado]
-        sup, inf = pose.get(f"braco_{lado}_sup", {}), pose.get(f"braco_{lado}_inf", {})
-        giro = {**sup, "r": angulo_braco(lado, sup.get("r", 0) + PARTE_DO_ANTEBRACO * inf.get("r", 0))}
+        giro = giro_braco(lado, pose)
         na_mao = ""
         if objeto and lado == "d":
             mx, my = boneco["mao_d"]
             s = objeto["tamanho"] * boneco["altura"] / max(objeto["w"], objeto["h"])
             na_mao = (f'<g transform="translate({mx:.1f},{my:.1f}) scale({s:.4f}) '
                       f'translate({-objeto["w"] / 2:.1f},{-objeto["h"] / 2:.1f})">{objeto["svg"]}</g>')
+        if na_mao and soltura:
+            quadro, progresso = soltura
+            px, py = d["junta"]
+            pose_solta = giro_braco(lado, quadro)
+            ang = math.radians(pose_solta["r"])
+            centro_y = py + pose_solta.get("y", 0) * k + (mx - px) * math.sin(ang) + (my - py) * math.cos(ang)
+            raio = s * math.hypot(objeto["w"], objeto["h"]) / 2
+            queda = max(0.0, boneco["pes"] - centro_y - raio) * progresso ** 2
+            objeto_caindo = (f'<g transform="translate(0,{queda:.2f})"><g transform="'
+                             f'{_giro(pose_solta, px, py, k)}">{na_mao}</g></g>')
+            na_mao = ""
         tronco += f'<g transform="{_giro(giro, d["junta"][0], d["junta"][1], k)}">{peca(d)}{na_mao}</g>'
+    tronco += objeto_caindo
     c = boneco["cabecas"][cabeca_para(boneco, expressao, boca)]
     px, py = boneco["pescoco"]
     tronco += g("cabeca", px, py, f'<g transform="translate({c["x"]},{c["y"] - c.get("dy", 0)})">{c["svg"]}</g>')

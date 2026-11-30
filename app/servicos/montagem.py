@@ -212,7 +212,7 @@ def _distancia(a, b) -> int:
 # O contorno branco usa filtro de máximo, que é caro. Como a peça redimensionada
 # se repete entre quadros, o resultado fica guardado.
 _cache_contorno: dict[tuple, Image.Image] = {}
-_cache_peca: dict[tuple, Image.Image] = {}
+_cache_peca: dict[tuple, tuple[Image.Image, Image.Image]] = {}
 
 
 def _com_contorno(peca: Image.Image, espessura: int) -> Image.Image:
@@ -241,18 +241,22 @@ def compor_quadro(f: Formato, fundo: Image.Image, atores: list[dict[str, Any]],
 
     for ator in atores:
         img: Image.Image = ator["imagem"]
-        escala = ator.get("escala", 1.0) * (1 + 0.012 * math.sin(t * 2.2 + ator.get("fase", 0)))
+        escala = ator.get("escala", 1.0)
         # Squash & stretch: estica e achata sem trocar o desenho nem o traço.
         escala_y = escala * ator.get("escala_y", 1.0)
         alvo_h = max(1, int(f.altura * ator.get("altura_rel", 0.45) * escala_y))
         alvo_w = max(1, int(img.width * alvo_h / img.height * ator.get("escala_x", 1.0)))
         chave_peca = (id(img), alvo_w, alvo_h)
-        peca = _cache_peca.get(chave_peca)
-        if peca is None:
+        cacheada = _cache_peca.get(chave_peca)
+        if cacheada is None:
             peca = img.resize((alvo_w, alvo_h), Image.LANCZOS)
-            if len(_cache_peca) > 300:
+            if len(_cache_peca) >= 96:
                 _cache_peca.clear()
-            _cache_peca[chave_peca] = peca
+            # Mantém a origem viva enquanto seu id é usado como chave.
+            _cache_peca[chave_peca] = (img, peca)
+        else:
+            _, peca = cacheada
+        margem = 0
         if ator.get("giro"):
             # gira em volta do pé, não do centro: senão o personagem desliza
             margem = int(max(alvo_w, alvo_h) * 0.12)
@@ -263,10 +267,8 @@ def compor_quadro(f: Formato, fundo: Image.Image, atores: list[dict[str, Any]],
             alvo_w, alvo_h = peca.size
         if ator.get("contorno"):
             peca = _com_contorno(peca, 7)
-        # o vetor já respira e pula pelo esqueleto: não soma o balanço genérico
-        pulo = 0 if ator.get("vetor") else int(abs(math.sin(t * 2.4 + ator.get("fase", 0))) * f.altura * 0.006)
         x = int(f.largura * ator.get("x_rel", 0.5) - alvo_w / 2 + tremida)
-        y = int(f.altura * ator.get("y_rel", 0.78) - alvo_h - pulo)
+        y = int(f.altura * ator.get("y_rel", 0.78) - alvo_h)
         if ator.get("pode_sair"):
             # objeto atravessando: pode entrar e sair pelas laterais
             pass
@@ -279,6 +281,7 @@ def compor_quadro(f: Formato, fundo: Image.Image, atores: list[dict[str, Any]],
             y = min(y, int(f.altura * ator.get("y_rel", 0.78)) - alvo_h)
             if y + alvo_h > f.altura:
                 y = f.altura - alvo_h
+        y += margem  # compensa a folga inferior da rotação em torno dos pés
         quadro.alpha_composite(peca, (max(-alvo_w, x), max(-alvo_h, y)))
         # Onde o desenho está de verdade dentro da imagem (o vetor tem folga
         # em volta para pulo e braço): é o que a legenda evita e onde vai a etiqueta.

@@ -572,6 +572,7 @@ class EdicaoPersonagem(BaseModel):
     cor: str | None = None
     voz_sexo: str | None = None
     voz_idade: str | None = None
+    voz_edge: str | None = None
     mascote: bool | None = None
     arte_tipo: str | None = None          # "imagem" (IA) | "vetor" (esqueleto animado)
 
@@ -579,6 +580,9 @@ class EdicaoPersonagem(BaseModel):
 @rota.patch("/personagens/{pid}")
 def editar_personagem(pid: int, e: EdicaoPersonagem, request: Request) -> dict:
     dados = {k: v for k, v in e.model_dump().items() if v is not None}
+    from .servicos import voz
+    if dados.get("voz_edge") and dados["voz_edge"] not in voz.VOZES_EDGE:
+        raise HTTPException(422, "Escolha uma voz Edge da lista.")
     if "mascote" in dados:
         dados["mascote"] = int(dados["mascote"])
     with banco.conectar() as con:
@@ -612,7 +616,7 @@ def editar_personagem(pid: int, e: EdicaoPersonagem, request: Request) -> dict:
 def vetor_movimentos() -> dict:
     """Quadros-chave de todos os movimentos (a prévia animada do painel usa)."""
     from .servicos.vetor import movimentos
-    return movimentos.catalogo()
+    return movimentos.catalogo(persistido=True)
 
 
 @rota.get("/vetor/personagens")

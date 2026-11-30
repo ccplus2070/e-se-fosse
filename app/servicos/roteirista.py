@@ -76,6 +76,7 @@ Responda SOMENTE com um JSON válido, sem comentário e sem texto fora do JSON:
     {"id": 1,
      "cenario": "<um de: {CENARIOS}, ou o id de um cenário novo declarado em novos_cenarios>",
      "hora": "dia|tarde|roxo|noite",
+     "ambiente_sonoro": "<opcional: escola|sala-de-aula|recreio|rua|casa|praca|quarto|noite>",
      "camera": "close|medio|aberto",
      "descricao_visual": "o que acontece na cena, uma frase em português",
      "arte": [{"personagem": "<nome>",
@@ -84,6 +85,10 @@ Responda SOMENTE com um JSON válido, sem comentário e sem texto fora do JSON:
                           "towers on the shoulders, a door on the belly) and the objects "
                           "they carry. One sentence."}],
      "personagens": [{"nome": "<nome>", "emocao": "<um de: %(emocoes)s>"}],
+     "acoes": [{"personagem": "<nome>", "movimento": "andar", "inicio": 0.1,
+                "fim": 0.55, "dx": 0.25}],
+     "objetos_cena": [{"objeto": "<id da biblioteca>", "inicio": 0.2, "fim": 0.8,
+                       "x": 0.4, "y": 0.8, "x_final": 0.65, "y_final": 0.9}],
      "falas": [{"personagem": "<nome>", "texto": "fala curta",
                 "emocao": "<emoção>",
                 "acao_visual": "o que o corpo faz, em INGLÊS: eating a banana",
@@ -139,6 +144,12 @@ Se a história se passa num LUGAR que não está na lista de cenários, declare 
 desenha uma vez e guarda na biblioteca para os próximos episódios. Prefira um cenário que já
 existe quando ele servir. Se não precisar, deixe a lista vazia.
 
+ENCENAÇÃO: quando a história depende de ação física, use "acoes" com o nome do ator,
+o movimento do catálogo ({MOVIMENTOS}) e início/fim como frações entre 0 e 1 do tempo
+da cena. Cada ator pode agir enquanto outro fala. Só marque quem realmente age.
+Use dx e dy opcionais para deslocamento relativo ao quadro. Para um objeto fora da mão,
+use "objetos_cena" com o id, intervalo, x/y (posição da base) e posição final. Reutilize
+o mesmo id da biblioteca. Omita essas listas quando não houver ação independente.
 OBJETO NA MÃO: quando o personagem usa um objeto (come uma banana, lê um livro, segura a
 varinha), ponha o id em "objeto" na fala; ele segura o objeto a cena inteira. Objeto que não
 está na lista vai em "novos_objetos" (no máximo 3 por episódio): o estúdio desenha uma vez e
@@ -210,15 +221,23 @@ def montar_prompt(tema: str, personagens: list[dict[str, Any]], *,
         f"ELENCO DISPONÍVEL (use só estes nomes):\n{_ficha_elenco(personagens)}\n"
         f"{historico}\n\n"
         f"PILAR: {pilar}\nTEMA: {pedido}\n\n{forma}\n\n"
+        + "Antes de entregar, releia o episódio como uma sequência de causa e consequência. "
+        "Mostre o desejo do protagonista no gancho. Cada tentativa muda a situação seguinte. "
+        "Faça a virada aproveitar algo apresentado antes. Dê a cada personagem uma intenção "
+        "e uma fala que combine com sua personalidade. Evite narrar o que o desenho já mostra. "
+        "Mantenha os objetos e as transformações coerentes entre os planos. Na arte vertical, "
+        "posicione o detalhe importante do cenário perto da ação. Use efeito de tela e som "
+        "no instante em que reforçam uma ação visível.\n"
         + _estrutura())
 
 
 def _estrutura() -> str:
     """O formato do JSON com as bibliotecas de hoje (cenários, objetos e efeitos que já existem)."""
-    from .vetor import efeitos, objetos
+    from .vetor import efeitos, movimentos, objetos
     return (ESTRUTURA.replace("{CENARIOS}", "|".join(cenarios_validos()))
             .replace("{OBJETOS}", "|".join(sorted(objetos.catalogo())) or "(nenhum ainda)")
-            .replace("{EFEITOS}", "|".join(efeitos.EFEITOS)))
+            .replace("{EFEITOS}", "|".join(efeitos.EFEITOS))
+            .replace("{MOVIMENTOS}", "|".join(movimentos.MOVIMENTOS)))
 
 
 # --------------------------------------------------------------------------- #
@@ -543,6 +562,10 @@ async def escrever(tema: str, personagens: list[dict[str, Any]], *, pilar: str =
         inventados = novos_personagens(roteiro, nomes)
         roteiro["novos_personagens"] = inventados
         rel = conferir(roteiro, nomes | {p["nome"] for p in inventados})
+        cortes = [aviso for aviso in rel["avisos"] if "fala encurtada" in aviso]
+        if cortes and n + 1 < tentativas:
+            prompt += "\n\nReescreva as falas longas mantendo frases completas e a piada. " + "; ".join(cortes)
+            continue
         if rel["ok"]:
             roteiro["_revisao"] = rel
             return roteiro

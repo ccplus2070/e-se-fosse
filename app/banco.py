@@ -103,7 +103,14 @@ def conectar() -> Iterator[sqlite3.Connection]:
 
 # Esquema 4 (API do agente): eventos persistentes, idempotência, checkpoints
 # humanos, pedidos de publicação, métricas e a tabela trabalho usada de verdade.
-ESQUEMA_VERSAO = 5
+ESQUEMA_VERSAO = 7
+
+ESQUEMA_6 = """
+CREATE TABLE IF NOT EXISTS movimento (
+    chave TEXT PRIMARY KEY,
+    definicao_json TEXT NOT NULL
+);
+"""
 
 ESQUEMA_4 = """
 CREATE TABLE IF NOT EXISTS meta (
@@ -192,11 +199,14 @@ _COLUNAS_TRABALHO = {
 
 # Esquema 5: cada personagem escolhe como é desenhado ("imagem" = IA, como
 # antes; "vetor" = esqueleto vetorial animado por código).
-_COLUNAS_PERSONAGEM = {"arte_tipo": "TEXT NOT NULL DEFAULT 'imagem'"}
+_COLUNAS_PERSONAGEM = {
+    "arte_tipo": "TEXT NOT NULL DEFAULT 'imagem'",
+    "voz_edge": "TEXT NOT NULL DEFAULT ''",
+}
 
 
 def _migrar(con: sqlite3.Connection) -> None:
-    con.executescript(ESQUEMA_4)
+    con.executescript(ESQUEMA_4 + ESQUEMA_6)
     for tabela, colunas in (("trabalho", _COLUNAS_TRABALHO), ("personagem", _COLUNAS_PERSONAGEM)):
         existentes = {r["name"] for r in con.execute(f"PRAGMA table_info({tabela})").fetchall()}
         for coluna, tipo in colunas.items():
@@ -216,8 +226,22 @@ def iniciar() -> None:
     with conectar() as con:
         con.executescript(ESQUEMA)
         _migrar(con)
+        from .servicos.vetor.movimentos import MOVIMENTOS
+
+        con.executemany(
+            "INSERT INTO movimento (chave, definicao_json) VALUES (?, ?) "
+            "ON CONFLICT(chave) DO UPDATE SET definicao_json = excluded.definicao_json "
+            "WHERE movimento.definicao_json <> excluded.definicao_json",
+            [(chave, json.dumps(mov, ensure_ascii=False)) for chave, mov in MOVIMENTOS.items()],
+        )
         if con.execute("SELECT COUNT(*) AS n FROM personagem").fetchone()["n"] == 0:
             _semear(con)
+
+
+def listar_movimentos() -> dict[str, Any]:
+    with conectar() as con:
+        linhas = con.execute("SELECT chave, definicao_json FROM movimento ORDER BY chave").fetchall()
+    return {linha["chave"]: json.loads(linha["definicao_json"]) for linha in linhas}
 
 
 def dic(linha: sqlite3.Row | None) -> dict[str, Any] | None:

@@ -85,8 +85,13 @@ def test_queda_no_meio_refaz_tudo_no_edge(monkeypatch, tmp_path):
         return {"provedor": provedor}
     monkeypatch.setattr(voz, "provedor_do_episodio", escolha)
     monkeypatch.setattr(voz, "falar", falar)
-    monkeypatch.setattr(montagem, "mp3_para_wav", lambda a, b: b.write_bytes(b"wav"))
-    monkeypatch.setattr(montagem, "duracao_wav", lambda _w: 1.0)
+    def converter(_mp3, destino):
+        import wave
+        with wave.open(str(destino), "wb") as wav:
+            wav.setparams((1, 2, montagem.TAXA, 0, "NONE", "not compressed"))
+            wav.writeframes(bytes([0, 32, 0, 224]) * 1200)
+
+    monkeypatch.setattr(montagem, "mp3_para_wav", converter)
     roteiro = {"cenas": [{"id": 1, "falas": [{"personagem": "Léo", "texto": "Oi"},
                                               {"personagem": "Mel", "texto": "Olá"},
                                               {"personagem": "Léo", "texto": "Tchau"}]}]}

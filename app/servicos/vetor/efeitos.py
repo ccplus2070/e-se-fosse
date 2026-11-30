@@ -10,6 +10,9 @@ no ponto de âncora. p vai de 0 a 1 no tempo do efeito.
 """
 from __future__ import annotations
 
+from functools import lru_cache
+from io import BytesIO
+
 import math
 from typing import Any, Callable
 
@@ -158,3 +161,12 @@ def previa_svg(nome: str, p: float = 0.4) -> str:
     """Miniatura do efeito (Banco de imagens)."""
     return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="-60 -60 120 120" width="240" height="240">'
             f'{desenhar(nome, p, 0, 0, 100 / max(1.0, EFEITOS[nome]["escala"]) * 1.0)}</svg>')
+
+@lru_cache(maxsize=96)
+def quadro(nome: str, passo: int):
+    """Camada transparente para personagens desenhados em imagem."""
+    import resvg_py
+    from PIL import Image
+
+    png = resvg_py.svg_to_bytes(svg_string=previa_svg(nome, passo / 30))
+    return Image.open(BytesIO(bytes(png))).convert("RGBA")

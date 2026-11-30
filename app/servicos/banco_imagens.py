@@ -7,6 +7,7 @@ o personagem e o episódio. Serve a tela "Banco de imagens" e o agente.
 from __future__ import annotations
 
 import json
+import re
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -36,6 +37,24 @@ def _personagem_da_pasta() -> dict[str, str]:
             return {apelido(r["nome"]): r["nome"] for r in con.execute("SELECT nome FROM personagem").fetchall()}
     except Exception:
         return {}
+
+
+def quadros_das_sequencias(nome: str) -> dict[str, list[Path]]:
+    """Agrupa quadros de um mesmo movimento, em ordem numérica."""
+    from .produtor import apelido
+
+    grupos: dict[str, list[tuple[int, Path]]] = {}
+    for arquivo in (config.PERSONAGENS / apelido(nome)).glob("seq-*.png"):
+        m = re.fullmatch(r"seq-([a-z0-9]+(?:-[a-z0-9]+)*)-(\d+)", arquivo.stem)
+        if m and arquivo.is_file():
+            grupos.setdefault(m[1], []).append((int(m[2]), arquivo))
+    return {id_: [arq for _, arq in sorted(quadros)]
+            for id_, quadros in sorted(grupos.items()) if len(quadros) > 1}
+
+
+def sequencias_personagem(nome: str) -> list[dict[str, Any]]:
+    return [{"id": id_, "quadros": [_url(arq) for arq in arquivos]}
+            for id_, arquivos in quadros_das_sequencias(nome).items()]
 
 
 def _categoria_personagem(nome: str) -> str:

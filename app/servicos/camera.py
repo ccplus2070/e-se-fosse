@@ -172,16 +172,14 @@ def recortar(fundo: Image.Image, largura: int, altura: int,
 # Movimento dos personagens
 # --------------------------------------------------------------------------- #
 
-def posicao_ator(i: int, total: int, acao: str, p: float, falando: bool) -> dict[str, float]:
+def posicao_ator(i: int, total: int, acao: str, p: float) -> dict[str, float]:
     """Onde o ator está e como ele mexe, no ponto p da cena."""
     # Composição fora do centro: o quadro fica mais vivo e sobra lugar
-    # para a legenda. Quem fala ganha o lado de maior peso.
+    # para a legenda. A marca no chão é fixa na troca de falante.
     base = {1: [0.42], 2: [0.30, 0.68], 3: [0.20, 0.47, 0.76],
             4: [0.16, 0.38, 0.62, 0.84]}
     xs = base.get(total, base[3])
     x = xs[i] if i < len(xs) else 0.5
-    if falando and total > 1:
-        x += 0.05 if x < 0.5 else -0.05
 
     y = 0.98
     escala = 1.0
@@ -190,7 +188,7 @@ def posicao_ator(i: int, total: int, acao: str, p: float, falando: bool) -> dict
     if acao == "atravessa":
         # entra por um lado e sai pelo outro, mas devagar: dá tempo de ler a cena
         lado = -1 if i % 2 else 1
-        x = 0.5 + lado * (0.34 - 0.68 * p) * (0.9 if falando else 1.0)
+        x = 0.5 + lado * (0.34 - 0.68 * p)
     elif acao == "caminha":
         x += math.sin(p * math.pi) * (0.05 if i % 2 == 0 else -0.05)
     elif acao == "pula":
@@ -203,8 +201,6 @@ def posicao_ator(i: int, total: int, acao: str, p: float, falando: bool) -> dict
     elif acao == "treme":
         x += math.sin(p * 26) * 0.008
 
-    if falando:
-        escala *= 1.05
     return {"x_rel": max(-0.25, min(1.25, x)), "y_rel": y,
             "escala": escala, "giro": giro}
 

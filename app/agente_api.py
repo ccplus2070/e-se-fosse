@@ -1198,7 +1198,7 @@ def vetor() -> dict[str, Any]:
                              "desenho": "arte original" if render.boneco_da_arte(n) else "simplificado"}
                             for n in escolha.disponiveis()],
             "tipo_por_personagem": tipos,
-            "movimentos": sorted(movimentos.MOVIMENTOS), "apelidos": movimentos.APELIDOS}
+            "movimentos": sorted(movimentos.catalogo(persistido=True)["movimentos"]), "apelidos": movimentos.APELIDOS}
 
 
 @rota.get("/biblioteca", response_model=Resposta, operation_id="agente_biblioteca", responses=ERROS,
@@ -1213,7 +1213,7 @@ def biblioteca() -> dict[str, Any]:
     - expressoes: personagem → emoções com rosto desenhado (as outras usam a mais parecida);
     - movimentos: os do esqueleto (campo "movimento"/acao_visual).
     """
-    from .servicos import cenarios
+    from .servicos import banco_imagens as imagens, cenarios
     from .servicos.produtor import apelido
     from .servicos.vetor import arte, efeitos, escolha, movimentos, objetos
     lista_cen = {}
@@ -1231,7 +1231,9 @@ def biblioteca() -> dict[str, Any]:
             exps[nome] = sorted((arte.carregar(apelido(nome)) or {}).get("expressoes", {}))
     return {"ok": True, "cenarios": lista_cen, "objetos": lista_obj,
             "efeitos": {k: {c: v for c, v in e.items() if c != "desenho"} for k, e in efeitos.EFEITOS.items()},
-            "expressoes": exps, "movimentos": sorted(movimentos.MOVIMENTOS),
+            "sequencias_imagem": {nome: seq for nome in tipos
+                                  if (seq := imagens.sequencias_personagem(nome))},
+            "expressoes": exps, "movimentos": sorted(movimentos.catalogo(persistido=True)["movimentos"]),
             "limites_por_episodio": {"novos_personagens": 2, "novos_cenarios": cenarios.MAX_NOVOS,
                                      "novos_objetos": objetos.MAX_NOVOS, "efeitos_por_cena": 1}}
 

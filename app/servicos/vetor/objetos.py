@@ -81,8 +81,9 @@ def registrar(novo: dict[str, str], episodio_id: int | None = None) -> bool:
 
 
 def usados(roteiro: dict[str, Any]) -> list[str]:
-    return sorted({normalizar_id(str(f.get("objeto"))) for c in roteiro.get("cenas", [])
-                   for f in c.get("falas", []) if f.get("objeto")})
+    return sorted({normalizar_id(str(item["objeto"])) for c in roteiro.get("cenas", [])
+                   for campo in ("falas", "acoes", "objetos_cena") for item in (c.get(campo) or [])
+                   if isinstance(item, dict) and item.get("objeto")})
 
 
 def faltando(roteiro: dict[str, Any]) -> list[str]:
@@ -137,3 +138,18 @@ def carregar(id_: str | None) -> dict[str, Any] | None:
                "tamanho": TAMANHOS.get(meta.get("tamanho", "medio"), TAMANHOS["medio"])}
     _cache[chave] = obj
     return obj
+
+
+def imagem(id_: str) -> Image.Image | None:
+    """O mesmo objeto da biblioteca como camada independente na montagem."""
+    from io import BytesIO
+
+    import resvg_py
+
+    objeto = carregar(id_)
+    if objeto is None:
+        return None
+    w, h = objeto["w"], objeto["h"]
+    svg = (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {w} {h}" '
+           f'width="{w}" height="{h}">{objeto["svg"]}</svg>')
+    return Image.open(BytesIO(bytes(resvg_py.svg_to_bytes(svg_string=svg, height=480)))).convert("RGBA")

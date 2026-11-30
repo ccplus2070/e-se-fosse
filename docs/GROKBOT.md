@@ -93,6 +93,27 @@ O que muda para você:
 - **Personagem vetorial não passa pelo Desenhista** e não gasta imagem. O laudo e a
   conformidade (regra 18) contam isso: vetor é o mesmo personagem sempre, por construção.
 - O **movimento** do vetor vem da `acao_visual` de cada fala (via diretor de cena).
+  O catálogo do SQLite guarda duração e quadros-chave e é consultado pelo painel e pela API.
+  Para ações novas, use descrições como `stirring with a spoon` (declare o `objeto`),
+  `nodding`, `shaking their head`, `glancing sideways`, `shrugging`,
+  `recoiling`, `whispering`, `holding up` ou `levitating`.
+  Prefira dar uma ação principal a cada fala. Use `levitating` quando a história
+  realmente pedir que o personagem saia do chão. Para ações de corpo inteiro, use
+  `walking`, `crouching`, `sitting down`, `standing up`, `spinning`,
+  `dropping`, `raising one arm` ou `stumbling and falling`. A frase
+  `stumbling and falling` seleciona o movimento completo, com desequilíbrio,
+  queda e pose final no chão.
+  `biblioteca` também lista `sequencias_imagem` por personagem, com os quadros na
+  ordem de reprodução. Caminhada, braço erguido e susto podem reaproveitar os
+  quadros de animação já disponíveis para aquele personagem.
+- Para encenar uma ação independente da fala, use `cenas[].acoes`. Cada entrada
+  recebe `personagem`, `movimento`, `inicio` e `fim` de 0 a 1 na cena,
+  `dx`/`dy` opcionais em frações do quadro, `objeto` na mão e
+  `manter_pose` para sustentar o final. Atores diferentes podem agir juntos.
+  Em `cenas[].objetos_cena`, declare o `objeto` da biblioteca, o intervalo
+  e a posição inicial `x`/`y` e final `x_final`/`y_final`.
+  A posição é medida pelo centro horizontal e pela base do objeto. `giro`,
+  `giro_final` e `altura` são opcionais. O objeto fica onde chegou até o corte.
   Escreva `acao_visual` começando pelo verbo em inglês: `pointing…`, `falling…`,
   `eating…`, `jumping…`, `shouting…`. Veja os movimentos e apelidos em
   `.\estudio.ps1 vetor -Json`.

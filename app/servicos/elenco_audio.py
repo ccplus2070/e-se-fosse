@@ -33,7 +33,8 @@ class PerfilVoz:
     exagero: float = 0.6            # Chatterbox: 0.5 normal, 0.7+ expressivo
     estabilidade: float = 0.35      # ElevenLabs: baixo = mais emoção
     especie: str = "humano"         # humano | cachorro | gato | ave | outro
-    descricao: str = ""             # prompt para criar a voz por descrição
+    descricao: str = ""
+    voz_edge: str = ""             # prompt para criar a voz por descrição
 
     def como_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -166,10 +167,11 @@ def escolher_perfil(personagem: dict[str, Any]) -> PerfilVoz:
     else:
         energia = "media"
 
+    voz_edge = str(personagem.get("voz_edge") or "")
     if _achou(texto, ["narrador", "voz do episodio", "voz do episódio"]):
         return PerfilVoz(
             rotulo="narrador", sexo=sexo, idade="adulto", energia="media",
-            altura=-1.0, velocidade=1.02, exagero=0.55, estabilidade=0.5,
+            voz_edge=voz_edge, altura=-1.0, velocidade=1.02, exagero=0.55, estabilidade=0.5,
             descricao="narrador de desenho animado, voz clara e calorosa, fala com o espectador, "
                       "ritmo ágil sem ser apressado, português do Brasil",
         )
@@ -193,6 +195,7 @@ def escolher_perfil(personagem: dict[str, Any]) -> PerfilVoz:
         exagero=round(exagero, 2),
         estabilidade=0.45 if energia == "baixa" else (0.25 if energia == "alta" else 0.35),
         especie=especie,
+        voz_edge=voz_edge,
     )
     perfil.descricao = _descrever(perfil, personagem)
     return perfil
@@ -276,6 +279,10 @@ TRILHAS = {
 
 def escolher_ambiente(cena: dict[str, Any]) -> dict[str, Any]:
     """Decide a cama sonora da cena a partir do cenário ou da descrição."""
+    for campo in ("ambiente_sonoro", "cenario"):
+        nome = _normalizar(str(cena.get(campo, ""))).strip().replace(" ", "-")
+        if nome in AMBIENTES:
+            return {"nome": nome, **AMBIENTES[nome]}
     texto = _normalizar(" ".join(str(cena.get(c, "")) for c in ("cenario", "descricao_visual", "local")))
     for nome, dados in AMBIENTES.items():
         if _normalizar(nome.replace("-", " ")) in texto or _normalizar(nome) in texto:

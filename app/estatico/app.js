@@ -388,13 +388,23 @@ const GAVETA = { tipo: null, id: null, aba: null, dados: null, relogio: null };
 
 function abrirGaveta(html) {
   const g = $('#gaveta');
+  liberarAmostraVoz();
   g.innerHTML = html;
   g.classList.add('aberta');
   g.setAttribute('aria-hidden', 'false');
   $('#gaveta-fundo').hidden = false;
   document.body.style.overflow = 'hidden';
 }
+function liberarAmostraVoz() {
+  const audio = $('#pe-audio');
+  if (!audio) return;
+  audio.pause();
+  if (audio.src.startsWith('blob:')) URL.revokeObjectURL(audio.src);
+  audio.removeAttribute('src');
+  audio.load();
+}
 function fecharGaveta() {
+  liberarAmostraVoz();
   clearInterval(GAVETA.relogio);
   Object.assign(GAVETA, { tipo: null, id: null, aba: null, dados: null, relogio: null });
   const g = $('#gaveta');
@@ -1538,7 +1548,11 @@ async function desenharElenco() {
   const corpo = $('#elenco-corpo');
   pararRelogios();
   if (ELENCO.aba === 'personagens') {
-    const [lista, vet] = await Promise.all([api('/personagens'), api('/vetor/personagens').catch(() => ({ personagens: [] }))]);
+    const [lista, vet, vozes] = await Promise.all([
+      api('/personagens'), api('/vetor/personagens').catch(() => ({ personagens: [] })),
+      api('/personagens/vozes'),
+    ]);
+    ELENCO.vozes = vozes;
     ELENCO.lista = lista;
     ELENCO.vetoriais = new Set(vet.personagens.map((v) => v.nome));
     const l = ELENCO.lista;
@@ -1558,7 +1572,7 @@ async function desenharElenco() {
             <span class="dica">${esc(p.papel)}</span>
             <div class="ator-selos">
               <span class="tag ${p.retrato ? 'verde' : ''}">${p.total} poses</span>
-              <span class="tag ${p.tem_voz ? 'verde' : ''}">${p.tem_voz ? 'voz pronta' : 'sem voz'}</span>
+              <span class="tag ${p.tem_voz ? 'verde' : ''}">${esc(p.voz_disponivel || 'voz a configurar')}</span>
               <span class="tag">${p.episodios} ep.</span>
               <span class="tag ${p.arte_tipo === 'vetor' ? 'roxa' : 'azul'}" title="Como é desenhado nos vídeos">${p.arte_tipo === 'vetor' ? 'vetor' : 'imagem'}</span>
             </div>
@@ -1661,7 +1675,19 @@ function abrirPersonagem(p, aba = 'perfil') {
             ${ELENCO.vetoriais?.has(p.nome) ? `<button class="btn p" data-acao="abrir-vetor" data-nome="${esc(p.nome)}">${ic('play', 'p')}Ver animação</button>` : ''}
           </section>
           <section class="cartao">
-            <span class="sobre">Voz escalada</span>
+            <h2>Voz do personagem</h2>
+            <div class="campo"><label for="pe-voz-edge">Voz Edge em português</label>
+              <select id="pe-voz-edge">
+                <option value="">Automática pelo perfil</option>
+                ${[['Português do Brasil', true], ['Multilíngues', false]].map(([grupo, brasileira]) => `
+                  <optgroup label="${grupo}">
+                    ${Object.entries(ELENCO.vozes?.edge || {})
+                      .filter(([id]) => id.startsWith('pt-BR-') === brasileira)
+                      .map(([id, nome]) => `<option value="${esc(id)}" ${p.voz_edge === id ? 'selected' : ''}>${esc(nome)}</option>`).join('')}
+                  </optgroup>`).join('')}
+              </select>
+              ${ELENCO.vozes?.provedor === 'edge' ? '' : '<span class="dica">Esta escolha vale para amostras e produções com Edge TTS.</span>'}
+            </div>
             <div class="acoes">
               <span class="tag">${esc(v.idade)}</span><span class="tag">${esc(v.sexo)}</span><span class="tag">energia ${esc(v.energia)}</span>
               <span class="tag">tom ${v.altura > 0 ? '+' : ''}${v.altura}</span><span class="tag">${v.velocidade}×</span>
@@ -1669,10 +1695,11 @@ function abrirPersonagem(p, aba = 'perfil') {
             </div>
             <div class="campo" style="margin:14px 0 8px"><input id="pe-ouvir" value="Deixa comigo! Isso aqui vai dar muito errado." aria-label="Frase de teste"></div>
             <div class="acoes">
-              <button class="btn p" data-acao="ouvir-personagem">${ic('play', 'p')}Ouvir</button>
-              <button class="btn p" data-acao="voz-personagem">${ic('microfone', 'p')}${p.tem_voz ? 'Refazer voz' : 'Criar voz'}</button>
+              <button class="btn p" data-acao="ouvir-personagem">${ic('play', 'p')}Ouvir amostra</button>
+              <button class="btn p" data-acao="salvar-voz-personagem">Salvar voz</button>
+              ${ELENCO.vozes?.provedor !== 'edge' ? `<button class="btn p" data-acao="voz-personagem">${ic('microfone', 'p')}${p.tem_referencia_voz ? 'Refazer referência' : 'Criar referência'}</button>` : ''}
             </div>
-            <audio id="pe-audio" hidden></audio>
+            <audio id="pe-audio" controls preload="none" style="width:100%;margin-top:10px" hidden aria-label="Amostra de voz"></audio>
           </section>
         </div>
         <div class="pilha">
@@ -1682,6 +1709,14 @@ function abrirPersonagem(p, aba = 'perfil') {
             ${p.poses.length ? `<div class="poses">${p.poses.map((q) => `<figure class="pose"><img src="${esc(q.url)}" alt="${esc(q.nome)}" loading="lazy"><figcaption>${esc(q.nome)}</figcaption></figure>`).join('')}</div>`
               : '<p class="dica">Sem desenhos ainda.</p>'}
           </section>
+          ${p.sequencias?.length ? `<section class="cartao">
+            <h2>Sequências reaproveitáveis</h2>
+            ${p.sequencias.map((seq) => `<details><summary>${esc(seq.id.replaceAll('-', ' '))} · ${seq.quadros.length} quadros</summary>
+              <div class="poses">${seq.quadros.map((url, i) => `<figure class="pose">
+                <a href="${esc(url)}" target="_blank" rel="noopener"><img src="${esc(url)}" alt="Quadro ${i + 1}" loading="lazy"></a>
+                <figcaption>Quadro ${i + 1}</figcaption></figure>`).join('')}</div>
+            </details>`).join('')}
+          </section>` : ''}
           <section class="cartao">
             <h2 style="margin-bottom:14px">Perfil</h2>
             ${campos(p)}
@@ -1691,11 +1726,15 @@ function abrirPersonagem(p, aba = 'perfil') {
       </div>
     </div>`);
 }
+const lerVozPersonagem = () => ({
+  voz_sexo: $('#pe-sexo').value, voz_idade: $('#pe-idade').value,
+  voz_edge: $('#pe-voz-edge')?.value || '',
+});
 const lerPersonagem = () => ({
   papel: $('#pe-papel').value.trim(), descricao: $('#pe-desc').value.trim(),
   nunca_faz: $('#pe-nunca').value.trim(), bordoes: $('#pe-bordoes').value.trim(),
   prompt_arte: $('#pe-arte').value.trim(), cor: $('#pe-cor').value,
-  voz_sexo: $('#pe-sexo').value, voz_idade: $('#pe-idade').value, mascote: $('#pe-mascote').checked,
+  ...lerVozPersonagem(), mascote: $('#pe-mascote').checked,
 });
 const personagemAberto = () => ELENCO.lista.find((x) => x.id === GAVETA.id);
 async function reabrirPersonagem() {
@@ -1740,10 +1779,44 @@ ACOES['arte-personagem'] = async (b) => {
   const r = await ocupado(b, () => api(`/personagens/${GAVETA.id}/arte`, { metodo: 'POST' }), 'desenhando…');
   if (r) { avisar(`${plural(r.gerados.length, 'desenho novo', 'desenhos novos')}.`, 'bom'); reabrirPersonagem(); }
 };
+ACOES['salvar-voz-personagem'] = async (b) => {
+  if (await ocupado(b, () => api(`/personagens/${GAVETA.id}`,
+    { metodo: 'PATCH', corpo: lerVozPersonagem() }), 'salvando…')) {
+    avisar('Voz salva.', 'bom');
+    await reabrirPersonagem();
+  }
+};
 ACOES['ouvir-personagem'] = async (b) => {
-  const p = personagemAberto();
-  const r = await ocupado(b, () => api(`/personagens/${GAVETA.id}/ouvir`, { metodo: 'POST', corpo: { personagem: p?.nome || '', texto: $('#pe-ouvir').value.trim() || 'Oi!' } }), 'gerando…');
-  if (r) { const a = $('#pe-audio'); a.src = r.url; a.play(); avisar(`Tocando com ${r.provedor}.`); }
+  const id = GAVETA.id;
+  const audio = $('#pe-audio');
+  const texto = $('#pe-ouvir').value.trim() || 'Oi!';
+  await ocupado(b, async () => {
+    const r = await api(`/personagens/${id}/ouvir`,
+      { metodo: 'POST', corpo: { ...lerVozPersonagem(), texto } });
+    if (!audio?.isConnected) return;
+    const token = lerTokenSalvo();
+    const url = `${r.url}?v=${Date.now()}`;
+    if (token) {
+      const resposta = await fetch(url, { headers: { 'X-Estudio-Token': token } });
+      if (!resposta.ok) throw new Error(`Falha ao carregar a amostra (${resposta.status}).`);
+      const blob = await resposta.blob();
+      if (!audio.isConnected || GAVETA.id !== id) return;
+      const fonte = URL.createObjectURL(blob);
+      if (audio.src.startsWith('blob:')) URL.revokeObjectURL(audio.src);
+      audio.src = fonte;
+    } else {
+      audio.src = url;
+    }
+    audio.hidden = false;
+    audio.onerror = () => avisar('O navegador não conseguiu carregar a amostra.', 'erro');
+    try { await audio.play(); }
+    catch (erro) {
+      if (erro.name !== 'NotAllowedError') throw erro;
+      avisar('Amostra pronta. Aperte o play no player.');
+      return;
+    }
+    avisar(r.aviso || `Tocando com ${r.voz || r.provedor}.`);
+  }, 'gerando…');
 };
 
 // =========================================================================

@@ -42,7 +42,15 @@ def svg(nome: str, movimento: str = "parado", segundos: float = 0.0, expressao: 
     boneco = boneco_da_arte(nome)
     if boneco is not None:              # arte original vetorizada (traço do canal) vence o simplificado
         from . import objetos
-        return boneco_arte.svg(boneco, pose, expressao, boca, objetos.carregar(objeto), efeito)
+        gesto = movimentos.MOVIMENTOS[movimentos.nome_do_movimento(movimento)]
+        marco = gesto.get("solta_objeto_em")
+        soltura = None
+        if objeto and marco is not None:
+            progresso = segundos / gesto["duracao"]
+            if progresso >= marco:
+                soltura = (movimentos.pose(movimento, gesto["duracao"] * marco),
+                           min(1.0, (progresso - marco) / (1 - marco)))
+        return boneco_arte.svg(boneco, pose, expressao, boca, objetos.carregar(objeto), efeito, soltura)
     s = personagens.spec(nome)
     if s is None:
         raise KeyError(f"{nome} não tem versão vetorial")
@@ -67,7 +75,8 @@ def svg(nome: str, movimento: str = "parado", segundos: float = 0.0, expressao: 
 
 
 _cache: "OrderedDict[tuple, Image.Image]" = OrderedDict()
-_LIMITE = 3000
+# Quadros RGBA em resolução de produção ocupam vários MiB cada.
+_LIMITE = 160
 
 
 def imagem(nome: str, movimento: str = "parado", segundos: float = 0.0, expressao: str = "neutro",
@@ -76,12 +85,16 @@ def imagem(nome: str, movimento: str = "parado", segundos: float = 0.0, expressa
     """PNG RGBA da pose, no tamanho pedido (cache por quadro de 1/30 s)."""
     import resvg_py
     efeito = (efeito[0], round(efeito[1] * 30) / 30) if efeito else None
-    chave = (nome, movimentos.nome_do_movimento(movimento), round(segundos * FPS_CACHE),
-             expressao, boca, piscando, altura, objeto, efeito)
+    movimento = movimentos.nome_do_movimento(movimento)
+    gesto = movimentos.MOVIMENTOS[movimento]
+    duracao = gesto["duracao"]
+    tempo = segundos % duracao if gesto["loop"] else min(duracao, max(0, segundos))
+    tempo = min(duracao, round(tempo * FPS_CACHE) / FPS_CACHE)
+    chave = (nome, movimento, tempo, expressao, boca, piscando, altura, objeto, efeito)
     if chave in _cache:
         _cache.move_to_end(chave)
         return _cache[chave]
-    texto = svg(nome, movimento, round(segundos * FPS_CACHE) / FPS_CACHE, expressao, boca, piscando,
+    texto = svg(nome, movimento, tempo, expressao, boca, piscando,
                 objeto=objeto, efeito=efeito)
     png = resvg_py.svg_to_bytes(svg_string=texto, height=altura)
     img = Image.open(io.BytesIO(bytes(png))).convert("RGBA")
@@ -97,7 +110,11 @@ _SEQ_BOCA = ("A", "E", "M", "O", "E", "A", "X", "E")
 
 def boca_falando(t: float, nivel: float | None = None) -> str:
     if nivel is not None:
-        return "X" if nivel < 0.08 else "E" if nivel < 0.3 else "A"
+        if nivel < 0.08:
+            return "X"
+        if nivel < 0.32:
+            return "E"
+        return "O" if nivel < 0.56 else "A"
     return _SEQ_BOCA[int(t * 11) % len(_SEQ_BOCA)]
 
 
@@ -108,9 +125,9 @@ def piscando(nome: str, t: float) -> bool:
 
 def quadro_do_ator(nome: str, movimento: str, segundos: float, t: float, expressao: str,
                    falando: bool, altura: int = 760, objeto: str | None = None,
-                   efeito: tuple[str, float] | None = None) -> Image.Image:
+                   efeito: tuple[str, float] | None = None, nivel_boca: float | None = None) -> Image.Image:
     """O que a montagem chama: pose + piscar + boca (+ objeto na mão e efeito), prontos."""
-    boca = boca_falando(t) if falando else None
+    boca = boca_falando(t, nivel_boca) if falando else None
     return imagem(nome, movimento, segundos, expressao, boca, piscando(nome, t), altura,
                   objeto=objeto, efeito=efeito)
 
