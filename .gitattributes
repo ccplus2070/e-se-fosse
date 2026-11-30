@@ -1,0 +1,14 @@
+# Finais de linha: o que roda no Linux (notebook/Docker) fica sempre LF,
+# mesmo quando o repositório é copiado no Windows.
+* text=auto
+*.sh text eol=lf
+Dockerfile text eol=lf
+*.yml text eol=lf
+*.py text eol=lf
+.env.exemplo text eol=lf
+*.ps1 text eol=crlf
+*.png binary
+*.jpg binary
+*.mp4 binary
+*.wav binary
+*.mp3 binary
