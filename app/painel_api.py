@@ -726,6 +726,32 @@ async def vetor_arte_roupa(slug: str) -> dict:
     return {"slug": slug, "linhas_manga": man["linhas_manga"], "pernas": man.get("pernas", False)}
 
 
+class AxilasMarcadas(BaseModel):
+    e: list[float]
+    d: list[float]
+
+
+@rota.post("/vetor/arte/{slug}/axilas")
+async def vetor_arte_axilas(slug: str, pedido: AxilasMarcadas) -> dict:
+    """Axilas marcadas à mão (manga sem vão): grava e refaz braço + manga, roupa e pernas."""
+    import asyncio
+
+    from .servicos.vetor import arte
+    chave = f"{slug}:roupa"
+    if chave in _vetorizando:
+        raise HTTPException(409, f"{slug}: já está vetorizando.")
+    _vetorizando.add(chave)
+    try:
+        r = await asyncio.to_thread(arte.marcar_axilas, slug, {"e": pedido.e, "d": pedido.d})
+    except FileNotFoundError as erro:
+        raise HTTPException(404, str(erro))
+    except ValueError as erro:
+        raise HTTPException(422, str(erro))
+    finally:
+        _vetorizando.discard(chave)
+    return {"slug": slug, "axilas": r["axilas"], "pernas": r["roupa"].get("pernas", False)}
+
+
 @rota.post("/vetor/arte/{slug}/cabecas/{arquivo}/{acao}")
 def vetor_arte_usar(slug: str, arquivo: str, acao: str) -> dict:
     """acao = nao-usar (tira da biblioteca, sem apagar) | usar (traz de volta)."""

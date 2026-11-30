@@ -2328,8 +2328,52 @@ ACOES['vetorizar-arte'] = async () => {
           <span class="dica">${plural(p.artes, 'desenho', 'desenhos')} · ${p.cabecas ? `${plural(p.cabecas, 'cabeça vetorial', 'cabeças vetoriais')} · ${p.descartadas} fora` : 'ainda não vetorizado'}${Object.keys(p.expressoes || {}).length ? ` · ${esc(Object.keys(p.expressoes).join(', '))}` : ''}${p.bracos ? ' · braço + manga ✓' : ''}${p.roupa ? ' · roupa ✓' : ''}${p.pernas ? ' · pernas ✓' : ''}</span></div>
         <button class="btn p" data-acao="vetorizar-cabecas" data-slug="${esc(p.slug)}">${p.cabecas ? 'Refazer cabeças' : 'Cabeças'}</button>
         <button class="btn p" data-acao="vetorizar-bracos" data-slug="${esc(p.slug)}">${p.bracos ? 'Refazer braços' : 'Braços'}</button>
-        <button class="btn p" data-acao="vetorizar-roupa" data-slug="${esc(p.slug)}">${p.roupa ? 'Refazer roupa' : 'Roupa'}</button></div>`).join('')}</div>
+        <button class="btn p" data-acao="vetorizar-roupa" data-slug="${esc(p.slug)}">${p.roupa ? 'Refazer roupa' : 'Roupa'}</button>
+        ${p.neutro ? `<button class="btn" data-acao="marcar-axilas" data-slug="${esc(p.slug)}" data-neutro="${esc(p.neutro)}" title="Para manga colada no corpo, sem vão">${p.axilas_marcadas ? 'Remarcar axilas' : 'Marcar axilas'}</button>` : ''}</div>`).join('')}</div>
     </div>`);
+};
+const AXILAS = { slug: '', marcas: {} };
+ACOES['marcar-axilas'] = (b) => {
+  Object.assign(AXILAS, { slug: b.dataset.slug, marcas: {} });
+  Object.assign(GAVETA, { tipo: 'marcar-axilas', id: b.dataset.slug });
+  abrirGaveta(`${topoGaveta(`Marcar as axilas · ${esc(b.dataset.slug)}`, '<span class="dica">um clique de cada lado</span>')}
+    <div class="gaveta-corpo">
+      <p class="dica" style="margin-bottom:10px">Para quem tem a manga colada no corpo, sem vão (moletom). Clique onde a manga encontra o corpo, dos dois lados: no começo da linha preta entre a manga e a roupa. O estúdio desce por essa linha e separa o braço + manga, a roupa e as pernas.</p>
+      <div id="axilas-quadro" style="position:relative;max-width:520px;margin:0 auto 14px;cursor:crosshair">
+        <img id="axilas-img" alt="desenho neutro" data-acao="axila-clique" style="width:100%;display:block;background:#fff;border-radius:8px"
+          src="/api/arquivo/personagens/${encodeURIComponent(b.dataset.slug)}/${encodeURIComponent(b.dataset.neutro)}">
+      </div>
+      <div class="acoes">
+        <button class="btn p" id="axilas-salvar" data-acao="salvar-axilas" disabled>Salvar e separar</button>
+        <button class="btn" data-acao="vetorizar-arte">Voltar</button>
+        <span class="dica" id="axilas-estado">falta: esquerda e direita</span>
+      </div>
+    </div>`);
+};
+ACOES['axila-clique'] = (img, e) => {
+  const r = img.getBoundingClientRect();
+  const x = Math.round(((e.clientX - r.left) / r.width) * img.naturalWidth);
+  const y = Math.round(((e.clientY - r.top) / r.height) * img.naturalHeight);
+  AXILAS.marcas[x < img.naturalWidth / 2 ? 'e' : 'd'] = [x, y];
+  const quadro = $('#axilas-quadro');
+  quadro.querySelectorAll('.marca-axila').forEach((m) => m.remove());
+  for (const [lado, [mx, my]] of Object.entries(AXILAS.marcas)) {
+    const m = document.createElement('span');
+    m.className = 'marca-axila';
+    m.title = lado === 'e' ? 'axila esquerda' : 'axila direita';
+    m.style.cssText = `position:absolute;left:${(mx / img.naturalWidth) * 100}%;top:${(my / img.naturalHeight) * 100}%;width:14px;height:14px;margin:-7px 0 0 -7px;border-radius:50%;background:#e8402a;border:2px solid #fff;box-shadow:0 0 0 1px #000;pointer-events:none`;
+    quadro.appendChild(m);
+  }
+  const faltam = ['e', 'd'].filter((l) => !AXILAS.marcas[l]).map((l) => (l === 'e' ? 'esquerda' : 'direita'));
+  $('#axilas-estado').textContent = faltam.length ? `falta: ${faltam.join(' e ')}` : 'pronto: pode salvar (clique de novo para corrigir)';
+  $('#axilas-salvar').disabled = faltam.length > 0;
+};
+ACOES['salvar-axilas'] = async (b) => {
+  const r = await ocupado(b, () => api(`/vetor/arte/${encodeURIComponent(AXILAS.slug)}/axilas`, { metodo: 'POST', corpo: AXILAS.marcas }), 'separando…');
+  if (r) {
+    avisar(`${r.slug}: braço + manga, roupa${r.pernas ? ' e pernas' : ''} separados pelas axilas marcadas.`, 'bom');
+    ACOES['vetorizar-arte'](); if (GLOBAL.rota === 'banco') telaBanco();
+  }
 };
 ACOES['vetorizar-bracos'] = async (b) => {
   const r = await ocupado(b, () => api(`/vetor/arte/${encodeURIComponent(b.dataset.slug)}/bracos`, { metodo: 'POST' }));

@@ -413,6 +413,7 @@ def cabecas_svg(slug: str) -> list[Path]:
 # sobe da axila e bojuda para o peito (até 0,34 h), terminando no contorno do ombro.
 CAVA_BOJO = 0.34
 JUNTA_OMBRO = (0.13, 0.74)      # ombro: (para dentro, para cima) em proporção de h, a partir da axila
+ALTURA_MANGA = 0.11            # axila marcada à mão: altura máxima da cava, em proporção da figura
 
 
 def axilas(im: np.ndarray, info: dict[str, Any], cabeca: np.ndarray) -> dict[str, tuple[int, int]]:
@@ -459,23 +460,66 @@ def cava_de(axila: tuple[int, int], topo_ombro: int, lado: str) -> list[tuple[fl
     return pts
 
 
-def separar_bracos(im: np.ndarray, info: dict[str, Any], cabeca: np.ndarray) -> dict[str, Any]:
-    """Braço + manga de cada lado (máscaras), cava, junta do ombro e ponta onde a manga termina."""
+def seguir_traco(im: np.ndarray, inicio: tuple[int, int], limite: int = 700) -> list[tuple[int, int]]:
+    """Desce pela linha preta que separa a manga do corpo (moletom sem vão), a partir da axila marcada.
+
+    Em cada linha, fica no trecho preto mais perto do anterior; para quando sai do preto ou chega no
+    fundo (fim da manga). Devolve os pontos do meio do traço, de 4 em 4 px.
+    """
+    r, g, b, a = _canais(im)
+    preto = (a > 40) & (np.maximum(np.maximum(r, g), b) < 95)
+    x, y0 = int(inicio[0]), int(inicio[1])
+    # a marcação é à mão: começa no preto mais perto (até 14 px) do clique
+    jx, jy = max(0, x - 14), max(0, y0 - 14)
+    ys, xs = np.nonzero(preto[jy: y0 + 15, jx: x + 15])
+    if len(xs):
+        k = int(np.argmin((xs + jx - x) ** 2 + (ys + jy - y0) ** 2))
+        x, y0 = jx + int(xs[k]), jy + int(ys[k])
+    pts = [(x, y0)]
+    for y in range(y0 + 1, min(im.shape[0], y0 + limite)):
+        janela = preto[y, max(0, x - 8): x + 9]
+        if not janela.any() or (a[y, max(0, x - 8): x + 9] <= 40).any():
+            break
+        xs_ = np.nonzero(janela)[0] + max(0, x - 8)
+        x = int(round(xs_[np.abs(xs_ - x) <= 4].mean())) if (np.abs(xs_ - x) <= 4).any() else int(xs_[np.argmin(np.abs(xs_ - x))])
+        if (y - y0) % 4 == 0:
+            pts.append((x, y))
+    pts.append((x, y + 12))                    # passa do fim, para separar de vez
+    return pts
+
+
+def separar_bracos(im: np.ndarray, info: dict[str, Any], cabeca: np.ndarray,
+                   manuais: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Braço + manga de cada lado (máscaras), cava, junta do ombro e ponta onde a manga termina.
+
+    `manuais`: axilas marcadas à mão ({"e": [x, y], "d": [x, y]}) para quem não tem vão entre manga e
+    corpo; do lado marcado, o corte também desce pela linha preta da manga (seguir_traco).
+    """
     from PIL import ImageDraw as _D
     opaco = im[..., 3] > 40
     ax = axilas(im, info, cabeca)
+    for lado, p in (manuais or {}).items():
+        ax[lado] = (int(p[0]), int(p[1]))
     saida: dict[str, Any] = {"axilas": ax}
     livre = opaco & ~dilatar(cabeca, 2)
+    altura = int(np.nonzero(opaco.any(axis=1))[0].max()) - info["topo"]
     for lado in ("e", "d"):
         if lado not in ax:
             continue
         axx, axy = ax[lado]
         col = livre[:, int(axx)]
         topo = int(np.nonzero(col[:axy])[0].min()) if col[:axy].any() else axy - 90
+        trilha: list[tuple[int, int]] = []
+        if lado in (manuais or {}):
+            # capuz/ombro caído: a coluna da axila sobe até o capuz; limita a manga ao tamanho normal
+            topo = max(topo, axy - int(ALTURA_MANGA * altura))
+            trilha = seguir_traco(im, (axx, axy))
         cava = cava_de((axx, axy), topo, lado)
         # corta a figura na cava (linha de 3 px) e pega o pedaço do lado de fora que tem o braço
         corte = Image.new("L", (im.shape[1], im.shape[0]), 0)
         _D.Draw(corte).line([(round(x), round(y)) for x, y in cava], fill=255, width=3)
+        if len(trilha) > 1:
+            _D.Draw(corte).line(trilha, fill=255, width=3)
         corte_m = np.array(corte) > 0
         sem_corte = livre & ~corte_m
         rot, n = rotular(sem_corte[: int(axy + 0.9 * (im.shape[0] - axy))])
@@ -516,7 +560,7 @@ def separar_bracos(im: np.ndarray, info: dict[str, Any], cabeca: np.ndarray) -> 
             topo_b = yb.min()
             junta = (float(xb[yb < topo_b + 12].mean()), float(topo_b + 14))
         saida[lado] = {"mascara": braco, "cava": cava, "junta": junta, "topo": topo, "h": h,
-                       "semente": semente, "sem_manga": sem_manga}
+                       "semente": semente, "sem_manga": sem_manga, "trilha": trilha}
     return saida
 def vetorizar_bracos(slug: str) -> dict[str, Any]:
     """Braço + manga (peça única, por cima da roupa) de cada lado, a partir do desenho neutro.
@@ -534,11 +578,12 @@ def vetorizar_bracos(slug: str) -> dict[str, Any]:
     info = analisar(im)
     if info is None:
         raise ValueError(f"{slug}: não achei roupa no desenho neutro (é um bicho?).")
-    partes = separar_bracos(im, info, mascara_cabeca(im, info))
+    partes = separar_bracos(im, info, mascara_cabeca(im, info), carregar_axilas(slug))
     faltam = [l for l in ("e", "d") if l not in partes]
     if faltam:
         raise ValueError(f"{slug}: não achei a axila ({', '.join(faltam)}). A manga encosta no corpo sem "
                          "vão; marque a axila à mão.")
+    manuais = carregar_axilas(slug) or {}
     destino = pasta_arte(slug) / "bracos"
     destino.mkdir(parents=True, exist_ok=True)
     man: dict[str, Any] = {"personagem": slug, "versao": 1, "origem": "vetorizado", "licenca": "própria",
@@ -559,7 +604,8 @@ def vetorizar_bracos(slug: str) -> dict[str, Any]:
                               "caminhos": v["caminhos"],
                               "junta": [round(float(p["junta"][0]), 1), round(float(p["junta"][1]), 1)],
                               "axila": [int(c) for c in partes["axilas"][lado]],
-                              "cava": [(float(x), float(y)) for x, y in cava], "sem_manga": bool(p["sem_manga"])}
+                              "cava": [(float(x), float(y)) for x, y in cava], "sem_manga": bool(p["sem_manga"]),
+                              "marcada": lado in manuais}
     (pasta_arte(slug) / "bracos.json").write_text(json.dumps(man, ensure_ascii=False, indent=1), "utf-8")
     return man
 
@@ -581,7 +627,7 @@ def vetorizar_roupa(slug: str) -> dict[str, Any]:
     if info is None:
         raise ValueError(f"{slug}: não achei roupa no desenho neutro (é um bicho?).")
     cab = mascara_cabeca(im, info)
-    partes = separar_bracos(im, info, cab)
+    partes = separar_bracos(im, info, cab, carregar_axilas(slug))
     if not all(l in partes for l in ("e", "d")):
         raise ValueError(f"{slug}: não achei a axila. A manga encosta no corpo sem vão; marque a axila à mão.")
     opaco = im[..., 3] > 20
@@ -589,6 +635,7 @@ def vetorizar_roupa(slug: str) -> dict[str, Any]:
     # acima da gola, o que encosta na cabeça é da cabeça (pontas do contorno): não fica solto na roupa
     corpo = opaco & ~cab & ~((yy < info["gola"] - 4) & dilatar(cab, 6))
     linhas: dict[str, list[list[float]]] = {}
+    trilhas: dict[str, list[list[float]]] = {}
     for lado in ("e", "d"):
         p = partes[lado]
         ax, ay = partes["axilas"][lado]
@@ -612,6 +659,8 @@ def vetorizar_roupa(slug: str) -> dict[str, Any]:
         corpo &= ~(fora & (yy <= ay + 2) & (yy >= topo - 10) & (np.abs(xx - ax) < 0.9 * (ay - topo)) & ~p["mascara"]
                    & _perto_do(p["mascara"], 3))     # sobra da manga encostada no corte
         linhas[lado] = [[float(ax), float(ay)], [round(float(x_topo), 1), float(topo + ESPESSURA / 2)]]
+        if p.get("trilha"):                          # axila marcada: o traço da manga vira o lado da roupa
+            trilhas[lado] = [[float(x), float(y)] for x, y in p["trilha"][:-1]]
     destino = pasta_arte(slug)
     destino.mkdir(parents=True, exist_ok=True)
     pernas = separar_pernas(im, info, corpo)
@@ -627,11 +676,15 @@ def vetorizar_roupa(slug: str) -> dict[str, Any]:
         f'<polyline points="{a[0] - v["x"]:.1f},{a[1] - v["y"]:.1f} {b[0] - v["x"]:.1f},{b[1] - v["y"]:.1f}" '
         f'fill="none" stroke="#000" stroke-width="{ESPESSURA}" stroke-linecap="round"/>'
         for a, b in linhas.values())
+    traco += "".join(
+        '<polyline points="' + " ".join(f'{x - v["x"]:.1f},{y - v["y"]:.1f}' for x, y in pts) + '" '
+        f'fill="none" stroke="#000" stroke-width="{ESPESSURA}" stroke-linecap="round" stroke-linejoin="round"/>'
+        for pts in trilhas.values())
     (destino / "roupa.svg").write_text(
         f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {v["w"]} {v["h"]}">{v["svg"]}{traco}</svg>', "utf-8")
     man = {"personagem": slug, "versao": 1, "origem": "vetorizado", "licenca": "própria", "arte": base.stem,
            "x": int(v["x"]), "y": int(v["y"]), "w": int(v["w"]), "h": int(v["h"]), "caminhos": v["caminhos"],
-           "linhas_manga": linhas, "pernas": bool(pernas),
+           "linhas_manga": linhas, "trilhas_manga": trilhas, "pernas": bool(pernas),
            # pescoço: pele por baixo da cabeça, para ela poder inclinar sem abrir buraco
            "pescoco": [int(info["cx"]), int(info["gola"])], "pele": list(info["pele"])}
     (destino / "roupa.json").write_text(json.dumps(man, ensure_ascii=False, indent=1), "utf-8")
@@ -752,6 +805,42 @@ def gravar_pernas(slug: str, im: np.ndarray, pernas: dict[str, Any], arte_base: 
     return man
 
 
+def carregar_axilas(slug: str) -> dict[str, list[int]] | None:
+    """Axilas marcadas à mão no painel (quem não tem vão entre a manga e o corpo)."""
+    try:
+        dados = json.loads((pasta_arte(slug) / "axilas.json").read_text("utf-8"))
+        return {l: [int(dados[l][0]), int(dados[l][1])] for l in ("e", "d") if l in dados}
+    except (OSError, ValueError, KeyError, TypeError, IndexError):
+        return None
+
+
+def marcar_axilas(slug: str, axilas_: dict[str, Any]) -> dict[str, Any]:
+    """Grava as axilas marcadas à mão e refaz braço + manga, roupa e pernas do personagem."""
+    _validar(slug)
+    base = next(iter(sorted((config.PERSONAGENS / slug).glob("neutro-*.png"))), None)
+    if base is None:
+        raise FileNotFoundError(f"{slug}: falta o desenho neutro (neutro-A.png).")
+    with Image.open(base) as im:
+        larg, alt = im.size
+    limpo: dict[str, list[int]] = {}
+    for lado in ("e", "d"):
+        p = axilas_.get(lado)
+        if not (isinstance(p, (list, tuple)) and len(p) == 2 and all(isinstance(c, (int, float)) for c in p)):
+            raise ValueError("Marque as duas axilas (esquerda e direita).")
+        x, y = int(round(p[0])), int(round(p[1]))
+        if not (0 <= x < larg and 0 <= y < alt):
+            raise ValueError("Axila fora do desenho.")
+        limpo[lado] = [x, y]
+    if limpo["e"][0] >= limpo["d"][0]:
+        raise ValueError("A axila esquerda (da imagem) tem que ficar à esquerda da direita.")
+    destino = pasta_arte(slug)
+    destino.mkdir(parents=True, exist_ok=True)
+    (destino / "axilas.json").write_text(json.dumps(limpo), "utf-8")
+    bracos = vetorizar_bracos(slug)
+    roupa = vetorizar_roupa(slug)
+    return {"axilas": limpo, "bracos": bracos, "roupa": roupa}
+
+
 def carregar_pernas(slug: str) -> dict[str, Any] | None:
     try:
         return json.loads((pasta_arte(slug) / "pernas.json").read_text("utf-8"))
@@ -799,10 +888,13 @@ def personagens() -> list[dict[str, Any]]:
             continue
         man = carregar(pasta.name) or {}
         bra = carregar_bracos(pasta.name) or {}
+        neutro = next(iter(sorted(pasta.glob("neutro-*.png"))), None)
         saida.append({"slug": pasta.name, "artes": len(artes), "cabecas": len(man.get("itens", {})),
                       "descartadas": len(man.get("descartados", {})), "expressoes": man.get("expressoes", {}),
                       "bracos": len(bra.get("lados", {})), "roupa": carregar_roupa(pasta.name) is not None,
-                      "pernas": (pasta_arte(pasta.name) / "pernas.json").exists()})
+                      "pernas": (pasta_arte(pasta.name) / "pernas.json").exists(),
+                      "neutro": neutro.name if neutro else None,
+                      "axilas_marcadas": carregar_axilas(pasta.name) is not None})
     return saida
 
 

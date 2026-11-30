@@ -211,6 +211,38 @@ def test_roupa_sem_vao_nas_pernas_fica_inteira():
     assert arte.carregar_pernas("saia") is None
 
 
+def boneco_moletom() -> Image.Image:
+    """Manga colada no corpo (sem vão): só a linha preta separa a manga da roupa, como o Tucano."""
+    im = boneco()
+    d = ImageDraw.Draw(im)
+    for x0, x1, mx0, mx1 in ((300, 388, 305, 372), (642, 730, 658, 725)):
+        d.rounded_rectangle((x0, 490, x1, 760), 30, fill=CAMISA, outline=PRETO, width=9)
+        d.ellipse((mx0, 755, mx1, 815), fill=PELE, outline=PRETO, width=9)        # mão, longe da calça
+    return im
+
+
+def test_axilas_marcadas_a_mao(cliente):
+    pasta = config.PERSONAGENS / "moletom"
+    pasta.mkdir(parents=True, exist_ok=True)
+    boneco_moletom().save(pasta / "neutro-A.png")
+    with pytest.raises(ValueError, match="axila"):
+        arte.vetorizar_bracos("moletom")                                   # sozinho não acha
+    trilha = arte.seguir_traco(np.array(Image.open(pasta / "neutro-A.png").convert("RGBA")), (386, 500))
+    assert trilha[-1][1] > 740 and all(378 <= x <= 392 for x, _ in trilha)  # desce pela linha preta
+    r = arte.marcar_axilas("moletom", {"e": [384, 500], "d": [646, 500]})
+    assert all(l["marcada"] and not l["sem_manga"] for l in r["bracos"]["lados"].values())
+    assert set(r["roupa"]["trilhas_manga"]) == {"e", "d"}                  # o lado da roupa ganha o traço
+    assert arte.carregar_axilas("moletom") == {"e": [384, 500], "d": [646, 500]}
+    assert r["roupa"]["x"] > 360 and r["roupa"]["x"] + r["roupa"]["w"] < 670   # braços fora da roupa
+    # painel
+    lista = cliente.get("/api/vetor/arte").json()["personagens"]
+    assert any(p["slug"] == "moletom" and p["axilas_marcadas"] and p["neutro"] == "neutro-A.png" for p in lista)
+    assert cliente.post("/api/vetor/arte/moletom/axilas", json={"e": [384, 500], "d": [646, 500]}).status_code == 200
+    assert cliente.post("/api/vetor/arte/moletom/axilas", json={"e": [646, 500], "d": [384, 500]}).status_code == 422
+    assert cliente.post("/api/vetor/arte/moletom/axilas", json={"e": [384, 5000], "d": [646, 500]}).status_code == 422
+    assert cliente.post("/api/vetor/arte/nao-existe/axilas", json={"e": [1, 1], "d": [2, 2]}).status_code == 404
+
+
 def test_bracos_sem_vao_pede_marcar():
     pasta = config.PERSONAGENS / "colado"
     pasta.mkdir(parents=True, exist_ok=True)
