@@ -12,34 +12,28 @@ from fastapi.responses import (FileResponse, HTMLResponse, JSONResponse,
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import banco, config
+from . import banco, config, seguranca
+from .erros import ErroEstudio
 from .servicos import biblioteca_som, direcao, elenco_audio, galeria, voz
 
 ESTATICO = Path(__file__).parent / "estatico"
 
 app = FastAPI(title="Estúdio E Se Fosse", docs_url="/api/docs")
 
-# O painel não tem senha, então ele só atende pelo nome local (decisão do
-# Julio: só 127.0.0.1, sem exceção). Isso também impede um site malicioso
-# aberto no navegador de falar com o painel por "DNS rebinding".
-_HOSTS_LOCAIS = {"127.0.0.1", "localhost", "[::1]"}
+# Rede e tokens: ver app/seguranca.py (só nome local; token quando definido;
+# o agente nunca apaga nem mexe em chave).
+app.middleware("http")(seguranca.middleware)
 
 
-@app.middleware("http")
-async def _so_local(pedido, seguir):
-    host = (pedido.headers.get("host") or "").lower()
-    nome = host.rsplit(":", 1)[0] if not host.startswith("[") else host.split("]")[0] + "]"
-    if nome not in _HOSTS_LOCAIS:
-        return JSONResponse(
-            {"erro": f"O painel só atende em http://127.0.0.1:8810 (pedido veio como "
-                     f"'{nome}'). Ele não tem senha, por isso não abre pela rede."},
-            status_code=403)
-    return await seguir(pedido)
+@app.exception_handler(ErroEstudio)
+def _erro_estudio(_pedido, exc: ErroEstudio) -> JSONResponse:
+    return JSONResponse(exc.corpo(), status_code=exc.status)
 
 
 @app.on_event("startup")
 def _iniciar() -> None:
     from .servicos import registro
+    seguranca.conferir_inicio()      # ESTUDIO_LAN sem token: não sobe
     registro.ligar()
     config.garantir_pastas()
     banco.iniciar()
@@ -508,11 +502,25 @@ def servir_arquivo(caminho: str, range: str | None = Header(default=None)):
     return _servir(caminho, range)
 
 
-# Nunca sai por /api/arquivo: o token do YouTube dá acesso ao canal, e o banco
-# e o log de gastos não são mídia. Antes, dados/youtube-token.json era servido
-# para qualquer um que alcançasse o painel.
-_NAO_SERVIR = ("youtube-token.json", "youtube-client.json", "estudio.db",
-               "gastos.jsonl", ".trabalho-pesado.lock", ".env")
+# /api/arquivo entrega SÓ mídia. Lista do que pode sair (não do que não pode):
+# antes, dados/youtube-token.json, o banco e os backups de Ajustes saíam para
+# qualquer um que alcançasse o painel. .json só dos laudos e roteiros dentro
+# destas pastas; arquivo começado por "." e "youtube-*" nunca.
+_MIDIA = {".mp4": "video/mp4", ".webm": "video/webm", ".png": "image/png",
+          ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".wav": "audio/wav", ".mp3": "audio/mpeg"}
+_JSON_PERMITIDO_EM = {"episodios", "personagens", "radar"}
+
+
+def _pode_servir(alvo: Path, base: Path) -> bool:
+    if not alvo.is_relative_to(base) or not alvo.is_file():
+        return False
+    partes = alvo.relative_to(base).parts
+    nome = alvo.name.lower()
+    if any(p.startswith(".") for p in partes) or nome.startswith("youtube-"):
+        return False
+    if alvo.suffix.lower() in _MIDIA:
+        return True
+    return alvo.suffix.lower() == ".json" and len(partes) > 1 and partes[0] in _JSON_PERMITIDO_EM
 
 
 def _servir(caminho: str, intervalo: str | None = None):
@@ -521,13 +529,10 @@ def _servir(caminho: str, intervalo: str | None = None):
     base = config.DADOS.resolve()
     alvo = (config.DADOS / caminho).resolve()
     # is_relative_to e não startswith: "dados-velhos/" começa com "dados".
-    if (not alvo.is_relative_to(base) or not alvo.exists() or not alvo.is_file()
-            or alvo.name.lower() in _NAO_SERVIR or alvo.name.lower().startswith("youtube-")
-            or alvo.suffix.lower() in (".db", ".sqlite", ".lock")):
+    if not _pode_servir(alvo, base):
         raise HTTPException(404, "Arquivo não encontrado.")
 
-    tipos = {".mp4": "video/mp4", ".webm": "video/webm", ".png": "image/png",
-             ".jpg": "image/jpeg", ".wav": "audio/wav", ".mp3": "audio/mpeg"}
+    tipos = {**_MIDIA, ".json": "application/json"}
     tipo = tipos.get(alvo.suffix.lower(), "application/octet-stream")
     tamanho = alvo.stat().st_size
 

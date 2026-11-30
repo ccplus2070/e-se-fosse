@@ -202,3 +202,10 @@ Testes: `python -m pip install -r requirements-dev.txt` e `python -m pytest -q t
   do roteiro com a ação mais forte; lista única de marcas; trava entre processos;
   painel só em 127.0.0.1; `config.migrar()` aplica as decisões ao `config.json`
   gravado, com backup.
+- **PR 1 — rede e segurança:** no notebook o painel escuta só no 127.0.0.1 e o
+  `iniciar.ps1` abre o túnel ssh sozinho (`-Fechar` fecha). Tokens por variável:
+  `ESTUDIO_TOKEN` (agente e painel, `X-Estudio-Token`) e `ESTUDIO_TOKEN_HUMANO`
+  (só o Julio, `X-Estudio-Aprovacao`); o agente nunca apaga, nunca grava chave e
+  nunca muda Ajustes pela rota do painel. `ESTUDIO_LAN=1` só sobe com token.
+  `/api/arquivo` entrega só mídia (e `.json` de episódios, personagens e radar):
+  token do YouTube, banco, backups de Ajustes e chaves nunca saem.

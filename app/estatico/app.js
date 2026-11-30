@@ -13,20 +13,56 @@ const tela = $('#tela');
 const esc = (t) => String(t ?? '').replace(/[&<>"']/g, (c) =>
   ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
-async function api(caminho, { metodo = 'GET', corpo } = {}) {
-  const r = await fetch(`/api${caminho}`, {
-    method: metodo,
-    headers: corpo ? { 'content-type': 'application/json' } : {},
-    body: corpo ? JSON.stringify(corpo) : undefined,
-  });
+// Token do estúdio (quando ESTUDIO_TOKEN está definido no servidor): pedido
+// uma vez e guardado neste navegador. O token humano (aprovações, apagar,
+// chaves) é pedido na hora e NUNCA guardado.
+const lerTokenSalvo = () => { try { return localStorage.getItem('estudio-token') || ''; } catch { return ''; } };
+const SO_JULIO = new Set(['APAGAR_SO_JULIO', 'SEGREDO_SO_JULIO', 'AJUSTE_SO_JULIO', 'APROVACAO_HUMANA']);
+
+async function api(caminho, { metodo = 'GET', corpo, tokenHumano = '', tentativa = 0, cabecalhos = {} } = {}) {
+  const headers = { ...cabecalhos };
+  if (corpo) headers['content-type'] = 'application/json';
+  const token = lerTokenSalvo();
+  if (token) headers['X-Estudio-Token'] = token;
+  if (tokenHumano) headers['X-Estudio-Aprovacao'] = tokenHumano;
+  const r = await fetch(`/api${caminho}`, { method: metodo, headers, body: corpo ? JSON.stringify(corpo) : undefined });
   const texto = await r.text();
   let dados = null;
   try { dados = texto ? JSON.parse(texto) : null; } catch { dados = { detail: texto }; }
   if (!r.ok) {
-    const d = dados?.detail;
-    throw new Error(typeof d === 'string' ? d : (dados?.erro || `Erro ${r.status}`));
+    const codigo = dados?.erro?.codigo;
+    if (r.status === 401 && codigo === 'TOKEN_AUSENTE' && tentativa < 2) {
+      const novo = await pedirToken('Token do estúdio', 'O estúdio está protegido por token. Digite o ESTUDIO_TOKEN (fica guardado neste navegador).');
+      if (novo) {
+        try { localStorage.setItem('estudio-token', novo); } catch { /* sem armazenamento: vale só agora */ }
+        return api(caminho, { metodo, corpo, tokenHumano, cabecalhos, tentativa: tentativa + 1 });
+      }
+    }
+    if (r.status === 403 && SO_JULIO.has(codigo) && !tokenHumano && tentativa < 2) {
+      const humano = await pedirToken('Confirmação do Julio', `${dados.erro.mensagem}\nDigite o token humano (ESTUDIO_TOKEN_HUMANO). Ele não é guardado.`);
+      if (humano) return api(caminho, { metodo, corpo, tokenHumano: humano, cabecalhos, tentativa: tentativa + 1 });
+    }
+    const d = dados?.detail || dados?.erro?.mensagem;
+    const dica = dados?.erro?.como_resolver ? ` ${dados.erro.como_resolver}` : '';
+    throw new Error(typeof d === 'string' ? d + dica : `Erro ${r.status}`);
   }
   return dados;
+}
+
+function pedirToken(titulo, texto) {
+  return new Promise((resolver) => {
+    const fundo = $('#modal');
+    fundo.innerHTML = `<form class="modal" role="dialog" aria-modal="true" aria-labelledby="tok-titulo">
+      <h2 id="tok-titulo">${esc(titulo)}</h2><p>${esc(texto)}</p>
+      <div class="campo"><input type="password" id="tok-valor" autocomplete="off" aria-label="Token"></div>
+      <div class="acoes"><button type="button" class="btn fantasma" data-r="0">Cancelar</button>
+        <button type="submit" class="btn primario">Confirmar</button></div></form>`;
+    fundo.hidden = false;
+    const fechar = (v) => { fundo.hidden = true; fundo.innerHTML = ''; resolver(v); };
+    $('form', fundo).onsubmit = (e) => { e.preventDefault(); fechar($('#tok-valor').value.trim() || null); };
+    $('[data-r="0"]', fundo).onclick = () => fechar(null);
+    $('#tok-valor').focus();
+  });
 }
 
 const PILARES = ['Escola', 'Família', 'Jogo', 'Brasil', 'Sátira'];

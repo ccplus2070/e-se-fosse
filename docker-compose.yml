@@ -31,6 +31,12 @@ services:
       ESTUDIO_GEMINI: ${ESTUDIO_GEMINI:-}
       ESTUDIO_ANTHROPIC: ${ESTUDIO_ANTHROPIC:-}
       ESTUDIO_ELEVENLABS: ${ESTUDIO_ELEVENLABS:-}
+      # Tokens (ver docs/GROKBOT.md). Vêm do .env do notebook, nunca do git.
+      ESTUDIO_TOKEN: ${ESTUDIO_TOKEN:-}
+      ESTUDIO_TOKEN_HUMANO: ${ESTUDIO_TOKEN_HUMANO:-}
+      # Só para abrir o painel na rede (com ESTUDIO_BIND=0.0.0.0): exige ESTUDIO_TOKEN
+      ESTUDIO_LAN: ${ESTUDIO_LAN:-}
+      ESTUDIO_HOSTS: ${ESTUDIO_HOSTS:-}
       TZ: ${TZ:-America/Sao_Paulo}
     extra_hosts:
       - "host.docker.internal:host-gateway"
