@@ -55,6 +55,12 @@ reserva e com limite diário (Ajustes → Produção). Neste PC ele roda no Dock
 No notebook, `"gpu": true` em `implantar.config` sobe o container `comfyui`.
 Tudo em [docs/COMFYUI.md](docs/COMFYUI.md).
 
+**Ritmo e análises:** a montagem troca de imagem a cada ~1 s, fecha no rosto de quem fala
+e termina num painel de comentário em loop; toda produção grava uma conferência automática
+(ritmo, close, tela parada, buraco de som, volume). O menu **Análises** mostra o normal do
+canal, outliers, prisão de views, o diagnóstico de 48 h e o segundo em que a curva cai.
+Tudo em [docs/ANALISES.md](docs/ANALISES.md).
+
 **Chaves:** Ajustes → Chaves grava em `segredos/chaves.json` no notebook (fora do Git).
 
 **YouTube (1ª vez):** `ssh -L 8812:localhost:8812 usuario@notebook`, clique em
