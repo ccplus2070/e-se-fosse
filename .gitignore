@@ -1,0 +1,19 @@
+# Ambiente e cache
+.venv/
+__pycache__/
+*.pyc
+*.log
+
+# Conteúdo gerado: vídeos, vozes, desenhos e banco ficam no servidor (e no backup),
+# não no Git. São centenas de MB e mudam a cada produção.
+dados/
+comparacao/
+comfyui/models/
+comfyui/output/
+
+# Segredos: nunca versionar
+segredos/
+.env
+implantar.config
+youtube-client.json
+youtube-token.json

@@ -1,0 +1,272 @@
+{
+  "titulo": "E se a escola virasse um jogo?",
+  "tipo": "longo",
+  "pilar": "Escola",
+  "mascote": "Bolinha",
+  "hud_rotulo": "MISSÕES",
+  "duracao_alvo": "5 a 6 min",
+  "fio_condutor": "A escola virou um jogo às 7h30. O Diretor Paulo quer desligar antes do sinal das 18h. Léo precisa completar 5 missões para ganhar o boletim dourado.",
+  "quadro0": {
+    "texto": "E SE A ESCOLA VIRASSE UM JOGO?",
+    "personagem": "Léo",
+    "emocao": "panico",
+    "duracao": 2.2
+  },
+  "cenas": [
+    {
+      "id": 1,
+      "capitulo": "Abertura",
+      "cenario": "corredor-escola",
+      "hora": "dia",
+      "camera": "aberto",
+      "descricao_visual": "Léo chega na escola e uma barra de missões aparece flutuando no corredor. O Diretor Paulo passa olhando feio com um controle remoto na mão.",
+      "personagens": [{"nome": "Léo", "emocao": "surpresa"}, {"nome": "Diretor Paulo", "emocao": "bravo"}],
+      "falas": [
+        {"personagem": "Léo", "texto": "Gente… por que a escola tem barra de missão?", "emocao": "surpresa"},
+        {"personagem": "Diretor Paulo", "texto": "Eu desligo isso antes das seis. Pode anotar.", "emocao": "bravo"},
+        {"personagem": "Léo", "texto": "Cinco missões e eu ganho o boletim dourado? Deixa comigo!", "emocao": "feliz"}
+      ],
+      "resolvidos": 0,
+      "palavra_chave": "5 MISSÕES"
+    },
+
+    {
+      "id": 2,
+      "capitulo": "Missão 1: o professor NPC",
+      "cenario": "sala-de-aula",
+      "hora": "dia",
+      "camera": "medio",
+      "descricao_visual": "Dona Sônia repete a mesma frase pela terceira vez. A turma percebe o loop.",
+      "personagens": [{"nome": "Léo", "emocao": "surpresa"}, {"nome": "Dona Sônia", "emocao": "neutro"}],
+      "falas": [
+        {"personagem": "Dona Sônia", "texto": "Bom dia, turma. Abram o livro na página quarenta.", "emocao": "neutro"},
+        {"personagem": "Léo", "texto": "Professora, a senhora já falou isso três vezes.", "emocao": "surpresa"},
+        {"personagem": "Dona Sônia", "texto": "Bom dia, turma. Abram o livro na página quarenta.", "emocao": "neutro"}
+      ],
+      "resolvidos": 0,
+      "palavra_chave": "DE NOVO?!"
+    },
+    {
+      "id": 3,
+      "capitulo": "Missão 1: o professor NPC",
+      "cenario": "sala-de-aula",
+      "hora": "dia",
+      "camera": "close",
+      "descricao_visual": "A turma descobre que repetir a pergunta destrava a professora, e ela solta as respostas da prova.",
+      "personagens": [{"nome": "Léo", "emocao": "feliz"}, {"nome": "Mel", "emocao": "empolgado"}, {"nome": "Dona Sônia", "emocao": "surpresa"}],
+      "falas": [
+        {"personagem": "Léo", "texto": "E se a gente perguntar de novo? Ela responde tudo!", "emocao": "feliz"},
+        {"personagem": "Dona Sônia", "texto": "A prova é hoje e as respostas são A, C, B, A…", "emocao": "surpresa"},
+        {"personagem": "Mel", "texto": "ANOTA, ANOTA, ANOTA!", "emocao": "empolgado"}
+      ],
+      "resolvidos": 1,
+      "palavra_chave": "MISSÃO 1 OK",
+      "piada": true
+    },
+
+    {
+      "id": 4,
+      "capitulo": "Missão 2: a prova é uma fase",
+      "cenario": "sala-de-aula",
+      "hora": "dia",
+      "camera": "close",
+      "descricao_visual": "A prova aparece na mesa com barra de vida e contador. Tucano erra a primeira e perde uma vida.",
+      "personagens": [{"nome": "Léo", "emocao": "panico"}, {"nome": "Tucano", "emocao": "panico"}],
+      "falas": [
+        {"personagem": "Léo", "texto": "A prova tem barra de vida! E eu anotei as respostas erradas!", "emocao": "panico"},
+        {"personagem": "Tucano", "texto": "Marquei o C… ai, perdi uma vida.", "emocao": "panico"}
+      ],
+      "resolvidos": 1,
+      "palavra_chave": "BARRA DE VIDA",
+      "onomatopeia": "TOMBO!"
+    },
+    {
+      "id": 5,
+      "capitulo": "Missão 2: a prova é uma fase",
+      "cenario": "sala-de-aula",
+      "hora": "dia",
+      "camera": "close",
+      "descricao_visual": "Dez segundos no relógio, uma vida restante. Léo chuta e passa, mas esquece de escrever o nome.",
+      "personagens": [{"nome": "Léo", "emocao": "panico"}, {"nome": "Dona Sônia", "emocao": "neutro"}],
+      "falas": [
+        {"personagem": "Léo", "texto": "Dez segundos, uma vida… CHUTO!", "emocao": "panico"},
+        {"personagem": "Dona Sônia", "texto": "Passou. Só esqueceu de escrever o nome.", "emocao": "neutro"},
+        {"personagem": "Léo", "texto": "Então eu fico com UMA vida pro resto do dia?!", "emocao": "panico"}
+      ],
+      "resolvidos": 2,
+      "palavra_chave": "1 VIDA",
+      "piada": true
+    },
+
+    {
+      "id": 6,
+      "capitulo": "Missão 3: o recreio que não acaba",
+      "cenario": "recreio",
+      "hora": "dia",
+      "camera": "aberto",
+      "descricao_visual": "O sinal toca e não para. Todo mundo comemora no pátio. Bolinha come o lanche de todos.",
+      "personagens": [{"nome": "Mel", "emocao": "empolgado"}, {"nome": "Bolinha", "emocao": "feliz"}, {"nome": "Léo", "emocao": "feliz"}],
+      "falas": [
+        {"personagem": "Mel", "texto": "O SINAL NÃO PAROU! RECREIO ETERNO!", "emocao": "empolgado"},
+        {"personagem": "Bolinha", "texto": "Au au!", "emocao": "feliz"},
+        {"personagem": "Léo", "texto": "Bolinha, isso era o lanche de TODO MUNDO.", "emocao": "panico"}
+      ],
+      "resolvidos": 2,
+      "palavra_chave": "RECREIO ETERNO",
+      "onomatopeia": "TRIIIM!"
+    },
+    {
+      "id": 7,
+      "capitulo": "Missão 3: o recreio que não acaba",
+      "cenario": "recreio",
+      "hora": "tarde",
+      "camera": "medio",
+      "descricao_visual": "Quatro horas depois, todos entediados. Mel começa a dar aula no pátio e a missão se completa.",
+      "personagens": [{"nome": "Mel", "emocao": "empolgado"}, {"nome": "Tucano", "emocao": "triste"}, {"nome": "Léo", "emocao": "surpresa"}],
+      "falas": [
+        {"personagem": "Tucano", "texto": "Eu… quero… uma… atividade.", "emocao": "triste"},
+        {"personagem": "Mel", "texto": "Então senta! Dois mais dois dá quatro, anotem aí!", "emocao": "empolgado"},
+        {"personagem": "Léo", "texto": "A gente virou a escola dentro do recreio.", "emocao": "surpresa"}
+      ],
+      "resolvidos": 3,
+      "palavra_chave": "MISSÃO 3 OK",
+      "piada": true
+    },
+
+    {
+      "id": 8,
+      "capitulo": "Missão 4: o grupo virou guilda",
+      "cenario": "sala-de-aula",
+      "hora": "tarde",
+      "camera": "medio",
+      "descricao_visual": "O trabalho em grupo vira guilda com classes. Tucano é o suporte que some.",
+      "personagens": [{"nome": "Léo", "emocao": "surpresa"}, {"nome": "Mel", "emocao": "panico"}, {"nome": "Tucano", "emocao": "neutro"}],
+      "falas": [
+        {"personagem": "Mel", "texto": "Eu sou a DPS e fiz catorze slides sozinha!", "emocao": "panico"},
+        {"personagem": "Tucano", "texto": "Eu sou o suporte. Suporte descansa.", "emocao": "neutro"},
+        {"personagem": "Léo", "texto": "E eu sou o tank, que leva a culpa de tudo.", "emocao": "surpresa"}
+      ],
+      "resolvidos": 3,
+      "palavra_chave": "ESCOLHA SUA CLASSE"
+    },
+    {
+      "id": 9,
+      "capitulo": "Missão 4: o grupo virou guilda",
+      "cenario": "sala-de-aula",
+      "hora": "tarde",
+      "camera": "aberto",
+      "descricao_visual": "Na apresentação, Bolinha invade a sala, rouba o crachá do Diretor Paulo e some com ele.",
+      "personagens": [{"nome": "Léo", "emocao": "panico"}, {"nome": "Bolinha", "emocao": "feliz"}, {"nome": "Diretor Paulo", "emocao": "bravo"}],
+      "falas": [
+        {"personagem": "Léo", "texto": "E concluindo, o gráfico most… BOLINHA, SAI DAÍ!", "emocao": "panico"},
+        {"personagem": "Bolinha", "texto": "Au au au!", "emocao": "feliz"},
+        {"personagem": "Diretor Paulo", "texto": "ELA LEVOU O MEU CRACHÁ!", "emocao": "bravo"}
+      ],
+      "resolvidos": 4,
+      "palavra_chave": "O CRACHÁ!",
+      "onomatopeia": "AU!",
+      "piada": true
+    },
+
+    {
+      "id": 10,
+      "capitulo": "Missão 5: o lag chegou",
+      "cenario": "corredor-escola",
+      "hora": "tarde",
+      "camera": "medio",
+      "descricao_visual": "A escola inteira trava. Todos andam em teletransporte. Faltam 20 minutos para as seis.",
+      "personagens": [{"nome": "Léo", "emocao": "panico"}, {"nome": "Mel", "emocao": "panico"}, {"nome": "Tucano", "emocao": "surpresa"}],
+      "falas": [
+        {"personagem": "Léo", "texto": "Por que eu ando e volto três passos?!", "emocao": "panico"},
+        {"personagem": "Mel", "texto": "EU TRAVEI NO MEIO DO PASSO!", "emocao": "panico"},
+        {"personagem": "Tucano", "texto": "Pra mim tá normal.", "emocao": "neutro"}
+      ],
+      "resolvidos": 4,
+      "palavra_chave": "PING 280",
+      "onomatopeia": "TRAVOU!"
+    },
+    {
+      "id": 11,
+      "capitulo": "Missão 5: o lag chegou",
+      "cenario": "corredor-escola",
+      "hora": "tarde",
+      "camera": "close",
+      "descricao_visual": "Léo descobre que perto da Mel o ping cai: ela é o roteador da escola.",
+      "personagens": [{"nome": "Léo", "emocao": "feliz"}, {"nome": "Mel", "emocao": "empolgado"}],
+      "falas": [
+        {"personagem": "Léo", "texto": "Perto da Mel o ping cai! Ela é o roteador!", "emocao": "feliz"},
+        {"personagem": "Mel", "texto": "EU SOU O QUÊ?", "emocao": "empolgado"}
+      ],
+      "resolvidos": 5,
+      "palavra_chave": "MISSÃO 5 OK",
+      "piada": true
+    },
+
+    {
+      "id": 12,
+      "capitulo": "Final: faltam dois minutos",
+      "cenario": "corredor-escola",
+      "hora": "tarde",
+      "camera": "aberto",
+      "descricao_visual": "Faltam dois minutos para as seis. Léo com uma vida, Bolinha com o crachá na boca, Mel servindo de conexão e Tucano, enfim, ajudando.",
+      "personagens": [{"nome": "Léo", "emocao": "panico"}, {"nome": "Mel", "emocao": "empolgado"}, {"nome": "Tucano", "emocao": "feliz"}, {"nome": "Bolinha", "emocao": "feliz"}],
+      "falas": [
+        {"personagem": "Léo", "texto": "Uma vida, dois minutos e um cachorro com o crachá.", "emocao": "panico"},
+        {"personagem": "Tucano", "texto": "Suporte entrando. Mel, fica no meio do corredor.", "emocao": "feliz"},
+        {"personagem": "Mel", "texto": "EU SOU UM ROTEADOR, GENTE!", "emocao": "empolgado"}
+      ],
+      "resolvidos": 5,
+      "palavra_chave": "2 MINUTOS"
+    },
+    {
+      "id": 13,
+      "capitulo": "Final: faltam dois minutos",
+      "cenario": "corredor-escola",
+      "hora": "tarde",
+      "camera": "close",
+      "descricao_visual": "Bolinha entrega o crachá na mão do Diretor Paulo. O jogo desliga sozinho, e o boletim dourado aparece no nome da turma inteira.",
+      "personagens": [{"nome": "Diretor Paulo", "emocao": "surpresa"}, {"nome": "Léo", "emocao": "feliz"}, {"nome": "Bolinha", "emocao": "feliz"}],
+      "falas": [
+        {"personagem": "Bolinha", "texto": "Au… plim!", "emocao": "feliz"},
+        {"personagem": "Diretor Paulo", "texto": "Cinco missões… e vocês fizeram juntos.", "emocao": "surpresa"},
+        {"personagem": "Léo", "texto": "O boletim dourado é da turma inteira?!", "emocao": "feliz"}
+      ],
+      "resolvidos": 5,
+      "palavra_chave": "BOLETIM DOURADO",
+      "piada": true
+    },
+    {
+      "id": 14,
+      "capitulo": "Final: faltam dois minutos",
+      "cenario": "corredor-escola",
+      "hora": "tarde",
+      "camera": "medio",
+      "descricao_visual": "Seis em ponto. O sinal toca normal. Todos saem, e Bolinha aparece com o controle remoto do Diretor na boca.",
+      "personagens": [{"nome": "Léo", "emocao": "surpresa"}, {"nome": "Bolinha", "emocao": "feliz"}],
+      "falas": [
+        {"personagem": "Léo", "texto": "Acabou… Bolinha, o que é isso na sua boca?", "emocao": "surpresa"},
+        {"personagem": "Bolinha", "texto": "Plim!", "emocao": "feliz"}
+      ],
+      "resolvidos": 5,
+      "onomatopeia": "PLIM!",
+      "piada": true
+    }
+  ],
+  "capitulos": [
+    {"em": 0, "nome": "A escola virou um jogo"},
+    {"em": 2, "nome": "Missão 1: o professor NPC"},
+    {"em": 4, "nome": "Missão 2: a prova é uma fase"},
+    {"em": 6, "nome": "Missão 3: o recreio que não acaba"},
+    {"em": 8, "nome": "Missão 4: o grupo virou guilda"},
+    {"em": 10, "nome": "Missão 5: o lag chegou"},
+    {"em": 12, "nome": "Final: faltam dois minutos"}
+  ],
+  "pergunta": "Qual missão você não passaria? Comenta o número!",
+  "comentario": "Comenta 1, 2, 3, 4 ou 5",
+  "gancho": "Próximo: e se o refeitório virasse uma loja de itens?",
+  "capas": [
+    {"texto": "A ESCOLA VIROU UM JOGO", "personagem": "Léo"},
+    {"texto": "5 MISSÕES ATÉ AS 6", "personagem": "Mel"},
+    {"texto": "O CACHORRO ROUBOU O CRACHÁ", "personagem": "Léo"}
+  ]
+}

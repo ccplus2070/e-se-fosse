@@ -1,0 +1,206 @@
+{
+  "titulo": "E se a prova fosse uma fase de jogo?",
+  "pilar": "Escola",
+  "mascote": "Bolinha",
+  "hud_rotulo": "QUESTÕES",
+  "quadro0": {
+    "texto": "E SE A PROVA FOSSE UMA FASE?",
+    "personagem": "Léo",
+    "emocao": "panico",
+    "duracao": 1.8
+  },
+  "cenas": [
+    {
+      "id": 1,
+      "cenario": "sala-de-aula",
+      "hora": "dia",
+      "camera": "close",
+      "descricao_visual": "A prova aparece na mesa com barra de vida e contador de tempo. Léo entra em pânico.",
+      "personagens": [
+        {
+          "nome": "Léo",
+          "emocao": "panico"
+        },
+        {
+          "nome": "Mel",
+          "emocao": "empolgado"
+        }
+      ],
+      "falas": [
+        {
+          "personagem": "Léo",
+          "texto": "Gente, a prova tem barra de vida!",
+          "emocao": "panico"
+        },
+        {
+          "personagem": "Mel",
+          "texto": "E eu só tenho três tentativas?",
+          "emocao": "empolgado"
+        }
+      ],
+      "resolvidos": 0,
+      "palavra_chave": "BARRA DE VIDA",
+      "onomatopeia": "",
+      "piada": false
+    },
+    {
+      "id": 2,
+      "cenario": "sala-de-aula",
+      "hora": "dia",
+      "camera": "medio",
+      "descricao_visual": "Cada questão errada tira um coração. Tucano erra a primeira e cai da cadeira.",
+      "personagens": [
+        {
+          "nome": "Tucano",
+          "emocao": "panico"
+        },
+        {
+          "nome": "Léo",
+          "emocao": "surpresa"
+        }
+      ],
+      "falas": [
+        {
+          "personagem": "Tucano",
+          "texto": "Marquei o C… ai!",
+          "emocao": "panico"
+        },
+        {
+          "personagem": "Léo",
+          "texto": "Ele perdeu uma vida! Cuidado com a quatro!",
+          "emocao": "surpresa"
+        }
+      ],
+      "resolvidos": 4,
+      "palavra_chave": "",
+      "onomatopeia": "TOMBO!",
+      "piada": false
+    },
+    {
+      "id": 3,
+      "cenario": "sala-de-aula",
+      "hora": "dia",
+      "camera": "aberto",
+      "descricao_visual": "Mel descobre que a questão bônus vale vida extra e sai correndo pela sala.",
+      "personagens": [
+        {
+          "nome": "Mel",
+          "emocao": "empolgado"
+        },
+        {
+          "nome": "Dona Sônia",
+          "emocao": "surpresa"
+        },
+        {
+          "nome": "Bolinha",
+          "emocao": "feliz"
+        }
+      ],
+      "falas": [
+        {
+          "personagem": "Mel",
+          "texto": "A questão dez é bônus! Vida extra!",
+          "emocao": "empolgado"
+        },
+        {
+          "personagem": "Bolinha",
+          "texto": "Au!",
+          "emocao": "feliz"
+        },
+        {
+          "personagem": "Dona Sônia",
+          "texto": "Melissa, senta.",
+          "emocao": "neutro"
+        }
+      ],
+      "resolvidos": 9,
+      "palavra_chave": "VIDA EXTRA",
+      "onomatopeia": "",
+      "piada": false
+    },
+    {
+      "id": 4,
+      "cenario": "sala-de-aula",
+      "hora": "tarde",
+      "camera": "close",
+      "descricao_visual": "Faltam dez segundos. Léo tem uma vida e uma questão. O relógio pulsa na tela.",
+      "personagens": [
+        {
+          "nome": "Léo",
+          "emocao": "panico"
+        }
+      ],
+      "falas": [
+        {
+          "personagem": "Léo",
+          "texto": "Dez segundos, uma vida, uma questão…",
+          "emocao": "panico"
+        },
+        {
+          "personagem": "Léo",
+          "texto": "Chuto ou penso? CHUTO!",
+          "emocao": "panico"
+        }
+      ],
+      "resolvidos": 14,
+      "palavra_chave": "10 SEGUNDOS",
+      "onomatopeia": "",
+      "piada": true
+    },
+    {
+      "id": 5,
+      "cenario": "sala-de-aula",
+      "hora": "tarde",
+      "camera": "medio",
+      "descricao_visual": "A prova vira tela de vitória. Dona Sônia entrega o resultado: faltou assinar o nome.",
+      "personagens": [
+        {
+          "nome": "Dona Sônia",
+          "emocao": "neutro"
+        },
+        {
+          "nome": "Léo",
+          "emocao": "feliz"
+        }
+      ],
+      "falas": [
+        {
+          "personagem": "Léo",
+          "texto": "PASSEI DE FASE!",
+          "emocao": "feliz"
+        },
+        {
+          "personagem": "Dona Sônia",
+          "texto": "Passou. Só esqueceu de escrever o nome.",
+          "emocao": "neutro"
+        },
+        {
+          "personagem": "Léo",
+          "texto": "NÃÃÃO!",
+          "emocao": "panico"
+        }
+      ],
+      "resolvidos": 15,
+      "palavra_chave": "SEM NOME",
+      "onomatopeia": "PUF!",
+      "piada": true
+    }
+  ],
+  "pergunta": "Você chutaria ou pensaria? Comenta CHUTO!",
+  "comentario": "Comenta CHUTO",
+  "gancho": "Próximo: e se o recreio durasse o dia todo?",
+  "capas": [
+    {
+      "texto": "A PROVA TEM VIDA?!",
+      "personagem": "Léo"
+    },
+    {
+      "texto": "PERDI UMA VIDA",
+      "personagem": "Tucano"
+    },
+    {
+      "texto": "10 SEGUNDOS!",
+      "personagem": "Mel"
+    }
+  ]
+}

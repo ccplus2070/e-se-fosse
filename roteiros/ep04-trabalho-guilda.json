@@ -1,0 +1,222 @@
+{
+  "titulo": "E se o trabalho em grupo fosse uma guilda?",
+  "pilar": "Escola",
+  "mascote": "Bolinha",
+  "hud_rotulo": "SLIDES PRONTOS",
+  "quadro0": {
+    "texto": "E SE O GRUPO FOSSE UMA GUILDA?",
+    "personagem": "Léo",
+    "emocao": "panico",
+    "duracao": 1.8
+  },
+  "cenas": [
+    {
+      "id": 1,
+      "cenario": "sala-de-aula",
+      "hora": "dia",
+      "camera": "medio",
+      "descricao_visual": "O grupo ganha classes: Léo é o tank, Mel é a DPS, Tucano é o suporte que está offline.",
+      "personagens": [
+        {
+          "nome": "Léo",
+          "emocao": "surpresa"
+        },
+        {
+          "nome": "Mel",
+          "emocao": "empolgado"
+        },
+        {
+          "nome": "Tucano",
+          "emocao": "neutro"
+        }
+      ],
+      "falas": [
+        {
+          "personagem": "Léo",
+          "texto": "Eu sou o tank? Eu levo a culpa de tudo?",
+          "emocao": "surpresa"
+        },
+        {
+          "personagem": "Mel",
+          "texto": "EU SOU A DPS! Eu faço tudo rápido!",
+          "emocao": "empolgado"
+        },
+        {
+          "personagem": "Tucano",
+          "texto": "Eu sou o suporte. Suporte descansa.",
+          "emocao": "neutro"
+        }
+      ],
+      "resolvidos": 0,
+      "palavra_chave": "ESCOLHA SUA CLASSE",
+      "onomatopeia": "",
+      "piada": false
+    },
+    {
+      "id": 2,
+      "cenario": "casa",
+      "hora": "tarde",
+      "camera": "medio",
+      "descricao_visual": "Dez da noite. Mel fez catorze slides, Léo fez dois, Tucano entrou e saiu da chamada.",
+      "personagens": [
+        {
+          "nome": "Mel",
+          "emocao": "panico"
+        },
+        {
+          "nome": "Léo",
+          "emocao": "panico"
+        }
+      ],
+      "falas": [
+        {
+          "personagem": "Mel",
+          "texto": "Eu fiz catorze slides sozinha!",
+          "emocao": "panico"
+        },
+        {
+          "personagem": "Léo",
+          "texto": "Eu fiz dois… e um é a capa.",
+          "emocao": "panico"
+        }
+      ],
+      "resolvidos": 16,
+      "palavra_chave": "22:00",
+      "onomatopeia": "PLIM!",
+      "piada": false
+    },
+    {
+      "id": 3,
+      "cenario": "casa",
+      "hora": "noite",
+      "camera": "medio",
+      "descricao_visual": "Tucano aparece com a ideia que salva tudo e some de novo.",
+      "personagens": [
+        {
+          "nome": "Tucano",
+          "emocao": "feliz"
+        },
+        {
+          "nome": "Léo",
+          "emocao": "surpresa"
+        },
+        {
+          "nome": "Bolinha",
+          "emocao": "neutro"
+        }
+      ],
+      "falas": [
+        {
+          "personagem": "Tucano",
+          "texto": "Põe um gráfico. Professor ama gráfico.",
+          "emocao": "feliz"
+        },
+        {
+          "personagem": "Léo",
+          "texto": "Isso é… genial? Tucano, volta aqui!",
+          "emocao": "surpresa"
+        }
+      ],
+      "resolvidos": 17,
+      "palavra_chave": "O GRÁFICO",
+      "onomatopeia": "",
+      "piada": false
+    },
+    {
+      "id": 4,
+      "cenario": "sala-de-aula",
+      "hora": "dia",
+      "camera": "aberto",
+      "descricao_visual": "Apresentação. Bolinha entra na sala no meio do slide e rouba a cena.",
+      "personagens": [
+        {
+          "nome": "Léo",
+          "emocao": "panico"
+        },
+        {
+          "nome": "Bolinha",
+          "emocao": "feliz"
+        },
+        {
+          "nome": "Dona Sônia",
+          "emocao": "surpresa"
+        }
+      ],
+      "falas": [
+        {
+          "personagem": "Léo",
+          "texto": "E concluindo, o gráfico most… BOLINHA, SAI DAÍ!",
+          "emocao": "panico"
+        },
+        {
+          "personagem": "Bolinha",
+          "texto": "Au au au!",
+          "emocao": "feliz"
+        }
+      ],
+      "resolvidos": 18,
+      "palavra_chave": "",
+      "onomatopeia": "AU!",
+      "piada": true
+    },
+    {
+      "id": 5,
+      "cenario": "sala-de-aula",
+      "hora": "dia",
+      "camera": "medio",
+      "descricao_visual": "Nota dez para o grupo. Tucano aparece só para receber a nota.",
+      "personagens": [
+        {
+          "nome": "Dona Sônia",
+          "emocao": "feliz"
+        },
+        {
+          "nome": "Tucano",
+          "emocao": "feliz"
+        },
+        {
+          "nome": "Mel",
+          "emocao": "panico"
+        }
+      ],
+      "falas": [
+        {
+          "personagem": "Dona Sônia",
+          "texto": "Nota dez. O cachorro foi um toque criativo.",
+          "emocao": "feliz"
+        },
+        {
+          "personagem": "Tucano",
+          "texto": "A gente se esforçou muito, professora.",
+          "emocao": "feliz"
+        },
+        {
+          "personagem": "Mel",
+          "texto": "A GENTE?!",
+          "emocao": "panico"
+        }
+      ],
+      "resolvidos": 18,
+      "palavra_chave": "NOTA 10",
+      "onomatopeia": "",
+      "piada": true
+    }
+  ],
+  "pergunta": "Qual classe você é no trabalho em grupo? Comenta TANK, DPS ou SUPORTE!",
+  "comentario": "Comenta SUPORTE",
+  "gancho": "Próximo: e se o lag existisse na vida real?",
+  "capas": [
+    {
+      "texto": "ESCOLHA SUA CLASSE",
+      "personagem": "Léo"
+    },
+    {
+      "texto": "14 SLIDES SOZINHA",
+      "personagem": "Mel"
+    },
+    {
+      "texto": "A GENTE?!",
+      "personagem": "Mel"
+    }
+  ]
+}

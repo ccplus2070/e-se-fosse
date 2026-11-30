@@ -1,0 +1,166 @@
+"""Publica um episódio pronto no YouTube, com revisão humana.
+
+    python publicar.py dados/episodios/ep002-... --formato short
+    python publicar.py dados/episodios/ep002-... --formato longo --publico
+    python publicar.py dados/episodios/ep002-... --formato short --privacidade unlisted
+
+Por padrão sobe como PRIVADO: você confere no YouTube Studio e publica com um
+clique. Use --publico só quando quiser que entre no ar direto.
+
+Configuração (uma vez):
+  1. Google Cloud Console -> ativar "YouTube Data API v3".
+  2. Criar credencial OAuth do tipo "App para computador" e baixar o JSON.
+  3. Salvar como dados/youtube-client.json (NÃO versionar).
+  4. Rodar qualquer comando acima: o navegador abre para autorizar e o token
+     fica em dados/youtube-token.json.
+
+A pasta do episódio precisa ter saida/publicacao.json (o produtor gera) e o
+vídeo em saida/short.mp4 ou saida/longo.mp4.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import sys
+from pathlib import Path
+
+from app import config
+
+ESCOPOS = ["https://www.googleapis.com/auth/youtube.upload"]
+
+
+def _servico():
+    try:
+        from google.auth.transport.requests import Request
+        from google.oauth2.credentials import Credentials
+        from google_auth_oauthlib.flow import InstalledAppFlow
+        from googleapiclient.discovery import build
+    except ImportError as erro:
+        raise SystemExit("Faltam as bibliotecas do YouTube.\n"
+                         "Rode: pip install google-api-python-client google-auth-oauthlib") from erro
+
+    cliente = config.DADOS / "youtube-client.json"
+    token = config.DADOS / "youtube-token.json"
+    if not cliente.exists():
+        raise SystemExit(
+            f"Não achei {cliente}.\n"
+            "Baixe o JSON de credencial OAuth (App para computador) no Google Cloud "
+            "e salve com esse nome. Veja o topo de publicar.py.")
+
+    credenciais = None
+    if token.exists():
+        credenciais = Credentials.from_authorized_user_file(str(token), ESCOPOS)
+    if not credenciais or not credenciais.valid:
+        if credenciais and credenciais.expired and credenciais.refresh_token:
+            credenciais.refresh(Request())
+        else:
+            fluxo = InstalledAppFlow.from_client_secrets_file(str(cliente), ESCOPOS)
+            if os.environ.get("ESTUDIO_DENTRO_DOCKER") == "1":
+                # No servidor não há navegador: o link aparece no Monitor do
+                # painel. O Google devolve para localhost:8812, então no PC
+                # rode antes: ssh -L 8812:localhost:8812 usuario@notebook
+                credenciais = fluxo.run_local_server(
+                    host="localhost", bind_addr="0.0.0.0", port=8812, open_browser=False,
+                    authorization_prompt_message=(
+                        "YouTube: abra este link no navegador para autorizar "
+                        "(com o túnel ssh na porta 8812 aberto): {url}"),
+                    success_message="Autorizado. Pode fechar esta aba e voltar ao estúdio.")
+            else:
+                credenciais = fluxo.run_local_server(port=0)
+        token.write_text(credenciais.to_json(), "utf-8")
+    return build("youtube", "v3", credentials=credenciais)
+
+
+def _metadados(pasta: Path) -> dict:
+    arquivo = pasta / "saida" / "publicacao.json"
+    if not arquivo.exists():
+        raise SystemExit(f"Falta {arquivo}. Produza o episódio de novo para gerar os metadados.")
+    return json.loads(arquivo.read_text("utf-8"))
+
+
+def publicar(pasta: Path, formato: str, privacidade: str) -> dict:
+    try:
+        from googleapiclient.http import MediaFileUpload
+    except ImportError as erro:
+        raise SystemExit("Rode: pip install google-api-python-client") from erro
+
+    meta = _metadados(pasta)
+    video = pasta / "saida" / f"{formato}.mp4"
+    if not video.exists():
+        raise SystemExit(f"Não existe {video}. Esse episódio não tem esse formato.")
+
+    corpo = {
+        "snippet": {
+            "title": meta["titulo"],
+            "description": meta["descricao"],
+            "tags": [h.lstrip("#") for h in meta.get("hashtags", [])],
+            "categoryId": "1",            # Film & Animation
+            "defaultLanguage": "pt-BR",
+            "defaultAudioLanguage": "pt-BR",
+        },
+        "status": {
+            "privacyStatus": privacidade,
+            "selfDeclaredMadeForKids": False,
+        },
+    }
+
+    youtube = _servico()
+    pedido = youtube.videos().insert(
+        part="snippet,status",
+        body=corpo,
+        media_body=MediaFileUpload(str(video), chunksize=-1, resumable=True),
+    )
+    resposta = None
+    while resposta is None:
+        estado, resposta = pedido.next_chunk()
+        if estado:
+            print(f"  enviando… {int(estado.progress() * 100)}%")
+
+    video_id = resposta["id"]
+    url = f"https://youtube.com/shorts/{video_id}" if formato == "short" else \
+        f"https://youtube.com/watch?v={video_id}"
+
+    # Thumbnail 16:9 só faz sentido no vídeo longo; Short usa o primeiro frame.
+    capas = meta.get("capas") or []
+    if formato == "longo" and capas:
+        try:
+            youtube.thumbnails().set(
+                videoId=video_id,
+                media_body=MediaFileUpload(capas[0]),
+            ).execute()
+        except Exception as erro:            # thumbnail é opcional
+            print(f"  capa não enviada: {str(erro)[:100]}")
+
+    registro = {"video_id": video_id, "url": url, "formato": formato,
+                "privacidade": privacidade, "titulo": meta["titulo"]}
+    (pasta / "saida" / f"publicado-{formato}.json").write_text(
+        json.dumps(registro, ensure_ascii=False, indent=2), "utf-8")
+    return registro
+
+
+def main() -> None:
+    p = argparse.ArgumentParser(description="Publica um episódio no YouTube")
+    p.add_argument("pasta", help="pasta do episódio (a que tem saida/)")
+    p.add_argument("--formato", choices=("short", "longo"), default="short")
+    p.add_argument("--publico", action="store_true",
+                   help="publica direto (o padrão é privado, para revisão)")
+    p.add_argument("--privacidade", choices=("private", "unlisted", "public"),
+                   default=None)
+    args = p.parse_args()
+
+    pasta = Path(args.pasta)
+    if not pasta.is_absolute():
+        pasta = (config.EPISODIOS.parent.parent / pasta).resolve()
+    if not pasta.exists():
+        raise SystemExit(f"Pasta não encontrada: {pasta}")
+
+    privacidade = args.privacidade or ("public" if args.publico else "private")
+    print(f"Publicando {args.formato} de {pasta.name} como {privacidade}…")
+    r = publicar(pasta, args.formato, privacidade)
+    print(f"\nok: {r['url']}")
+    print(f"revise em https://studio.youtube.com/video/{r['video_id']}/edit")
+
+
+if __name__ == "__main__":
+    main()

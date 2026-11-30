@@ -1,0 +1,1980 @@
+// Estúdio E Se Fosse — portal
+// Uma página só, sem dependências. Cada tela é uma função telaX(); os cliques
+// passam por data-acao (delegação) e as atualizações ao vivo por relógios.
+
+// =========================================================================
+// Base
+// =========================================================================
+
+const $ = (s, r = document) => r.querySelector(s);
+const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+const tela = $('#tela');
+
+const esc = (t) => String(t ?? '').replace(/[&<>"']/g, (c) =>
+  ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+async function api(caminho, { metodo = 'GET', corpo } = {}) {
+  const r = await fetch(`/api${caminho}`, {
+    method: metodo,
+    headers: corpo ? { 'content-type': 'application/json' } : {},
+    body: corpo ? JSON.stringify(corpo) : undefined,
+  });
+  const texto = await r.text();
+  let dados = null;
+  try { dados = texto ? JSON.parse(texto) : null; } catch { dados = { detail: texto }; }
+  if (!r.ok) {
+    const d = dados?.detail;
+    throw new Error(typeof d === 'string' ? d : (dados?.erro || `Erro ${r.status}`));
+  }
+  return dados;
+}
+
+const PILARES = ['Escola', 'Família', 'Jogo', 'Brasil', 'Sátira'];
+
+// ------------------------------------------------------------------ ícones
+const ICONES = {
+  casa: '<path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V20h14V9.5"/><path d="M10 20v-6h4v6"/>',
+  lampada: '<path d="M9 18h6M10 21h4"/><path d="M12 3a6 6 0 0 0-3.6 10.8c.6.5 1 1.2 1.1 2V16h5v-.2c.1-.8.5-1.5 1.1-2A6 6 0 0 0 12 3Z"/>',
+  filme: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 4v16M17 4v16M3 9h4M3 15h4M17 9h4M17 15h4"/>',
+  calendario: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18"/>',
+  imagem: '<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-5-5L5 21"/>',
+  pessoas: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><path d="M16 4.5a3.5 3.5 0 0 1 0 7M18 14a6 6 0 0 1 3.5 6"/>',
+  musica: '<path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/>',
+  pulso: '<path d="M3 12h4l3-8 4 16 3-8h4"/>',
+  engrenagem: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1Z"/>',
+  mais: '<path d="M12 5v14M5 12h14"/>',
+  play: '<path d="M7 4v16l13-8Z"/>',
+  x: '<path d="M18 6 6 18M6 6l12 12"/>',
+  check: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
+  girar: '<path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/>',
+  enviar: '<path d="M12 16V4M7 9l5-5 5 5"/><path d="M4 16v4h16v-4"/>',
+  baixar: '<path d="M12 4v12M7 11l5 5 5-5"/><path d="M4 20h16"/>',
+  busca: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>',
+  seta: '<path d="m9 18 6-6-6-6"/>',
+  sol: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
+  lua: '<path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z"/>',
+  lixo: '<path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6"/>',
+  arquivo: '<rect x="3" y="4" width="18" height="5" rx="1"/><path d="M5 9v11h14V9M10 13h4"/>',
+  lapis: '<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 1 1 3 3L7 19l-4 1 1-4Z"/>',
+  microfone: '<rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10a7 7 0 0 0 14 0M12 17v5"/>',
+  varinha: '<path d="m15 4 5 5L8 21l-5-5Z"/><path d="M14 5l5 5M5 3v4M3 5h4M19 15v4M17 17h4"/>',
+  radar: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><path d="M12 12l6-6"/>',
+  relogio: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+  externo: '<path d="M14 4h6v6M20 4l-9 9"/><path d="M18 14v6H4V6h6"/>',
+  alerta: '<path d="M12 3 2 20h20Z"/><path d="M12 10v4M12 17.5v.5"/>',
+  info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.5"/>',
+  livro: '<path d="M4 4h10a4 4 0 0 1 4 4v12H8a4 4 0 0 1-4-4Z"/><path d="M4 16a4 4 0 0 1 4-4h10"/>',
+  claquete: '<path d="M4 11h16v9H4z"/><path d="m4 11 1.5-6L20 8l-1 3"/><path d="m8 5.5 2 4.5M13 6.5l2 4.5"/>',
+  copiar: '<rect x="8" y="8" width="13" height="13" rx="2"/><path d="M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3"/>',
+  dinheiro: '<circle cx="12" cy="12" r="9"/><path d="M15 9.5c-.5-1-1.6-1.5-3-1.5-1.7 0-3 .8-3 2s1.3 1.7 3 2 3 .8 3 2-1.3 2-3 2c-1.4 0-2.5-.5-3-1.5M12 6v2M12 16v2"/>',
+  disco: '<ellipse cx="12" cy="6" rx="8" ry="3"/><path d="M4 6v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/>',
+  menu: '<path d="M4 6h16M4 12h16M4 18h16"/>',
+  pausa: '<path d="M8 5v14M16 5v14"/>',
+  terminal: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="m7 9 3 3-3 3M13 15h4"/>',
+  youtube: '<rect x="2" y="5" width="20" height="14" rx="4"/><path d="m10 9 5 3-5 3Z"/>',
+};
+const ic = (nome, extra = '') => `<svg class="i ${extra}" viewBox="0 0 24 24" aria-hidden="true">${ICONES[nome] || ''}</svg>`;
+
+// ------------------------------------------------------------------ formatação
+const DIAS = ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'];
+const MESES = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
+const dois = (n) => String(n).padStart(2, '0');
+
+function dataLocal(iso) {
+  if (!iso) return null;
+  const d = new Date(iso);   // "2026-12-01T08:00" (sem fuso) é lido como hora local
+  return isNaN(d) ? null : d;
+}
+function quando(iso) {
+  const d = dataLocal(iso);
+  if (!d) return '—';
+  return `${DIAS[d.getDay()]}, ${dois(d.getDate())}/${dois(d.getMonth() + 1)} às ${dois(d.getHours())}:${dois(d.getMinutes())}`;
+}
+function relativo(iso) {
+  const d = dataLocal(iso);
+  if (!d) return '';
+  const s = (Date.now() - d.getTime()) / 1000;
+  if (s < 60) return 'agora';
+  if (s < 3600) return `há ${Math.round(s / 60)} min`;
+  if (s < 86400) return `há ${Math.round(s / 3600)} h`;
+  if (s < 86400 * 30) return `há ${Math.round(s / 86400)} dia(s)`;
+  return `${dois(d.getDate())}/${dois(d.getMonth() + 1)}/${d.getFullYear()}`;
+}
+function duracao(seg) {
+  if (seg == null) return '—';
+  seg = Math.round(seg);
+  if (seg < 60) return `${seg}s`;
+  const m = Math.floor(seg / 60), s = seg % 60;
+  if (m < 60) return `${m}min ${dois(s)}s`;
+  return `${Math.floor(m / 60)}h ${dois(m % 60)}min`;
+}
+const minSeg = (s) => s == null ? '—' : `${Math.floor(s / 60)}:${dois(Math.round(s % 60))}`;
+const praInput = (iso) => (iso || '').slice(0, 16);
+const plural = (n, um, varios) => `${n} ${n === 1 ? um : varios}`;
+
+// =========================================================================
+// Avisos, confirmação e tema
+// =========================================================================
+
+function avisar(mensagem, tipo = '') {
+  const el = document.createElement('div');
+  el.className = `aviso ${tipo}`;
+  el.innerHTML = `${ic(tipo === 'erro' ? 'alerta' : tipo === 'bom' ? 'check' : 'info')}<span>${esc(mensagem)}</span>`;
+  $('#avisos').appendChild(el);
+  setTimeout(() => { el.style.opacity = '0'; el.style.transition = 'opacity .3s'; }, tipo === 'erro' ? 7000 : 4500);
+  setTimeout(() => el.remove(), tipo === 'erro' ? 7400 : 4900);
+}
+
+function perguntar({ titulo, texto = '', sim = 'Confirmar', perigo = false }) {
+  return new Promise((resolver) => {
+    const fundo = $('#modal');
+    fundo.innerHTML = `<div class="modal" role="alertdialog" aria-modal="true" aria-labelledby="modal-titulo">
+      <h2 id="modal-titulo">${esc(titulo)}</h2>
+      ${texto ? `<p>${esc(texto)}</p>` : ''}
+      <div class="acoes">
+        <button class="btn fantasma" data-r="0">Cancelar</button>
+        <button class="btn ${perigo ? 'perigo cheio' : 'primario'}" data-r="1">${esc(sim)}</button>
+      </div></div>`;
+    fundo.hidden = false;
+    const fechar = (v) => { fundo.hidden = true; fundo.innerHTML = ''; document.removeEventListener('keydown', tecla); resolver(v); };
+    const tecla = (e) => { if (e.key === 'Escape') fechar(false); };
+    document.addEventListener('keydown', tecla);
+    fundo.onclick = (e) => {
+      const b = e.target.closest('[data-r]');
+      if (b) fechar(b.dataset.r === '1');
+      else if (e.target === fundo) fechar(false);
+    };
+    $('[data-r="1"]', fundo).focus();
+  });
+}
+
+function aplicarTema() {
+  let t = null;
+  try { t = localStorage.getItem('tema'); } catch { /* sem armazenamento */ }
+  if (t) document.documentElement.dataset.tema = t; else delete document.documentElement.dataset.tema;
+  const escuro = t ? t === 'escuro' : matchMedia('(prefers-color-scheme: dark)').matches;
+  $('#tema').innerHTML = ic(escuro ? 'sol' : 'lua');
+}
+$('#tema').onclick = () => {
+  const escuro = document.documentElement.dataset.tema
+    ? document.documentElement.dataset.tema === 'escuro'
+    : matchMedia('(prefers-color-scheme: dark)').matches;
+  try { localStorage.setItem('tema', escuro ? 'claro' : 'escuro'); } catch { /* ok */ }
+  aplicarTema();
+};
+
+async function ocupado(botao, fazer, rotulo = 'aguarde…') {
+  const antes = botao?.innerHTML;
+  if (botao) { botao.disabled = true; botao.innerHTML = `<span class="girando">${ic('girar', 'p')}</span>${esc(rotulo)}`; }
+  try { return await fazer(); }
+  catch (e) { avisar(e.message, 'erro'); return undefined; }
+  finally { if (botao && botao.isConnected) { botao.disabled = false; botao.innerHTML = antes; } }
+}
+
+async function copiarTexto(texto) {
+  try { await navigator.clipboard.writeText(texto); avisar('Copiado.', 'bom'); }
+  catch { avisar('Não consegui copiar. Selecione e copie à mão.', 'erro'); }
+}
+
+// =========================================================================
+// Peças reaproveitadas
+// =========================================================================
+
+function anel(fracao, estado = '', tamanho = 52) {
+  const r = 22, c = 2 * Math.PI * r;
+  const pct = Math.round((fracao || 0) * 100);
+  return `<svg class="anel ${estado}" viewBox="0 0 52 52" width="${tamanho}" height="${tamanho}" aria-label="${pct}%">
+    <circle class="fundo" cx="26" cy="26" r="${r}"/>
+    <circle class="frente" cx="26" cy="26" r="${r}" stroke-dasharray="${c}" stroke-dashoffset="${c * (1 - (fracao || 0))}"/>
+    ${tamanho >= 40 ? `<text x="26" y="30" text-anchor="middle">${pct}%</text>` : ''}
+  </svg>`;
+}
+
+const ESTADO_TRABALHO = {
+  na_fila: ['Na fila', 'amarela'], rodando: ['Produzindo', 'amarela'], pronto: ['Pronto', 'verde'],
+  falhou: ['Falhou', 'vermelha'], cancelado: ['Cancelado', ''],
+};
+
+function linhaTempo(t) {
+  return `<ol class="linha-tempo">${t.etapas.map((e) => `
+    <li class="lt-etapa ${e.estado}">
+      <span class="lt-marca">${e.estado === 'pronto' ? ic('check') : e.estado === 'rodando' ? ic('girar') : e.estado === 'falhou' ? ic('x') : ''}</span>
+      <div>
+        <span class="lt-nome">${esc(e.nome)}</span>
+        ${e.detalhe ? `<span class="lt-detalhe">${esc(e.detalhe)}</span>` : ''}
+        ${e.estado === 'rodando' && e.fracao > 0 ? `<div class="barra fina listrada"><i style="width:${Math.round(e.fracao * 100)}%"></i></div>` : ''}
+      </div>
+      <span class="lt-tempo">${e.segundos != null ? duracao(e.segundos) : ''}</span>
+    </li>`).join('')}</ol>`;
+}
+
+function cartaoTrabalho(t, { comLinha = true, comLink = true } = {}) {
+  const [rotulo, cor] = ESTADO_TRABALHO[t.estado] || [t.estado, ''];
+  const vivo = t.estado === 'rodando' || t.estado === 'na_fila';
+  return `<div class="trabalho" data-trabalho="${t.id}">
+    <div class="trabalho-cabeca">
+      ${anel(t.progresso, t.estado)}
+      <div class="corpo">
+        <strong style="display:block;font-size:15px">${esc(t.titulo)}</strong>
+        <span class="dica">${vivo ? `Agora: ${esc(t.etapa_atual)}` : rotulo}${t.terminou_em ? ` · terminou ${relativo(t.terminou_em)}` : ` · começou ${relativo(t.criado_em)}`}</span>
+      </div>
+      <span class="tag ${cor}">${rotulo}</span>
+      ${vivo ? `<button class="btn p perigo" data-acao="cancelar-trabalho" data-id="${t.id}">${ic('x', 'p')}Cancelar</button>` : ''}
+      ${comLink && t.episodio_id ? `<button class="btn p" data-acao="abrir-episodio" data-id="${t.episodio_id}" data-aba="producao">Abrir</button>` : ''}
+    </div>
+    ${t.erro ? `<div class="alerta erro">${ic('alerta')}<div>${esc(t.erro)}</div></div>` : ''}
+    ${t.resultado?.aviso ? `<div class="alerta">${ic('alerta')}<div>${esc(t.resultado.aviso)}</div></div>` : ''}
+    ${comLinha ? linhaTempo(t) : ''}
+  </div>`;
+}
+
+function vazio(icone, titulo, texto = '', botao = '') {
+  return `<div class="vazio">${ic(icone)}<strong>${esc(titulo)}</strong>${texto ? `<span>${esc(texto)}</span>` : ''}${botao ? `<div>${botao}</div>` : ''}</div>`;
+}
+
+function alerta(tipo, icone, html) {
+  return `<div class="alerta ${tipo}">${ic(icone)}<div>${html}</div></div>`;
+}
+
+function interruptor(id, rotulo, ligado, extra = '') {
+  return `<label class="interruptor"><input type="checkbox" id="${id}" ${ligado ? 'checked' : ''} ${extra}><span class="trilho"></span>${rotulo}</label>`;
+}
+
+function segmentos(nome, opcoes, atual) {
+  return `<div class="segmentos" role="group" data-seg="${nome}">${opcoes.map(([v, r, n]) =>
+    `<button type="button" data-valor="${esc(v)}" aria-pressed="${v === atual}">${r}${n != null ? ` <span class="n">${n}</span>` : ''}</button>`).join('')}</div>`;
+}
+function ligarSegmentos(raiz, nome, aoMudar) {
+  const caixa = $(`[data-seg="${nome}"]`, raiz);
+  if (!caixa) return;
+  caixa.onclick = (e) => {
+    const b = e.target.closest('button');
+    if (!b) return;
+    $$('button', caixa).forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+    aoMudar(b.dataset.valor);
+  };
+}
+
+const estadoEpisodio = (ep, ativo) => {
+  if (ativo) return ['Produzindo', 'amarela'];
+  if (ep.youtube_id || ep.status === 'publicado') return ['Publicado', 'azul'];
+  if (ep.status === 'pronto') return ['Pronto', 'verde'];
+  return ['Em criação', ''];
+};
+
+// =========================================================================
+// Menu, relógios e batimento
+// =========================================================================
+
+const MENU = [
+  ['Estúdio', [['', 'Visão geral', 'casa'], ['ideias', 'Ideias', 'lampada'], ['episodios', 'Episódios', 'filme'], ['agenda', 'Agenda', 'calendario']]],
+  ['Acervo', [['galeria', 'Galeria', 'imagem'], ['elenco', 'Elenco', 'pessoas'], ['som', 'Som', 'musica']]],
+  ['Sistema', [['monitor', 'Monitor', 'pulso'], ['ajustes', 'Ajustes', 'engrenagem']]],
+];
+const NOMES_ROTA = Object.fromEntries(MENU.flatMap(([, itens]) => itens.map(([r, n]) => [r, n])));
+
+const GLOBAL = { ativos: 0, trabalho: null, conectado: null, rota: '' };
+
+function montarMenu() {
+  $('#menu').innerHTML = MENU.map(([grupo, itens]) => `
+    <div class="menu-grupo">${grupo}</div>
+    ${itens.map(([rota, nome, icone]) => `
+      <a class="menu-item" href="#/${rota}"${rota === GLOBAL.rota ? ' aria-current="page"' : ''}>
+        ${ic(icone)}<span>${nome}</span>
+        ${rota === 'monitor' && GLOBAL.ativos ? '<span class="vivo" title="Produzindo agora"></span>' : ''}
+      </a>`).join('')}`).join('');
+  $('#migalha').innerHTML = `Estúdio <span aria-hidden="true">/</span> <b>${esc(NOMES_ROTA[GLOBAL.rota] || '')}</b>`;
+}
+
+let relogiosTela = [];
+function relogio(fn, ms) { relogiosTela.push(setInterval(fn, ms)); }
+function pararRelogios() { relogiosTela.forEach(clearInterval); relogiosTela = []; }
+
+async function batimento() {
+  const srv = $('#servidor');
+  try {
+    const { trabalhos, ativos } = await api('/trabalhos');
+    const antes = GLOBAL.ativos;
+    GLOBAL.ativos = ativos;
+    GLOBAL.trabalho = trabalhos.find((t) => t.estado === 'rodando') || trabalhos.find((t) => t.estado === 'na_fila') || null;
+    if (GLOBAL.conectado === false) avisar('Servidor de volta.', 'bom');
+    GLOBAL.conectado = true;
+    srv.className = 'servidor ok';
+    $('.servidor-texto', srv).textContent = ativos ? `produzindo · ${ativos} na fila` : 'estúdio no ar';
+    const pil = $('#pilula');
+    if (GLOBAL.trabalho) {
+      const t = GLOBAL.trabalho;
+      pil.hidden = false;
+      pil.innerHTML = `${anel(t.progresso, t.estado, 26)}<span><b>${Math.round(t.progresso * 100)}%</b> · ${esc(t.etapa_atual)} · ${esc(t.titulo)}</span>`;
+    } else pil.hidden = true;
+    if (antes !== ativos) montarMenu();
+    if (antes && !ativos) {
+      const ultimo = trabalhos[0];
+      if (ultimo?.estado === 'pronto') avisar(`“${ultimo.titulo}” ficou pronto.`, 'bom');
+      if (ultimo?.estado === 'falhou') avisar(`“${ultimo.titulo}” falhou. Veja no Monitor.`, 'erro');
+    }
+  } catch {
+    if (GLOBAL.conectado !== false) avisar('O servidor não responde. Ele está rodando?', 'erro');
+    GLOBAL.conectado = false;
+    srv.className = 'servidor fora';
+    $('.servidor-texto', srv).textContent = 'servidor fora do ar';
+  }
+}
+
+// =========================================================================
+// Delegação de cliques
+// =========================================================================
+
+const ACOES = {};
+
+document.addEventListener('click', (e) => {
+  const el = e.target.closest('[data-acao]');
+  if (el && ACOES[el.dataset.acao]) { e.preventDefault(); ACOES[el.dataset.acao](el, e); return; }
+  const ir = e.target.closest('[data-ir]');
+  if (ir) { location.hash = `#/${ir.dataset.ir}`; }
+});
+
+ACOES['cancelar-trabalho'] = async (b) => {
+  if (!await perguntar({ titulo: 'Cancelar a produção?', texto: 'O que já foi gerado fica no disco, mas o vídeo não é montado.', sim: 'Cancelar produção', perigo: true })) return;
+  await ocupado(b, () => api(`/trabalhos/${b.dataset.id}`, { metodo: 'DELETE' }));
+  avisar('Produção cancelada.');
+  batimento();
+};
+ACOES['abrir-episodio'] = (b) => abrirEpisodio(Number(b.dataset.id), b.dataset.aba || 'resumo');
+ACOES['copiar'] = (b) => copiarTexto(b.dataset.texto || $(b.dataset.alvo)?.textContent || '');
+ACOES['fechar-gaveta'] = () => fecharGaveta();
+
+// =========================================================================
+// Gaveta (painel lateral)
+// =========================================================================
+
+const GAVETA = { tipo: null, id: null, aba: null, dados: null, relogio: null };
+
+function abrirGaveta(html) {
+  const g = $('#gaveta');
+  g.innerHTML = html;
+  g.classList.add('aberta');
+  g.setAttribute('aria-hidden', 'false');
+  $('#gaveta-fundo').hidden = false;
+  document.body.style.overflow = 'hidden';
+}
+function fecharGaveta() {
+  clearInterval(GAVETA.relogio);
+  Object.assign(GAVETA, { tipo: null, id: null, aba: null, dados: null, relogio: null });
+  const g = $('#gaveta');
+  g.classList.remove('aberta');
+  g.setAttribute('aria-hidden', 'true');
+  $('#gaveta-fundo').hidden = true;
+  document.body.style.overflow = '';
+  if (/^#\/episodios\/\d+/.test(location.hash)) history.replaceState(null, '', '#/episodios');
+}
+$('#gaveta-fundo').onclick = fecharGaveta;
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && GAVETA.tipo && $('#modal').hidden) fecharGaveta();
+});
+
+function topoGaveta(titulo, sub = '', direita = '') {
+  return `<div class="gaveta-topo">
+    <div class="titulo"><h2>${titulo}</h2>${sub ? `<div class="acoes" style="margin-top:8px">${sub}</div>` : ''}</div>
+    ${direita}
+    <button class="btn-icone" data-acao="fechar-gaveta" aria-label="Fechar">${ic('x')}</button>
+  </div>`;
+}
+
+// =========================================================================
+// Tela: Visão geral
+// =========================================================================
+
+async function telaInicio() {
+  const d = await api('/painel');
+  const c = d.contagem;
+  const faltam = Math.max(0, d.fila.minimo - d.fila.agendados);
+  const hora = new Date().getHours();
+  const saudacao = hora < 12 ? 'Bom dia' : hora < 18 ? 'Boa tarde' : 'Boa noite';
+  const ativo = d.trabalhos.find((t) => t.estado === 'rodando' || t.estado === 'na_fila');
+  const ultimo = d.trabalhos[0];
+
+  tela.innerHTML = `
+    <header class="cabeca">
+      <div><h1>${saudacao}! 👋</h1>
+        <p>${esc(d.canal.nome)} · Short todo dia às ${esc(d.canal.horario_short)} · longo ${esc(d.canal.dias_longo.join(' e '))} às ${esc(d.canal.hora_longo)}</p></div>
+      <div class="acoes">
+        <a class="btn" href="#/monitor">${ic('pulso')}Monitor</a>
+        <a class="btn primario" href="#/ideias">${ic('mais')}Novo episódio</a>
+      </div>
+    </header>
+
+    ${faltam ? alerta('', 'alerta', `<b>A fila tem ${plural(d.fila.agendados, 'dia', 'dias')} de ${d.fila.minimo}.</b> Produza mais ${plural(faltam, 'episódio', 'episódios')} para o canal não ficar sem vídeo. <a href="#/ideias">Ver ideias</a>`) : ''}
+
+    <section class="grade grade-4">
+      <div class="cartao kpi"><span class="kpi-rotulo">${ic('filme')}Episódios</span>
+        <span class="kpi-valor">${c.episodios}</span>
+        <span class="kpi-nota">${c.rascunhos} em criação · ${c.prontos} prontos</span></div>
+      <div class="cartao kpi"><span class="kpi-rotulo">${ic('calendario')}Fila agendada</span>
+        <span class="kpi-valor">${d.fila.agendados}<small> / ${d.fila.minimo} dias</small></span>
+        <div class="barra ${faltam ? '' : 'verde'}"><i style="width:${Math.min(100, 100 * d.fila.agendados / Math.max(1, d.fila.minimo))}%"></i></div></div>
+      <div class="cartao kpi"><span class="kpi-rotulo">${ic('youtube')}Publicados</span>
+        <span class="kpi-valor">${c.publicados}</span>
+        <span class="kpi-nota">${d.galeria.videos} vídeos · ${d.galeria.minutos_short} min de Short</span></div>
+      <div class="cartao kpi"><span class="kpi-rotulo">${ic('dinheiro')}Gasto com imagens</span>
+        <span class="kpi-valor">US$ ${Number(d.gasto.usd || 0).toFixed(2)}</span>
+        <span class="kpi-nota">${d.gasto.imagens || 0} imagens · ${d.gasto.hoje || 0} hoje (estimativa)</span></div>
+    </section>
+
+    <div class="grade grade-lado secao">
+      <div class="pilha">
+        <section class="cartao ${ativo ? 'destaque' : ''}" id="inicio-producao">
+          <div class="cartao-topo"><div><h2>Produção</h2><p>${ativo ? 'Acompanhando ao vivo' : 'Nada produzindo agora'}</p></div>
+            <a class="btn p" href="#/monitor">Abrir monitor ${ic('seta', 'p')}</a></div>
+          <div id="inicio-trabalho">${ativo ? cartaoTrabalho(ativo)
+            : ultimo ? cartaoTrabalho(ultimo, { comLinha: false })
+            : vazio('claquete', 'Nenhuma produção ainda', 'Crie um episódio, revise a direção e mande produzir.', '<a class="btn primario" href="#/ideias">Começar</a>')}</div>
+        </section>
+
+        <section class="cartao">
+          <div class="cartao-topo"><div><h2>Mexidos por último</h2></div><a class="btn p fantasma" href="#/episodios">Ver todos ${ic('seta', 'p')}</a></div>
+          ${d.recentes.length ? `<div class="lista">${d.recentes.map((ep) => {
+            const [r, cor] = estadoEpisodio(ep, ativo?.episodio_id === ep.id);
+            return `<div class="lista-item clicavel" data-acao="abrir-episodio" data-id="${ep.id}">
+              <div class="corpo"><strong>${esc(ep.titulo)}</strong><span class="dica">${esc(ep.pilar)} · ${relativo(ep.alterado_em)}</span></div>
+              <span class="tag ${cor}">${r}</span></div>`;
+          }).join('')}</div>` : vazio('filme', 'Nenhum episódio ainda')}
+        </section>
+      </div>
+
+      <div class="pilha">
+        <section class="cartao">
+          <div class="cartao-topo"><h2>Próximas publicações</h2><a class="btn p fantasma" href="#/agenda">Agenda</a></div>
+          ${d.proximos.length ? `<div class="lista">${d.proximos.map((ep) => {
+            const dt = dataLocal(ep.publicar_em);
+            return `<div class="lista-item clicavel" data-acao="abrir-episodio" data-id="${ep.id}">
+              <div class="data-bloco"><b>${dois(dt.getDate())}</b><span>${MESES[dt.getMonth()]}</span></div>
+              <div class="corpo"><strong>${esc(ep.titulo)}</strong><span class="dica">${DIAS[dt.getDay()]} às ${dois(dt.getHours())}:${dois(dt.getMinutes())}</span></div></div>`;
+          }).join('')}</div>` : `<p class="dica">Nada agendado. Episódios prontos entram na agenda sozinhos.</p>`}
+        </section>
+
+        <section class="cartao">
+          <div class="cartao-topo"><h2>Saúde do estúdio</h2><a class="btn p fantasma" href="#/ajustes">Ajustes</a></div>
+          <dl class="info-linhas">
+            <dt>Roteiro</dt><dd>${esc(d.provedores.roteiro)}</dd>
+            <dt>Voz</dt><dd>${esc(d.provedores.voz)}</dd>
+            <dt>Desenho</dt><dd>${esc(d.provedores.imagem)}</dd>
+            <dt>Elenco</dt><dd>${plural(c.personagens, 'personagem', 'personagens')}</dd>
+          </dl>
+          <div style="margin-top:16px">
+            <div class="cartao-topo" style="margin-bottom:6px"><span class="rotulo">Biblioteca de som</span><span class="dica">${d.som.percentual}%</span></div>
+            <div class="barra ${d.som.percentual >= 100 ? 'verde' : 'azul'}"><i style="width:${d.som.percentual}%"></i></div>
+            ${d.som.faltando ? `<p class="dica" style="margin:6px 0 0">${plural(d.som.faltando, 'som faltando', 'sons faltando')} · <a href="#/som">ver</a></p>` : ''}
+          </div>
+        </section>
+      </div>
+    </div>`;
+
+  if (ativo) {
+    relogio(async () => {
+      try {
+        const { trabalhos } = await api('/trabalhos');
+        const t = trabalhos.find((x) => x.id === ativo.id);
+        const caixa = $('#inicio-trabalho');
+        if (t && caixa) caixa.innerHTML = cartaoTrabalho(t);
+      } catch { /* servidor reiniciando */ }
+    }, 2500);
+  }
+}
+
+// =========================================================================
+// Tela: Ideias
+// =========================================================================
+
+const IDEIAS = { aba: 'ia', sugeridas: [] };
+try { IDEIAS.sugeridas = JSON.parse(sessionStorage.getItem('ideias') || '[]'); } catch { /* ok */ }
+
+async function criarEpisodio(tema, pilar, origem = '') {
+  const ep = await api('/episodios', { metodo: 'POST', corpo: { tema, pilar, origem } });
+  avisar('Episódio criado. Agora escreva o roteiro.', 'bom');
+  return ep;
+}
+
+async function telaIdeias() {
+  tela.innerHTML = `
+    <header class="cabeca">
+      <div><h1>Ideias</h1>
+        <p>Todo episódio começa aqui: escreva um tema, peça sugestões à IA, transforme os virais do dia em temas nossos ou use um roteiro pronto.</p></div>
+    </header>
+
+    <section class="cartao destaque">
+      <h2 style="margin-bottom:12px">Escrever um tema</h2>
+      <div class="campo"><input id="tema-novo" class="entrada-grande" placeholder="E se o professor fosse um NPC?" maxlength="160" autocomplete="off"></div>
+      <div class="acoes" style="justify-content:space-between">
+        ${segmentos('pilar-novo', PILARES.map((p) => [p, p]), 'Escola')}
+        <button class="btn primario g" data-acao="criar-tema">${ic('mais')}Criar episódio</button>
+      </div>
+      <p class="dica" style="margin:10px 0 0">Nome de marca no tema (um jogo, um filme) vira o clichê na hora de produzir, para não levar bloqueio. Dá para mudar isso em Ajustes.</p>
+    </section>
+
+    <div class="secao">
+      <div class="abas" role="tablist">
+        <button role="tab" data-aba="ia" aria-selected="${IDEIAS.aba === 'ia'}">${ic('varinha', 'p')}Sugestões da IA</button>
+        <button role="tab" data-aba="radar" aria-selected="${IDEIAS.aba === 'radar'}">${ic('radar', 'p')}Radar de virais</button>
+        <button role="tab" data-aba="roteiros" aria-selected="${IDEIAS.aba === 'roteiros'}">${ic('livro', 'p')}Roteiros prontos</button>
+      </div>
+      <div id="ideias-corpo"></div>
+    </div>`;
+
+  let pilarNovo = 'Escola';
+  ligarSegmentos(tela, 'pilar-novo', (v) => { pilarNovo = v; });
+  $('#tema-novo').addEventListener('keydown', (e) => { if (e.key === 'Enter') ACOES['criar-tema']($('[data-acao="criar-tema"]')); });
+  ACOES['criar-tema'] = async (b) => {
+    const tema = $('#tema-novo').value.trim();
+    if (!tema) { $('#tema-novo').focus(); return avisar('Escreva o tema primeiro.', 'erro'); }
+    const ep = await ocupado(b, () => criarEpisodio(tema, pilarNovo), 'criando…');
+    if (ep) { $('#tema-novo').value = ''; abrirEpisodio(ep.id, 'resumo'); }
+  };
+
+  $('.abas', tela).onclick = (e) => {
+    const b = e.target.closest('[data-aba]');
+    if (!b) return;
+    IDEIAS.aba = b.dataset.aba;
+    $$('.abas [data-aba]', tela).forEach((x) => x.setAttribute('aria-selected', String(x === b)));
+    desenharAbaIdeias();
+  };
+  desenharAbaIdeias();
+}
+
+function cartaoIdeia(tema, pilar, extra = '') {
+  return `<div class="ideia">
+    <div class="corpo"><strong>${esc(tema)}</strong>${extra}</div>
+    <span class="tag amarela">${esc(pilar)}</span>
+    <button class="btn p" data-acao="usar-ideia" data-tema="${esc(tema)}">Editar</button>
+    <button class="btn p primario" data-acao="criar-ideia" data-tema="${esc(tema)}" data-pilar="${esc(pilar)}">${ic('mais', 'p')}Criar</button>
+  </div>`;
+}
+ACOES['usar-ideia'] = (b) => { const i = $('#tema-novo'); i.value = b.dataset.tema; i.focus(); i.scrollIntoView({ behavior: 'smooth', block: 'center' }); };
+ACOES['criar-ideia'] = async (b) => {
+  const ep = await ocupado(b, () => criarEpisodio(b.dataset.tema, b.dataset.pilar || 'Escola', b.dataset.origem || ''), '…');
+  if (ep) abrirEpisodio(ep.id, 'resumo');
+};
+
+async function desenharAbaIdeias() {
+  const corpo = $('#ideias-corpo');
+  if (!corpo) return;
+  pararRelogios();
+
+  if (IDEIAS.aba === 'ia') {
+    corpo.innerHTML = `
+      <div class="cartao">
+        <div class="cartao-topo"><div><h2>Peça temas à IA</h2><p>Ela conhece o elenco e os episódios já feitos, para não repetir. Usa uma chamada do provedor de roteiro.</p></div></div>
+        <div class="acoes">
+          <select id="ia-pilar" style="width:auto">${PILARES.map((p) => `<option>${p}</option>`).join('')}</select>
+          <select id="ia-qtd" style="width:auto"><option value="4">4 ideias</option><option value="6" selected>6 ideias</option><option value="10">10 ideias</option></select>
+          <button class="btn primario" data-acao="pedir-ideias">${ic('varinha', 'p')}Pedir ideias</button>
+        </div>
+        <div id="ia-lista" style="margin-top:16px">${IDEIAS.sugeridas.length
+          ? IDEIAS.sugeridas.map((s) => cartaoIdeia(s.tema, s.pilar)).join('')
+          : '<p class="dica">As sugestões aparecem aqui.</p>'}</div>
+      </div>`;
+    ACOES['pedir-ideias'] = async (b) => {
+      const pilar = $('#ia-pilar').value;
+      const r = await ocupado(b, () => api('/ideias/sugerir', { metodo: 'POST', corpo: { pilar, quantos: Number($('#ia-qtd').value) } }), 'pensando…');
+      if (!r) return;
+      IDEIAS.sugeridas = r.temas.map((tema) => ({ tema, pilar }));
+      try { sessionStorage.setItem('ideias', JSON.stringify(IDEIAS.sugeridas)); } catch { /* ok */ }
+      $('#ia-lista').innerHTML = IDEIAS.sugeridas.length ? IDEIAS.sugeridas.map((s) => cartaoIdeia(s.tema, s.pilar)).join('') : '<p class="dica">A IA não devolveu nada. Tente de novo.</p>';
+    };
+    return;
+  }
+
+  if (IDEIAS.aba === 'roteiros') {
+    corpo.innerHTML = '<p class="carregando">Lendo a pasta roteiros/…</p>';
+    const lista = await api('/roteiros');
+    corpo.innerHTML = `<div class="cartao">
+      <div class="cartao-topo"><div><h2>Roteiros prontos</h2><p>Arquivos em <code>roteiros/</code>. Criar um episódio com eles pula a escrita e vai direto para a Direção, sem gastar IA.</p></div></div>
+      ${lista.length ? `<div class="lista">${lista.map((r) => `
+        <div class="lista-item">
+          <div class="corpo"><strong>${esc(r.titulo)}</strong><span class="dica"><code>${esc(r.nome)}</code> · ${plural(r.cenas, 'cena', 'cenas')}</span></div>
+          ${r.longo ? '<span class="tag roxa">longo</span>' : '<span class="tag">short</span>'}
+          ${r.pilar ? `<span class="tag amarela">${esc(r.pilar)}</span>` : ''}
+          <button class="btn p primario" data-acao="usar-roteiro" data-nome="${esc(r.nome)}">${ic('mais', 'p')}Criar episódio</button>
+        </div>`).join('')}</div>` : vazio('livro', 'Nenhum roteiro na pasta')}
+    </div>`;
+    ACOES['usar-roteiro'] = async (b) => {
+      const r = await ocupado(b, () => api(`/roteiros/${encodeURIComponent(b.dataset.nome)}/usar`, { metodo: 'POST' }), 'criando…');
+      if (r) { avisar('Episódio criado com o roteiro pronto.', 'bom'); abrirEpisodio(r.id, 'direcao'); }
+    };
+    return;
+  }
+
+  // ---------------------------------------------------------------- radar
+  corpo.innerHTML = '<p class="carregando">Abrindo o radar…</p>';
+  const r = await api('/radar');
+  const rodando = r.coleta.estado === 'rodando';
+  corpo.innerHTML = `
+    ${!r.ytdlp ? alerta('', 'alerta', '<b>yt-dlp não está instalado.</b> Sem ele o radar só lê os canais já vigiados e não descobre canais novos. Rode <code>pip install yt-dlp</code> no ambiente do estúdio.') : ''}
+    <div class="grade grade-lado">
+      <div class="pilha">
+        <section class="cartao">
+          <div class="cartao-topo">
+            <div><h2>O que está bombando</h2><p>${r.data ? `Coleta de ${esc(r.data)} · outlier = views ÷ mediana do próprio canal` : 'Ainda não houve coleta.'}</p></div>
+            <div class="acoes">
+              <button class="btn" data-acao="radar-temas" ${r.ranking.length ? '' : 'disabled'}>${ic('varinha', 'p')}Virar temas nossos</button>
+              <button class="btn primario" data-acao="radar-coletar" ${rodando ? 'disabled' : ''}>${rodando ? `<span class="girando">${ic('girar', 'p')}</span>coletando…` : `${ic('radar', 'p')}Rodar radar`}</button>
+            </div>
+          </div>
+          ${r.coleta.estado === 'falhou' ? alerta('erro', 'alerta', esc(r.coleta.erro)) : ''}
+          ${r.ranking.length ? `<div class="tabela-caixa"><table>
+            <thead><tr><th>Vídeo</th><th>Canal</th><th class="num">Views</th><th class="num">Outlier</th><th class="num">Views/dia</th></tr></thead>
+            <tbody>${r.ranking.map((v) => `<tr>
+              <td><a href="https://youtube.com/watch?v=${esc(v.video_id)}" target="_blank" rel="noopener">${esc(v.titulo)}</a></td>
+              <td class="dica">${esc(v.canal)}</td>
+              <td class="num">${Number(v.views || 0).toLocaleString('pt-BR')}</td>
+              <td class="num"><span class="tag ${v.outlier >= 3 ? 'verde' : v.outlier >= 1.5 ? 'amarela' : ''}">${v.outlier}×</span></td>
+              <td class="num">${Number(v.views_por_dia || 0).toLocaleString('pt-BR')}</td></tr>`).join('')}</tbody></table></div>`
+            : vazio('radar', 'Sem ranking ainda', 'Rode o radar para ler os canais vigiados e procurar virais do público jovem.')}
+        </section>
+      </div>
+      <div class="pilha">
+        <section class="cartao">
+          <div class="cartao-topo"><h2>Temas do radar</h2></div>
+          <div id="radar-ideias">${r.ideias.length ? r.ideias.map((i) => cartaoIdeiaRadar(i)).join('') : '<p class="dica">Clique em “Virar temas nossos”: a IA copia o formato que funcionou, nunca o vídeo.</p>'}</div>
+        </section>
+        <section class="cartao">
+          <div class="cartao-topo"><div><h2>Canais vigiados</h2><p>${plural(r.canais.length, 'canal', 'canais')}</p></div></div>
+          <div class="lista">${r.canais.map((c) => `<div class="lista-item">
+            <div class="corpo"><strong>${esc(c.nome || c.channel_id)}</strong><span class="dica"><code>${esc(c.channel_id)}</code></span></div>
+            <button class="btn-icone" data-acao="radar-esquecer" data-id="${esc(c.channel_id)}" aria-label="Parar de vigiar">${ic('lixo')}</button></div>`).join('') || '<p class="dica">Nenhum canal ainda. O radar adiciona sozinho os que acham vídeo forte.</p>'}</div>
+          <div class="linha-campos" style="margin-top:12px">
+            <input id="radar-cid" placeholder="ID do canal (UC…)">
+            <input id="radar-nome" placeholder="Nome (opcional)">
+          </div>
+          <button class="btn p" style="margin-top:8px" data-acao="radar-vigiar">${ic('mais', 'p')}Vigiar canal</button>
+        </section>
+      </div>
+    </div>`;
+
+  if (rodando) relogio(async () => {
+    const e = await api('/tarefas/radar').catch(() => null);
+    if (e && e.estado !== 'rodando') { avisar(e.estado === 'pronto' ? 'Radar terminou.' : `Radar: ${e.erro}`, e.estado === 'pronto' ? 'bom' : 'erro'); desenharAbaIdeias(); }
+  }, 2500);
+
+  ACOES['radar-coletar'] = async (b) => {
+    await ocupado(b, () => api('/radar/coletar', { metodo: 'POST' }), 'começando…');
+    avisar('Radar rodando. Pode levar alguns minutos; acompanhe no Monitor.');
+    desenharAbaIdeias();
+  };
+  ACOES['radar-temas'] = async (b) => {
+    const res = await ocupado(b, () => api('/radar/temas', { metodo: 'POST' }), 'pensando…');
+    if (res) $('#radar-ideias').innerHTML = res.temas.map((i) => cartaoIdeiaRadar(i)).join('');
+  };
+  ACOES['radar-vigiar'] = async (b) => {
+    const cid = $('#radar-cid').value.trim();
+    if (!cid) return avisar('Cole o ID do canal.', 'erro');
+    await ocupado(b, () => api('/radar/canais', { metodo: 'POST', corpo: { channel_id: cid, nome: $('#radar-nome').value.trim() } }));
+    desenharAbaIdeias();
+  };
+  ACOES['radar-esquecer'] = async (b) => {
+    await ocupado(b, () => api(`/radar/canais/${encodeURIComponent(b.dataset.id)}`, { metodo: 'DELETE' }));
+    desenharAbaIdeias();
+  };
+}
+
+function cartaoIdeiaRadar(i) {
+  return `<div class="ideia" style="align-items:flex-start;flex-wrap:wrap">
+    <div class="corpo"><strong>${esc(i.tema)}</strong>
+      <span class="dica">Formato: ${esc(i.formato || '—')}</span><br><span class="dica">Inspirado em: ${esc(i.origem || '—')}</span></div>
+    <button class="btn p primario" data-acao="criar-ideia" data-tema="${esc(i.tema)}" data-pilar="${esc(i.pilar || 'Escola')}" data-origem="${esc('radar: ' + (i.origem || ''))}">${ic('mais', 'p')}Criar</button>
+  </div>`;
+}
+
+// =========================================================================
+// Tela: Episódios
+// =========================================================================
+
+const EPS = { filtro: 'todos', busca: '' };
+
+async function telaEpisodios(idAbrir) {
+  const [eps, { trabalhos }, capas] = await Promise.all([
+    api('/episodios'), api('/trabalhos'), api('/capas').catch(() => ({}))]);
+  const ativos = new Set(trabalhos.filter((t) => t.estado === 'rodando' || t.estado === 'na_fila').map((t) => t.episodio_id));
+  const cat = (ep) => {
+    if (ativos.has(ep.id)) return 'producao';
+    if (ep.youtube_id || ep.status === 'publicado') return 'publicados';
+    if (ep.status === 'pronto') return 'prontos';
+    return 'criacao';
+  };
+  const conta = (k) => eps.filter((e) => cat(e) === k).length;
+
+  tela.innerHTML = `
+    <header class="cabeca">
+      <div><h1>Episódios</h1><p>Cada episódio passa por roteiro, direção, produção e publicação. Clique em um para ver e continuar de onde parou.</p></div>
+      <div class="acoes"><a class="btn primario" href="#/ideias">${ic('mais')}Novo episódio</a></div>
+    </header>
+    <div class="acoes" style="justify-content:space-between;margin-bottom:16px">
+      ${segmentos('filtro-ep', [['todos', 'Todos', eps.length], ['criacao', 'Em criação', conta('criacao')], ['producao', 'Produzindo', conta('producao')], ['prontos', 'Prontos', conta('prontos')], ['publicados', 'Publicados', conta('publicados')]], EPS.filtro)}
+      <div class="busca" style="width:min(280px,100%)">${ic('busca')}<input type="search" id="busca-ep" placeholder="Buscar episódio" value="${esc(EPS.busca)}"></div>
+    </div>
+    <div id="lista-eps"></div>`;
+
+  const desenhar = () => {
+    const termo = EPS.busca.toLowerCase();
+    const lista = eps.filter((e) => (EPS.filtro === 'todos' || cat(e) === EPS.filtro)
+      && (!termo || `${e.titulo} ${e.tema}`.toLowerCase().includes(termo)));
+    $('#lista-eps').innerHTML = lista.length ? lista.map((ep) => {
+      const [r, cor] = estadoEpisodio(ep, ativos.has(ep.id));
+      const capa = capas[ep.id];
+      return `<button class="ep-cartao" data-acao="abrir-episodio" data-id="${ep.id}">
+        <span class="ep-capa">${capa ? `<img src="${esc(capa)}" alt="" loading="lazy">` : esc((ep.titulo || '?').replace(/^E se\s*/i, '').charAt(0).toUpperCase())}</span>
+        <span style="min-width:0">
+          <p class="ep-titulo">${esc(ep.titulo)}</p>
+          <span class="ep-meta">
+            <span class="tag amarela">${esc(ep.pilar)}</span>
+            ${ep.publicar_em ? `<span>${ic('calendario', 'p')} ${quando(ep.publicar_em)}</span>` : ''}
+            ${ep.elenco.length ? `<span>${esc(ep.elenco.slice(0, 4).join(', '))}${ep.elenco.length > 4 ? '…' : ''}</span>` : ''}
+            <span>· ${relativo(ep.alterado_em)}</span>
+          </span>
+        </span>
+        <span class="acoes"><span class="tag ${cor}">${ativos.has(ep.id) ? '<span class="ponto"></span>' : ''}${r}</span>${ic('seta')}</span>
+      </button>`;
+    }).join('') : (eps.length ? vazio('busca', 'Nada com esse filtro') : vazio('filme', 'Nenhum episódio ainda', 'Comece por uma ideia.', '<a class="btn primario" href="#/ideias">Ir para Ideias</a>'));
+  };
+  ligarSegmentos(tela, 'filtro-ep', (v) => { EPS.filtro = v; desenhar(); });
+  $('#busca-ep').oninput = (e) => { EPS.busca = e.target.value; desenhar(); };
+  desenhar();
+  if (idAbrir) abrirEpisodio(idAbrir);
+}
+
+// =========================================================================
+// Gaveta do episódio
+// =========================================================================
+
+const ABAS_EP = [
+  ['resumo', 'Resumo', 'info'], ['roteiro', 'Roteiro', 'livro'], ['direcao', 'Direção', 'claquete'],
+  ['audio', 'Áudio', 'musica'], ['producao', 'Produção', 'pulso'], ['publicar', 'Publicar', 'youtube'],
+];
+
+function passosDoEpisodio(d) {
+  const produzindo = d.trabalho && (d.trabalho.estado === 'rodando' || d.trabalho.estado === 'na_fila');
+  const pronto = d.status === 'pronto' || d.status === 'publicado' || d.arquivos.length > 0;
+  const feitos = {
+    ideia: true,
+    roteiro: !!d.roteiro,
+    direcao: pronto || produzindo,
+    producao: pronto,
+    pronto,
+    publicado: !!d.youtube_id || d.publicados.length > 0,
+  };
+  const nomes = [['ideia', 'Ideia'], ['roteiro', 'Roteiro'], ['direcao', 'Direção'], ['producao', 'Produção'], ['pronto', 'Pronto'], ['publicado', 'Publicado']];
+  let atualMarcado = false;
+  return `<div class="fluxo">${nomes.map(([k, n], i) => {
+    let cls = feitos[k] ? 'feito' : '';
+    if (!feitos[k] && !atualMarcado) { cls = 'atual'; atualMarcado = true; }
+    return `<div class="fluxo-passo ${cls}"><span class="bola">${feitos[k] ? ic('check') : i + 1}</span><span>${n}</span></div>`;
+  }).join('')}</div>`;
+}
+
+async function abrirEpisodio(id, aba = 'resumo') {
+  clearInterval(GAVETA.relogio);
+  Object.assign(GAVETA, { tipo: 'episodio', id, aba });
+  if (!$('#gaveta').classList.contains('aberta')) abrirGaveta('<div class="gaveta-corpo"><p class="carregando">Abrindo o episódio…</p></div>');
+  try {
+    GAVETA.dados = await api(`/episodios/${id}`);
+  } catch (e) {
+    abrirGaveta(`${topoGaveta('Episódio')}<div class="gaveta-corpo">${alerta('erro', 'alerta', esc(e.message))}</div>`);
+    return;
+  }
+  if (GLOBAL.rota === 'episodios') history.replaceState(null, '', `#/episodios/${id}`);
+  desenharGavetaEpisodio();
+  GAVETA.relogio = setInterval(atualizarGavetaEpisodio, 3000);
+}
+
+function desenharGavetaEpisodio() {
+  const d = GAVETA.dados;
+  const [r, cor] = estadoEpisodio(d, d.trabalho && ['rodando', 'na_fila'].includes(d.trabalho.estado));
+  abrirGaveta(`
+    ${topoGaveta(esc(d.titulo), `<span class="tag amarela">${esc(d.pilar)}</span><span class="tag ${cor}">${r}</span><span class="dica">#${d.id}${d.publicar_em ? ` · agendado para ${quando(d.publicar_em)}` : ''}</span>`)}
+    <div style="padding:16px 24px 0" id="ep-fluxo">${passosDoEpisodio(d)}</div>
+    <div class="abas" role="tablist">${ABAS_EP.map(([k, n, i]) => `<button role="tab" data-aba-ep="${k}" aria-selected="${k === GAVETA.aba}">${ic(i, 'p')}${n}</button>`).join('')}</div>
+    <div class="gaveta-corpo" id="ep-corpo"></div>`);
+  $('#gaveta .abas').onclick = (e) => {
+    const b = e.target.closest('[data-aba-ep]');
+    if (!b) return;
+    GAVETA.aba = b.dataset.abaEp;
+    $$('#gaveta [data-aba-ep]').forEach((x) => x.setAttribute('aria-selected', String(x === b)));
+    desenharAbaEpisodio();
+  };
+  desenharAbaEpisodio();
+}
+
+function irParaAba(aba) {
+  GAVETA.aba = aba;
+  $$('#gaveta [data-aba-ep]').forEach((x) => x.setAttribute('aria-selected', String(x.dataset.abaEp === aba)));
+  desenharAbaEpisodio();
+}
+ACOES['ir-aba'] = (b) => irParaAba(b.dataset.aba);
+
+async function atualizarGavetaEpisodio() {
+  if (GAVETA.tipo !== 'episodio') return;
+  const antes = GAVETA.dados;
+  const vivoAntes = antes?.trabalho && ['rodando', 'na_fila'].includes(antes.trabalho.estado);
+  const publicandoAntes = antes?.publicando?.some((p) => p.estado === 'rodando');
+  if (!vivoAntes && !publicandoAntes) return;     // nada mudando: não pergunta
+  try { GAVETA.dados = await api(`/episodios/${GAVETA.id}`); } catch { return; }
+  const d = GAVETA.dados;
+  const fluxo = $('#ep-fluxo');
+  if (fluxo) fluxo.innerHTML = passosDoEpisodio(d);
+  const vivo = d.trabalho && ['rodando', 'na_fila'].includes(d.trabalho.estado);
+  if (GAVETA.aba === 'producao' || GAVETA.aba === 'publicar' || (vivoAntes && !vivo)) desenharAbaEpisodio();
+}
+
+async function desenharAbaEpisodio() {
+  const corpo = $('#ep-corpo');
+  if (!corpo) return;
+  const d = GAVETA.dados;
+  const aba = GAVETA.aba;
+  const fn = { resumo: abaResumo, roteiro: abaRoteiro, direcao: abaDirecao, audio: abaAudio, producao: abaProducao, publicar: abaPublicar }[aba];
+  try { await fn(corpo, d); } catch (e) { corpo.innerHTML = alerta('erro', 'alerta', esc(e.message)); }
+}
+
+// ------------------------------------------------------------------ resumo
+function proximoPasso(d) {
+  const vivo = d.trabalho && ['rodando', 'na_fila'].includes(d.trabalho.estado);
+  if (vivo) return alerta('info', 'pulso', `<b>Em produção: ${esc(d.trabalho.etapa_atual)}.</b> ${Math.round(d.trabalho.progresso * 100)}% feito.
+    <div class="acoes" style="margin-top:10px"><button class="btn p" data-acao="ir-aba" data-aba="producao">Acompanhar</button></div>`);
+  if (d.youtube_id || d.publicados.length) return alerta('bom', 'check', `<b>Publicado.</b> ${d.publicados.map((p) => `<a href="${esc(p.url)}" target="_blank" rel="noopener">${esc(p.formato)} (${esc(p.privacidade)})</a>`).join(' · ')}`);
+  if (d.arquivos.length) return alerta('bom', 'check', `<b>Pronto.</b> Confira o vídeo e publique quando quiser.
+    <div class="acoes" style="margin-top:10px"><button class="btn p primario" data-acao="ir-aba" data-aba="publicar">${ic('youtube', 'p')}Ver e publicar</button></div>`);
+  if (d.roteiro) return alerta('info', 'claquete', `<b>Próximo passo: revisar a direção.</b> Veja a ação de cada fala, corrija o que quiser e mande produzir.
+    <div class="acoes" style="margin-top:10px"><button class="btn p primario" data-acao="ir-aba" data-aba="direcao">Abrir direção</button>
+    <button class="btn p" data-acao="ir-aba" data-aba="producao">Produzir sem revisar</button></div>`);
+  return alerta('info', 'livro', `<b>Próximo passo: escrever o roteiro.</b> A IA escreve as cenas e você revisa antes de gastar com desenho.
+    <div class="acoes" style="margin-top:10px"><button class="btn p primario" data-acao="escrever-roteiro">${ic('varinha', 'p')}Escrever roteiro</button>
+    <button class="btn p" data-acao="ir-aba" data-aba="producao">Produzir direto</button></div>`);
+}
+
+async function abaResumo(corpo, d) {
+  corpo.innerHTML = `
+    ${proximoPasso(d)}
+    <div class="grade grade-2">
+      <section class="cartao">
+        <h2 style="margin-bottom:14px">Dados do episódio</h2>
+        <div class="campo"><label for="ep-tema">Tema</label><textarea id="ep-tema" rows="2">${esc(d.tema || d.titulo)}</textarea>
+          ${d.status !== 'rascunho' ? '<span class="dica">O título final veio do roteiro; mudar o tema só vale para o próximo roteiro.</span>' : ''}</div>
+        <div class="campo"><label for="ep-pilar">Pilar</label><select id="ep-pilar">${PILARES.map((p) => `<option${p === d.pilar ? ' selected' : ''}>${p}</option>`).join('')}</select></div>
+        <div class="campo"><label for="ep-agenda">Publicar em</label>
+          <div class="acoes" style="flex-wrap:nowrap"><input type="datetime-local" id="ep-agenda" value="${esc(praInput(d.publicar_em))}">
+          ${d.publicar_em ? `<button class="btn-icone" data-acao="ep-sem-agenda" title="Tirar da agenda">${ic('x')}</button>` : ''}</div></div>
+        <button class="btn primario" data-acao="ep-salvar">Salvar</button>
+      </section>
+      <section class="cartao">
+        <h2 style="margin-bottom:14px">Detalhes</h2>
+        <dl class="info-linhas">
+          <dt>Criado</dt><dd>${relativo(d.criado_em)}</dd>
+          <dt>Alterado</dt><dd>${relativo(d.alterado_em)}</dd>
+          <dt>Elenco</dt><dd>${esc(d.elenco.join(', ') || '—')}</dd>
+          <dt>Origem</dt><dd>${esc(d.origem || 'tema escrito à mão')}</dd>
+          <dt>Roteiro</dt><dd>${d.roteiro ? `${plural(d.roteiro.cenas?.length || 0, 'cena', 'cenas')} · ${d.roteiro_origem === 'revisado' ? 'aguardando produção' : 'usado na produção'}` : 'ainda não escrito'}</dd>
+          <dt>Pasta</dt><dd>${d.pasta ? `<code>${esc(d.pasta)}</code>` : '—'}</dd>
+          <dt>YouTube</dt><dd>${d.youtube_id ? `<a href="https://studio.youtube.com/video/${esc(d.youtube_id)}/edit" target="_blank" rel="noopener">${esc(d.youtube_id)}</a>` : '—'}</dd>
+        </dl>
+        <div style="margin-top:20px;padding-top:14px;border-top:1px solid var(--borda)">
+          <button class="btn p perigo" data-acao="ep-remover">${ic('lixo', 'p')}Remover da lista</button>
+          <p class="dica" style="margin:6px 0 0">Os vídeos continuam no disco; apague pela Galeria se quiser.</p>
+        </div>
+      </section>
+    </div>`;
+}
+
+ACOES['ep-salvar'] = async (b) => {
+  const corpo = { tema: $('#ep-tema').value.trim(), pilar: $('#ep-pilar').value };
+  const ag = $('#ep-agenda').value;
+  if (ag) corpo.publicar_em = ag;
+  const r = await ocupado(b, () => api(`/episodios/${GAVETA.id}`, { metodo: 'PATCH', corpo }), 'salvando…');
+  if (r) { GAVETA.dados = r; avisar('Salvo.', 'bom'); desenharGavetaEpisodio(); recarregarTelaAtual(); }
+};
+ACOES['ep-sem-agenda'] = async (b) => {
+  const r = await ocupado(b, () => api(`/episodios/${GAVETA.id}`, { metodo: 'PATCH', corpo: { limpar_agenda: true } }));
+  if (r) { GAVETA.dados = r; avisar('Tirado da agenda.'); desenharGavetaEpisodio(); recarregarTelaAtual(); }
+};
+ACOES['ep-remover'] = async () => {
+  if (!await perguntar({ titulo: 'Remover este episódio da lista?', texto: 'O roteiro revisado e as correções de direção somem. Vídeos já produzidos continuam na Galeria.', sim: 'Remover', perigo: true })) return;
+  try {
+    await api(`/episodios/${GAVETA.id}?confirmar=sim`, { metodo: 'DELETE' });
+    avisar('Episódio removido.');
+    fecharGaveta();
+    recarregarTelaAtual();
+  } catch (e) { avisar(e.message, 'erro'); }
+};
+ACOES['escrever-roteiro'] = async (b) => {
+  if (GAVETA.dados?.roteiro && !await perguntar({ titulo: 'Escrever outro roteiro?', texto: 'O roteiro atual e as correções de direção serão trocados.', sim: 'Escrever outro' })) return;
+  const r = await ocupado(b, () => api(`/episodios/${GAVETA.id}/roteiro`, { metodo: 'POST' }), 'a IA está escrevendo…');
+  if (!r) return;
+  avisar(r.novos_personagens?.length ? `Roteiro pronto, com personagem novo: ${r.novos_personagens.join(', ')}.` : 'Roteiro pronto. Revise a direção.', 'bom');
+  GAVETA.dados = await api(`/episodios/${GAVETA.id}`);
+  GAVETA.aba = 'direcao';
+  desenharGavetaEpisodio();
+};
+
+// ------------------------------------------------------------------ roteiro
+async function abaRoteiro(corpo, d) {
+  const r = d.roteiro;
+  if (!r) {
+    corpo.innerHTML = vazio('livro', 'Ainda sem roteiro', 'A IA escreve cenas, falas, ação de cada fala, capas e hashtags.', `<button class="btn primario" data-acao="escrever-roteiro">${ic('varinha', 'p')}Escrever roteiro</button>`);
+    return;
+  }
+  corpo.innerHTML = `
+    <div class="cartao-topo">
+      <div><h2>${esc(r.titulo)}</h2>${r.titulo_feed ? `<p>No feed: “${esc(r.titulo_feed)}”</p>` : ''}</div>
+      <div class="acoes">
+        <span class="tag ${d.roteiro_origem === 'revisado' ? 'amarela' : 'verde'}">${d.roteiro_origem === 'revisado' ? 'aguardando produção' : 'usado no vídeo'}</span>
+        ${d.roteiro_origem === 'revisado' || d.status === 'rascunho' ? `<button class="btn p" data-acao="escrever-roteiro">${ic('girar', 'p')}Outro roteiro</button>` : ''}
+      </div>
+    </div>
+    ${r.quadro0 ? `<p class="dica">Abertura: <b>${esc(r.quadro0.texto)}</b> com ${esc(r.quadro0.personagem)} (${esc(r.quadro0.emocao)})</p>` : ''}
+    ${(r.cenas || []).map((c) => `
+      <div class="cena">
+        <div class="cena-cabeca">
+          <span class="cena-numero">${c.id}</span>
+          <span class="tag">${esc(c.cenario)}</span><span class="tag">${esc(c.hora || 'dia')}</span><span class="tag">${esc(c.camera || 'medio')}</span>
+          ${c.piada ? '<span class="tag amarela">piada</span>' : ''}
+          ${c.palavra_chave ? `<span class="tag azul">${esc(c.palavra_chave)}</span>` : ''}
+          ${c.onomatopeia ? `<span class="tag roxa">${esc(c.onomatopeia)}</span>` : ''}
+        </div>
+        ${c.descricao_visual ? `<div class="cena-desc">${esc(c.descricao_visual)}</div>` : ''}
+        ${(c.arte || []).map((a) => `<div class="cena-arte">${ic('varinha', 'p')} ${esc(a.personagem)}: ${esc(a.desenho)}</div>`).join('')}
+        <div class="falas">${(c.falas || []).map((f) => `
+          <div class="fala"><span class="fala-quem">${esc(f.personagem)}</span>
+            <span><span class="fala-texto">${esc(f.texto)}</span>
+            <span class="fala-acao">${esc(f.emocao || '')}${f.acao_visual ? ` · ${esc(f.acao_visual)}` : ''}</span></span></div>`).join('')}</div>
+      </div>`).join('')}
+    <div class="grade grade-2 secao">
+      <div class="cartao"><span class="sobre">Fim do episódio</span>
+        <dl class="info-linhas"><dt>Pergunta</dt><dd>${esc(r.pergunta || '—')}</dd><dt>Comentário</dt><dd>${esc(r.comentario || '—')}</dd><dt>Gancho</dt><dd>${esc(r.gancho || '—')}</dd></dl></div>
+      <div class="cartao"><span class="sobre">Capas e hashtags</span>
+        <div class="acoes">${(r.capas || []).map((c) => `<span class="tag">${esc(c.texto)} · ${esc(c.personagem)}</span>`).join('') || '<span class="dica">—</span>'}</div>
+        <div class="acoes" style="margin-top:8px">${(r.hashtags || []).map((h) => `<span class="tag azul">${esc(h)}</span>`).join('')}</div>
+        ${(r.novos_personagens || []).length ? `<p class="dica" style="margin:10px 0 0">Personagens novos: ${esc(r.novos_personagens.map((p) => p.nome).join(', '))}</p>` : ''}
+      </div>
+    </div>`;
+}
+
+// ------------------------------------------------------------------ direção
+let direcaoAtual = null;
+
+async function abaDirecao(corpo) {
+  corpo.innerHTML = '<p class="carregando">Lendo a direção de cena…</p>';
+  direcaoAtual = await api(`/episodios/${GAVETA.id}/direcao`);
+  const m = direcaoAtual;
+  if (!m.tem_roteiro) {
+    const d = GAVETA.dados;
+    corpo.innerHTML = d.status !== 'rascunho'
+      ? vazio('claquete', 'A direção deste episódio já foi usada', 'Ela vale para o roteiro antes de produzir. Para refazer o vídeo, escreva outro roteiro.', `<button class="btn" data-acao="escrever-roteiro">${ic('varinha', 'p')}Escrever outro roteiro</button>`)
+      : vazio('claquete', 'Primeiro, o roteiro', 'O diretor só escolhe a ação de cada fala depois que o roteiro existe. Assim nenhuma imagem é desenhada sem você ver.', `<button class="btn primario" data-acao="escrever-roteiro">${ic('varinha', 'p')}Escrever roteiro</button>`);
+    return;
+  }
+  const opcoes = '<option value="">Só falando (automático)</option>' + m.acoes.map((a) => `<option value="${esc(a.chave)}">${esc(a.rotulo)}</option>`).join('');
+  const totalFalas = m.cenas.reduce((n, c) => n + c.falas.filter((f) => !f.narrador).length, 0);
+
+  corpo.innerHTML = `
+    <div class="cartao-topo">
+      <div><h2>Direção de cena</h2>
+        <p>${plural(m.cenas.length, 'cena', 'cenas')} · ${plural(totalFalas, 'desenho de fala', 'desenhos de fala')} · ${m.imagens} já no disco · ${m.desligadas} desligadas · ${plural(m.ajustes, 'correção salva', 'correções salvas')}</p></div>
+    </div>
+    ${alerta('info', 'info', 'A <b>ação</b> é o que aparece no desenho de cada fala. Troque no seletor, ajuste o prompt (em inglês) ou desligue a imagem — aí a fala usa a pose do personagem e não gasta crédito.')}
+    ${m.cenas.map((c) => `
+      <div class="cena">
+        <div class="cena-cabeca"><span class="cena-numero">${c.id}</span><span class="tag">${esc(c.cenario)}</span>
+          <span class="dica" style="flex:1;min-width:0">${esc(c.descricao_visual || '')}</span></div>
+        ${c.falas.map((f) => f.narrador ? `
+          <div class="dir-fala"><div class="dir-mini">narração</div>
+            <div><span class="tag">${esc(f.personagem)}</span> <span>${esc(f.texto)}</span>
+            <p class="dica" style="margin:4px 0 0">Narração não tem desenho de ação.</p></div></div>` : `
+          <div class="dir-fala ${f.desligado ? 'desligada' : ''}" data-fala data-cena="${c.id}" data-linha="${f.linha}"
+              data-auto="${esc(f.acao)}" data-objeto="${esc(f.objeto)}">
+            <div class="dir-mini">${f.imagem ? `<a href="${esc(f.imagem)}" target="_blank" rel="noopener"><img src="${esc(f.imagem)}" alt="Ação desenhada"></a>` : 'ainda não desenhada'}</div>
+            <div style="min-width:0">
+              <div><span class="tag amarela">${esc(f.personagem)}</span> <span>${esc(f.texto)}</span> ${f.corrigida ? '<span class="tag azul">corrigida</span>' : ''}</div>
+              <div class="dir-controles">
+                <select aria-label="Ação">${opcoes}</select>
+                <input class="prompt" value="${esc(f.prompt)}" data-original="${esc(f.prompt)}" aria-label="Prompt da imagem" title="O que vai no desenho (em inglês)">
+                ${interruptor(`img-${c.id}-${f.linha}`, 'Nova imagem', !f.desligado, 'class="sem"')}
+              </div>
+            </div>
+          </div>`).join('')}
+      </div>`).join('')}
+    <div class="acoes" style="position:sticky;bottom:-40px;background:var(--fundo);padding:14px 0;margin-top:12px;border-top:1px solid var(--borda);justify-content:flex-end">
+      <button class="btn" data-acao="escrever-roteiro">${ic('girar', 'p')}Outro roteiro</button>
+      <button class="btn" data-acao="dir-salvar">Salvar direção</button>
+      <button class="btn primario" data-acao="dir-produzir">${ic('play', 'p')}Salvar e produzir</button>
+    </div>`;
+
+  $$('[data-fala]', corpo).forEach((linha) => {
+    const sel = $('select', linha);
+    const inp = $('input.prompt', linha);
+    const sem = $('input.sem', linha);
+    sel.value = linha.dataset.auto || '';
+    const marcar = () => linha.classList.toggle('mudou',
+      (sel.value || '') !== (linha.dataset.auto || '') || inp.value !== inp.dataset.original || !sem.checked);
+    sel.onchange = () => {
+      const a = m.acoes.find((x) => x.chave === sel.value);
+      if (a) inp.value = a.modelo.replace('{obj}', (linha.dataset.objeto || '').trim() || a.padrao);
+      marcar();
+    };
+    inp.oninput = marcar;
+    sem.onchange = () => { linha.classList.toggle('desligada', !sem.checked); marcar(); };
+  });
+}
+
+function linhasDaDirecao() {
+  return $$('#ep-corpo [data-fala]').map((linha) => {
+    const sel = $('select', linha), inp = $('input.prompt', linha), sem = $('input.sem', linha);
+    const igual = (sel.value || '') === (linha.dataset.auto || '');
+    return {
+      cena: Number(linha.dataset.cena), linha: Number(linha.dataset.linha),
+      acao: igual ? '' : (sel.value || ''),
+      prompt: inp.value !== inp.dataset.original ? inp.value : '',
+      desligado: !sem.checked,
+    };
+  });
+}
+async function salvarDirecao(b) {
+  const r = await ocupado(b, () => api(`/episodios/${GAVETA.id}/direcao`, { metodo: 'PUT', corpo: { linhas: linhasDaDirecao() } }), 'salvando…');
+  if (r) avisar(`${plural(r.salvas, 'correção guardada', 'correções guardadas')}.`, 'bom');
+  return r;
+}
+ACOES['dir-salvar'] = async (b) => { if (await salvarDirecao(b)) desenharAbaEpisodio(); };
+ACOES['dir-produzir'] = async (b) => {
+  if (!await salvarDirecao(b)) return;
+  await produzirEpisodio(GAVETA.id, { rascunho: true, longo: false });
+};
+
+// ------------------------------------------------------------------ áudio
+async function abaAudio(corpo) {
+  corpo.innerHTML = '<p class="carregando">Montando a direção de áudio…</p>';
+  const m = await api(`/episodios/${GAVETA.id}/audio`);
+  if (m.vazio) { corpo.innerHTML = vazio('musica', 'Sem roteiro ainda', m.aviso); return; }
+  const som = m.som;
+  corpo.innerHTML = `
+    <div class="cartao-topo"><div><h2>Direção de áudio</h2><p>O app escolhe sozinho o ambiente, a trilha de cada ato e os efeitos pelo que a cena descreve.</p></div></div>
+    ${som.pode_renderizar ? alerta('bom', 'check', `Todos os ${som.usa} sons existem na biblioteca.`)
+      : alerta('', 'alerta', `Faltam ${som.ausentes.length} de ${som.usa} sons: ${esc(som.ausentes.map((a) => a.nome).join(', '))}. O estúdio sintetiza o que faltar. <a href="#/som">Ver biblioteca</a>`)}
+    <div class="tabela-caixa"><table>
+      <thead><tr><th>Cena</th><th>Ambiente</th><th>Trilha</th><th>Efeitos</th><th>Falas</th></tr></thead>
+      <tbody>${m.cenas.map((c) => `<tr>
+        <td><span class="cena-numero">${c.cena}</span></td>
+        <td>${esc(c.ambiente.nome)}<div class="dica">${esc(c.ambiente.elementos.join(', '))}</div></td>
+        <td><span class="tag azul">${esc(c.trilha.momento)}</span><div class="dica">${esc(c.trilha.faixa)}</div></td>
+        <td>${c.efeitos.map((e) => `<span class="tag">${esc(e)}</span>`).join(' ') || '<span class="dica">—</span>'}</td>
+        <td>${esc(c.falas.map((f) => f.personagem).join(', ')) || '<span class="dica">—</span>'}</td></tr>`).join('')}</tbody>
+    </table></div>`;
+}
+
+// ------------------------------------------------------------------ produção
+async function produzirEpisodio(id, opcoes) {
+  try {
+    const r = await api(`/episodios/${id}/produzir`, { metodo: 'POST', corpo: opcoes });
+    avisar(r.ja_na_fila ? 'Este episódio já está na fila.' : 'Produção na fila. Acompanhe ao vivo.', 'bom');
+    batimento();
+    if (GAVETA.tipo === 'episodio' && GAVETA.id === id) {
+      GAVETA.dados = await api(`/episodios/${id}`);
+      GAVETA.aba = 'producao';
+      desenharGavetaEpisodio();
+    }
+  } catch (e) { avisar(e.message, 'erro'); }
+}
+
+async function abaProducao(corpo, d) {
+  const t = d.trabalho;
+  const vivo = t && ['rodando', 'na_fila'].includes(t.estado);
+  const revisado = d.roteiro_origem === 'revisado';
+  let registroHtml = '';
+  if (t) {
+    const reg = await api('/registro?desde=0').catch(() => ({ linhas: [] }));
+    const linhas = reg.linhas.filter((l) => l.origem === `#${t.id}` || (vivo && l.origem === 'terminal')).slice(-40);
+    registroHtml = `<section class="cartao" style="margin-top:16px">
+      <div class="cartao-topo"><div><h2>Registro desta produção</h2><p>O que o estúdio anotou, passo a passo.</p></div><a class="btn p" href="#/monitor">${ic('terminal', 'p')}Registro completo</a></div>
+      <div class="console" style="height:240px">${linhas.length ? linhas.map(linhaConsole).join('') : '<div class="console-vazio">Nada anotado ainda.</div>'}</div></section>`;
+  }
+  corpo.innerHTML = `
+    ${vivo ? '' : `<section class="cartao" style="margin-bottom:16px">
+      <h2 style="margin-bottom:6px">${d.arquivos.length ? 'Produzir de novo' : 'Produzir'}</h2>
+      <p class="dica" style="margin:0 0 14px">${revisado ? 'Vai usar o roteiro e a direção que você revisou.' : d.roteiro && d.status !== 'rascunho' ? 'A IA escreve um roteiro novo para esta produção.' : 'A IA escreve o roteiro no meio da produção, sem revisão.'}</p>
+      <div class="pilha" style="gap:10px;margin-bottom:16px">
+        ${interruptor('prod-rascunho', 'Rascunho (720p, bem mais rápido)', true)}
+        ${interruptor('prod-longo', 'Vídeo longo (14 cenas, 5–6 min)', false, revisado ? 'disabled' : '')}
+        ${revisado ? '<span class="dica">O vídeo longo precisa de um roteiro próprio; o revisado tem 5 cenas.</span>' : ''}
+      </div>
+      <button class="btn primario g" data-acao="prod-iniciar">${ic('play')}Mandar produzir</button>
+    </section>`}
+    ${t ? `<section class="cartao ${vivo ? 'destaque' : ''}">${cartaoTrabalho(t, { comLink: false })}</section>`
+      : vazio('claquete', 'Nenhuma produção deste episódio ainda', 'A produção roda uma de cada vez, porque todas usam a mesma placa de vídeo.')}
+    ${registroHtml}`;
+}
+ACOES['prod-iniciar'] = (b) => ocupado(b, () => produzirEpisodio(GAVETA.id, {
+  rascunho: $('#prod-rascunho').checked, longo: $('#prod-longo').checked && !$('#prod-longo').disabled,
+}), 'enviando…');
+
+// ------------------------------------------------------------------ publicar
+function midiaHtml(a, todos = []) {
+  const vertical = a.proporcao === '9:16';
+  // capa enquanto o vídeo está parado: quadro 0 no Short, capa A no longo
+  const capa = todos.find((x) => x.nome === (a.nome === 'short.mp4' ? 'quadro0.png' : 'capa_a.png'));
+  const conteudo = a.tipo === 'video'
+    ? `<video src="${esc(a.url)}" controls preload="metadata" playsinline${capa ? ` poster="${esc(capa.url)}"` : ''}></video>`
+    : `<a href="${esc(a.url)}" target="_blank" rel="noopener"><img src="${esc(a.url)}" alt="${esc(a.rotulo)}" loading="lazy"></a>`;
+  return `<figure class="midia ${vertical ? 'vertical' : 'horizontal'}">${conteudo}
+    <figcaption><span>${esc(a.rotulo)}${a.duracao ? ` · ${minSeg(a.duracao)}` : ''} · ${a.mb} MB</span>
+    <a href="${esc(a.url)}" download title="Baixar">${ic('baixar', 'p')}</a></figcaption></figure>`;
+}
+
+async function abaPublicar(corpo, d) {
+  if (!d.arquivos.length) {
+    corpo.innerHTML = vazio('youtube', 'Nada para publicar ainda', 'Quando a produção terminar, o vídeo, as capas e o texto do YouTube aparecem aqui.', '<button class="btn" data-acao="ir-aba" data-aba="producao">Ir para Produção</button>');
+    return;
+  }
+  const videos = d.arquivos.filter((a) => a.tipo === 'video');
+  const imagens = d.arquivos.filter((a) => a.tipo !== 'video');
+  const p = d.publicacao;
+  const formatos = videos.map((v) => v.nome.replace('.mp4', ''));
+  corpo.innerHTML = `
+    <section class="cartao">
+      <div class="cartao-topo"><h2>Vídeos</h2><span class="dica">pasta <code>${esc(d.pasta)}</code></span></div>
+      <div class="midias">${videos.map((v) => midiaHtml(v, d.arquivos)).join('')}</div>
+      <h3 style="margin:18px 0 10px">Capas e primeiro quadro</h3>
+      <div class="midias">${imagens.map((i) => midiaHtml(i)).join('')}</div>
+    </section>
+
+    <div class="grade grade-2 secao">
+      <section class="cartao">
+        <h2 style="margin-bottom:14px">Texto do YouTube</h2>
+        ${p ? `
+          <span class="rotulo">Título</span>
+          <div class="copiar"><pre id="pub-titulo">${esc(p.titulo)}</pre><button class="btn-icone" data-acao="copiar" data-alvo="#pub-titulo" title="Copiar">${ic('copiar')}</button></div>
+          <span class="rotulo">Descrição</span>
+          <div class="copiar"><pre id="pub-desc">${esc(p.descricao)}</pre><button class="btn-icone" data-acao="copiar" data-alvo="#pub-desc" title="Copiar">${ic('copiar')}</button></div>
+          <div class="acoes">${(p.hashtags || []).map((h) => `<span class="tag azul">${esc(h)}</span>`).join('')}</div>`
+          : '<p class="dica">Sem publicacao.json: produza de novo para gerar título, descrição e hashtags.</p>'}
+      </section>
+
+      <section class="cartao">
+        <h2 style="margin-bottom:6px">Enviar para o YouTube</h2>
+        <p class="dica" style="margin:0 0 14px">Sobe como <b>privado</b> por padrão: você confere no YouTube Studio e publica com um clique.</p>
+        ${formatos.map((f) => {
+          const t = d.publicando.find((x) => x.chave === `publicar-${d.id}-${f}`) || {};
+          const pub = d.publicados.find((x) => x.formato === f);
+          return `<div class="lista-item" style="flex-wrap:wrap">
+            <div class="corpo"><strong>${f === 'short' ? 'Short (9:16)' : 'Vídeo longo (16:9)'}</strong>
+              <span class="dica">${pub ? `enviado: <a href="${esc(pub.url)}" target="_blank" rel="noopener">${esc(pub.url)}</a> (${esc(pub.privacidade)})`
+                : t.estado === 'rodando' ? 'enviando…' : t.estado === 'falhou' ? `<span class="erro-txt">${esc(t.erro)}</span>` : 'ainda não enviado'}</span></div>
+            <select id="priv-${f}" style="width:auto"><option value="private">Privado</option><option value="unlisted">Não listado</option><option value="public">Público</option></select>
+            <button class="btn p primario" data-acao="publicar" data-formato="${f}" ${t.estado === 'rodando' ? 'disabled' : ''}>${t.estado === 'rodando' ? `<span class="girando">${ic('girar', 'p')}</span>enviando` : `${ic('enviar', 'p')}Enviar`}</button>
+          </div>`;
+        }).join('')}
+        <p class="dica" style="margin:14px 0 0">Na primeira vez: salve a credencial OAuth do Google Cloud como <code>dados/youtube-client.json</code>. O navegador abre para você autorizar.</p>
+      </section>
+    </div>`;
+}
+ACOES['publicar'] = async (b) => {
+  const f = b.dataset.formato;
+  const priv = $(`#priv-${f}`).value;
+  if (priv === 'public' && !await perguntar({ titulo: 'Publicar direto como público?', texto: 'O vídeo entra no ar assim que terminar de enviar.', sim: 'Publicar público' })) return;
+  const r = await ocupado(b, () => api(`/episodios/${GAVETA.id}/publicar`, { metodo: 'POST', corpo: { formato: f, privacidade: priv } }), 'enviando…');
+  if (!r) return;
+  avisar('Envio começou. Pode levar alguns minutos.', 'bom');
+  GAVETA.dados = await api(`/episodios/${GAVETA.id}`);
+  desenharAbaEpisodio();
+};
+
+// =========================================================================
+// Tela: Agenda
+// =========================================================================
+
+async function telaAgenda() {
+  const a = await api('/agenda');
+  const c = a.canal;
+  const diasLongo = new Set(c.dias_longo.map((d) => ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sab'].indexOf(d)));
+  const hoje = new Date(); hoje.setHours(0, 0, 0, 0);
+  const porDia = {};
+  for (const ep of a.agendados) {
+    const d = dataLocal(ep.publicar_em);
+    if (!d) continue;
+    const k = `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
+    (porDia[k] ||= []).push({ ...ep, hora: `${dois(d.getHours())}:${dois(d.getMinutes())}` });
+  }
+  const futuros = a.agendados.filter((e) => dataLocal(e.publicar_em) >= hoje);
+  const dias = Array.from({ length: 14 }, (_, i) => { const d = new Date(hoje); d.setDate(d.getDate() + i); return d; });
+
+  tela.innerHTML = `
+    <header class="cabeca">
+      <div><h1>Agenda</h1><p>Short todo dia às ${esc(c.horario_short)} · longo ${esc(c.dias_longo.join(' e '))} às ${esc(c.hora_longo)}. Cada episódio pronto entra sozinho na próxima vaga livre.</p></div>
+      <div class="acoes"><a class="btn" href="#/ajustes">${ic('engrenagem', 'p')}Mudar horários</a></div>
+    </header>
+    <section class="grade grade-3">
+      <div class="cartao kpi"><span class="kpi-rotulo">${ic('calendario')}Agendados à frente</span><span class="kpi-valor">${futuros.length}<small> / ${c.fila_minima_dias} dias</small></span>
+        <div class="barra ${futuros.length >= c.fila_minima_dias ? 'verde' : ''}"><i style="width:${Math.min(100, 100 * futuros.length / Math.max(1, c.fila_minima_dias))}%"></i></div></div>
+      <div class="cartao kpi"><span class="kpi-rotulo">${ic('check')}Prontos sem data</span><span class="kpi-valor">${a.prontos_sem_data.length}</span><span class="kpi-nota">dá para agendar abaixo</span></div>
+      <div class="cartao kpi"><span class="kpi-rotulo">${ic('relogio')}Próximo</span><span class="kpi-valor" style="font-size:20px">${futuros[0] ? quando(futuros[0].publicar_em) : '—'}</span><span class="kpi-nota">${esc(futuros[0]?.titulo || 'nada agendado')}</span></div>
+    </section>
+
+    <section class="secao">
+      <p class="sobre">Próximos 14 dias</p>
+      <div class="calendario">${dias.map((d) => {
+        const k = `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
+        const eps = porDia[k] || [];
+        const diaDeLongo = diasLongo.has(d.getDay());
+        const temLongo = diaDeLongo && eps.some((e) => e.hora === c.hora_longo);
+        const temShort = eps.some((e) => !(diaDeLongo && e.hora === c.hora_longo));
+        return `<div class="dia ${d.getTime() === hoje.getTime() ? 'hoje' : ''}">
+          <div class="dia-topo"><span>${DIAS[d.getDay()]}</span><b>${d.getDate()}</b></div>
+          ${eps.map((e) => `<button class="vaga cheia ${e.youtube_id ? 'publicado' : ''}" data-acao="abrir-episodio" data-id="${e.id}" title="${esc(e.titulo)}">${e.hora} · ${esc(e.titulo)}</button>`).join('')}
+          ${!temShort ? `<span class="vaga livre">${esc(c.horario_short)} short livre</span>` : ''}
+          ${diaDeLongo && !temLongo ? `<span class="vaga livre">${esc(c.hora_longo)} longo livre</span>` : ''}
+        </div>`;
+      }).join('')}</div>
+    </section>
+
+    <div class="grade grade-2 secao">
+      <section class="cartao">
+        <div class="cartao-topo"><div><h2>Prontos sem data</h2><p>Escolha quando cada um vai ao ar.</p></div></div>
+        ${a.prontos_sem_data.length ? `<div class="lista">${a.prontos_sem_data.map((e) => `
+          <div class="lista-item" style="flex-wrap:wrap">
+            <div class="corpo"><strong>${esc(e.titulo)}</strong><span class="dica">${esc(e.pilar)}</span></div>
+            <input type="datetime-local" id="ag-${e.id}" style="width:auto">
+            <button class="btn p primario" data-acao="agendar" data-id="${e.id}">Agendar</button>
+          </div>`).join('')}</div>` : '<p class="dica">Nenhum. Tudo que está pronto já tem data.</p>'}
+      </section>
+      <section class="cartao">
+        <div class="cartao-topo"><h2>Todos os agendamentos</h2></div>
+        ${a.agendados.length ? `<div class="lista">${a.agendados.slice().reverse().map((e) => `
+          <div class="lista-item">
+            <div class="corpo clicavel" data-acao="abrir-episodio" data-id="${e.id}" style="cursor:pointer"><strong>${esc(e.titulo)}</strong><span class="dica">${quando(e.publicar_em)}</span></div>
+            ${e.youtube_id ? '<span class="tag azul">publicado</span>' : dataLocal(e.publicar_em) < hoje ? '<span class="tag laranja">passou</span>' : '<span class="tag verde">agendado</span>'}
+            <button class="btn-icone" data-acao="desagendar" data-id="${e.id}" title="Tirar da agenda">${ic('x')}</button>
+          </div>`).join('')}</div>` : '<p class="dica">Nada agendado.</p>'}
+      </section>
+    </div>`;
+}
+ACOES['agendar'] = async (b) => {
+  const v = $(`#ag-${b.dataset.id}`).value;
+  if (!v) return avisar('Escolha a data e a hora.', 'erro');
+  if (await ocupado(b, () => api(`/episodios/${b.dataset.id}`, { metodo: 'PATCH', corpo: { publicar_em: v } }))) { avisar('Agendado.', 'bom'); telaAgenda(); }
+};
+ACOES['desagendar'] = async (b) => {
+  if (await ocupado(b, () => api(`/episodios/${b.dataset.id}`, { metodo: 'PATCH', corpo: { limpar_agenda: true } }))) { avisar('Tirado da agenda.'); telaAgenda(); }
+};
+
+// =========================================================================
+// Tela: Galeria
+// =========================================================================
+
+let GALERIA = null;
+
+async function telaGaleria() {
+  GALERIA = await api('/galeria');
+  const { resumo, episodios, arquivados } = GALERIA;
+  tela.innerHTML = `
+    <header class="cabeca">
+      <div><h1>Galeria</h1><p>Tudo o que já foi produzido: Shorts, vídeos longos, capas e o primeiro quadro, uma pasta por episódio.</p></div>
+      <div class="acoes"><button class="btn" data-acao="recarregar">${ic('girar', 'p')}Atualizar</button></div>
+    </header>
+    <section class="grade grade-4">
+      <div class="cartao kpi"><span class="kpi-rotulo">${ic('filme')}Pastas</span><span class="kpi-valor">${resumo.episodios}</span></div>
+      <div class="cartao kpi"><span class="kpi-rotulo">${ic('play')}Vídeos</span><span class="kpi-valor">${resumo.videos}</span></div>
+      <div class="cartao kpi"><span class="kpi-rotulo">${ic('imagem')}Capas</span><span class="kpi-valor">${resumo.capas}</span></div>
+      <div class="cartao kpi"><span class="kpi-rotulo">${ic('relogio')}Minutos de Short</span><span class="kpi-valor">${resumo.minutos_short}</span></div>
+    </section>
+    <section class="secao">
+      ${episodios.length ? `<div class="mosaico">${episodios.map((g) => {
+        const capa = g.arquivos.find((a) => a.nome === 'capa_a.png');
+        const q0 = g.arquivos.find((a) => a.nome === 'quadro0.png');
+        const img = capa || q0;
+        const short = g.arquivos.find((a) => a.nome === 'short.mp4');
+        return `<button class="peca-cartao" data-acao="abrir-pasta" data-pasta="${esc(g.pasta)}">
+          <div class="peca-imagem ${!capa && q0 ? 'vertical' : ''}">${img ? `<img src="${esc(img.url)}" alt="" loading="lazy">` : ic('filme')}
+            <span class="selos"><span class="tag ${g.completo ? 'verde' : 'amarela'}">${g.completo ? 'completo' : 'parcial'}</span>
+            ${short?.duracao ? `<span class="tag">${minSeg(short.duracao)}</span>` : ''}</span></div>
+          <div class="peca-corpo"><strong>${esc(g.titulo)}</strong>
+            <span class="dica">${plural(g.cenas, 'cena', 'cenas')} · ${plural(g.falas, 'fala', 'falas')}${g.pilar ? ` · ${esc(g.pilar)}` : ''}</span></div>
+        </button>`;
+      }).join('')}</div>` : vazio('imagem', 'Nada produzido ainda', 'Os vídeos aparecem aqui quando a primeira produção terminar.')}
+    </section>
+    ${arquivados.length ? `<section class="cartao secao">
+      <div class="cartao-topo"><div><h2>Arquivados (${arquivados.length})</h2><p>Fora da galeria, mas os arquivos continuam no disco.</p></div></div>
+      <div class="lista">${arquivados.map((a) => `<div class="lista-item">
+        <div class="corpo"><strong>${esc(a.titulo)}</strong><span class="dica"><code>${esc(a.pasta)}</code> · ${plural(a.videos, 'vídeo', 'vídeos')} · ${a.mb} MB</span></div>
+        <button class="btn p" data-acao="restaurar" data-pasta="${esc(a.pasta)}">Restaurar</button>
+        <button class="btn p perigo" data-acao="apagar-pasta" data-pasta="${esc(a.pasta)}" data-arquivado="true">Apagar</button></div>`).join('')}</div>
+    </section>` : ''}`;
+}
+ACOES['recarregar'] = () => recarregarTelaAtual();
+ACOES['abrir-pasta'] = (b) => {
+  const g = GALERIA?.episodios.find((x) => x.pasta === b.dataset.pasta);
+  if (!g) return;
+  clearInterval(GAVETA.relogio);
+  Object.assign(GAVETA, { tipo: 'pasta', id: g.pasta });
+  const m = /^ep(\d{3})-/.exec(g.pasta);
+  const videos = g.arquivos.filter((a) => a.tipo === 'video');
+  const imagens = g.arquivos.filter((a) => a.tipo !== 'video');
+  abrirGaveta(`
+    ${topoGaveta(esc(g.titulo), `<span class="tag ${g.completo ? 'verde' : 'amarela'}">${g.completo ? 'completo' : 'parcial'}</span><span class="dica"><code>${esc(g.pasta)}</code></span>`)}
+    <div class="gaveta-corpo">
+      <div class="acoes" style="margin-bottom:16px">
+        ${m ? `<button class="btn primario" data-acao="abrir-episodio" data-id="${Number(m[1])}">Abrir episódio</button>` : ''}
+        <button class="btn" data-acao="arquivar" data-pasta="${esc(g.pasta)}">${ic('arquivo', 'p')}Arquivar</button>
+        <button class="btn perigo" data-acao="apagar-pasta" data-pasta="${esc(g.pasta)}">${ic('lixo', 'p')}Apagar de vez</button>
+      </div>
+      <h3 style="margin-bottom:10px">Vídeos</h3>
+      <div class="midias">${videos.map((v) => midiaHtml(v, g.arquivos)).join('') || '<span class="dica">nenhum vídeo</span>'}</div>
+      <h3 style="margin:18px 0 10px">Capas (teste A/B) e primeiro quadro</h3>
+      <div class="midias">${imagens.map((i) => midiaHtml(i)).join('') || '<span class="dica">nenhuma capa</span>'}</div>
+      ${g.pergunta || g.gancho ? `<div class="cartao secao"><dl class="info-linhas"><dt>Pergunta</dt><dd>${esc(g.pergunta || '—')}</dd><dt>Gancho</dt><dd>${esc(g.gancho || '—')}</dd></dl></div>` : ''}
+    </div>`);
+  $$('#gaveta video').forEach((v) => v.addEventListener('play', () => $$('#gaveta video').forEach((o) => { if (o !== v) o.pause(); })));
+};
+ACOES['arquivar'] = async (b) => {
+  if (await ocupado(b, () => api(`/galeria/${encodeURIComponent(b.dataset.pasta)}/arquivar`, { metodo: 'POST' }))) {
+    avisar('Arquivado. Dá para restaurar no fim da galeria.', 'bom'); fecharGaveta(); telaGaleria();
+  }
+};
+ACOES['restaurar'] = async (b) => {
+  if (await ocupado(b, () => api(`/galeria/${encodeURIComponent(b.dataset.pasta)}/restaurar`, { metodo: 'POST' }))) { avisar('Restaurado.', 'bom'); telaGaleria(); }
+};
+ACOES['apagar-pasta'] = async (b) => {
+  const pasta = b.dataset.pasta;
+  if (!await perguntar({ titulo: `Apagar “${pasta}” de vez?`, texto: 'Remove o vídeo, as capas, as vozes e o roteiro desta pasta. Não dá para desfazer.', sim: 'Apagar', perigo: true })) return;
+  try {
+    const r = await api(`/galeria/${encodeURIComponent(pasta)}?confirmar=sim&arquivado=${b.dataset.arquivado === 'true'}`, { metodo: 'DELETE' });
+    avisar(`Apagado. ${r.mb_liberados} MB liberados.`, 'bom');
+    if (GAVETA.tipo === 'pasta') fecharGaveta();
+    telaGaleria();
+  } catch (e) { avisar(e.message, 'erro'); }
+};
+
+// =========================================================================
+// Tela: Elenco (personagens e cenários)
+// =========================================================================
+
+const ELENCO = { aba: 'personagens', lista: [] };
+
+async function telaElenco() {
+  tela.innerHTML = `
+    <header class="cabeca">
+      <div><h1>Elenco</h1><p>Personagens com desenho e voz próprios, e os cenários reaproveitados entre episódios. Cada história nova pode trazer personagem novo.</p></div>
+      <div class="acoes"><button class="btn primario" data-acao="novo-personagem">${ic('mais')}Novo personagem</button></div>
+    </header>
+    <div class="abas" role="tablist">
+      <button role="tab" data-aba-el="personagens" aria-selected="${ELENCO.aba === 'personagens'}">${ic('pessoas', 'p')}Personagens</button>
+      <button role="tab" data-aba-el="cenarios" aria-selected="${ELENCO.aba === 'cenarios'}">${ic('imagem', 'p')}Cenários</button>
+    </div>
+    <div id="elenco-corpo"><p class="carregando">Carregando…</p></div>`;
+  $('.abas', tela).onclick = (e) => {
+    const b = e.target.closest('[data-aba-el]');
+    if (!b) return;
+    ELENCO.aba = b.dataset.abaEl;
+    $$('.abas [data-aba-el]', tela).forEach((x) => x.setAttribute('aria-selected', String(x === b)));
+    desenharElenco();
+  };
+  desenharElenco();
+}
+
+async function desenharElenco() {
+  const corpo = $('#elenco-corpo');
+  pararRelogios();
+  if (ELENCO.aba === 'personagens') {
+    ELENCO.lista = await api('/personagens');
+    const l = ELENCO.lista;
+    const comArte = l.filter((p) => p.retrato).length, comVoz = l.filter((p) => p.tem_voz).length;
+    corpo.innerHTML = `
+      <div class="acoes" style="margin-bottom:16px">
+        <span class="tag ${comArte === l.length ? 'verde' : 'amarela'}">${comArte}/${l.length} com desenho</span>
+        <span class="tag ${comVoz === l.length ? 'verde' : 'amarela'}">${comVoz}/${l.length} com voz</span>
+      </div>
+      <div class="elenco">${l.map((p) => `
+        <button class="ator" data-acao="abrir-personagem" data-id="${p.id}">
+          <div class="ator-retrato" style="background:color-mix(in srgb, ${esc(p.cor || '#FFC83D')} 28%, var(--superficie-2))">
+            ${p.retrato ? `<img src="${esc(p.retrato)}" alt="${esc(p.nome)}" loading="lazy">` : `<span class="inicial">${esc(p.nome.charAt(0))}</span>`}
+          </div>
+          <div class="ator-corpo">
+            <strong>${esc(p.nome)}${p.mascote ? ' <span class="tag amarela">mascote</span>' : ''}</strong>
+            <span class="dica">${esc(p.papel)}</span>
+            <div class="ator-selos">
+              <span class="tag ${p.retrato ? 'verde' : ''}">${p.total} poses</span>
+              <span class="tag ${p.tem_voz ? 'verde' : ''}">${p.tem_voz ? 'voz pronta' : 'sem voz'}</span>
+              <span class="tag">${p.episodios} ep.</span>
+            </div>
+          </div>
+        </button>`).join('')}
+        <button class="ator ator-novo" data-acao="novo-personagem">${ic('mais')}<span>Novo personagem</span></button>
+      </div>`;
+    return;
+  }
+  // ---------------------------------------------------------------- cenários
+  const c = await api('/cenarios');
+  const grupos = {};
+  for (const x of c.cenarios) (grupos[x.nome.replace(/-[hv]$/, '')] ||= []).push(x);
+  corpo.innerHTML = `
+    <div class="grade grade-lado">
+      <div>${Object.keys(grupos).length ? `<div class="mosaico">${Object.entries(grupos).map(([nome, itens]) => {
+        const h = itens.find((i) => !i.vertical) || itens[0];
+        return `<a class="peca-cartao" href="${esc(h.url)}" target="_blank" rel="noopener">
+          <div class="peca-imagem"><img src="${esc(h.url)}" alt="${esc(nome)}" loading="lazy"></div>
+          <div class="peca-corpo"><strong>${esc(nome)}</strong><span class="dica">${itens.map((i) => i.vertical ? '9:16' : '16:9').join(' · ')}</span></div></a>`;
+      }).join('')}</div>` : vazio('imagem', 'Nenhum cenário ainda')}</div>
+      <section class="cartao">
+        <h2 style="margin-bottom:6px">Desenhar cenário</h2>
+        <p class="dica" style="margin:0 0 14px">Gera as duas versões (16:9 e 9:16), sem personagem, para reaproveitar. Usa o provedor de desenho.</p>
+        <div class="campo"><label for="cen-tipo">Lugar</label><select id="cen-tipo">${c.tipos.map((t) => `<option>${esc(t)}</option>`).join('')}</select></div>
+        <div class="campo"><label for="cen-hora">Hora</label><select id="cen-hora">${c.horas.map((h) => `<option>${esc(h)}</option>`).join('')}</select></div>
+        <button class="btn primario" data-acao="gerar-cenario">${ic('varinha', 'p')}Desenhar</button>
+        <div id="cen-estado" style="margin-top:12px"></div>
+      </section>
+    </div>`;
+}
+ACOES['gerar-cenario'] = async (b) => {
+  const tipo = $('#cen-tipo').value, hora = $('#cen-hora').value;
+  const r = await ocupado(b, () => api('/cenarios', { metodo: 'POST', corpo: { tipo, hora } }));
+  if (!r) return;
+  const chave = r.chave;
+  $('#cen-estado').innerHTML = `<p class="carregando">Desenhando ${esc(tipo)} (${esc(hora)})…</p>`;
+  relogio(async () => {
+    const e = await api(`/tarefas/${encodeURIComponent(chave)}`).catch(() => null);
+    if (!e || e.estado === 'rodando') return;
+    pararRelogios();
+    avisar(e.estado === 'pronto' ? 'Cenário desenhado.' : `Cenário falhou: ${e.erro}`, e.estado === 'pronto' ? 'bom' : 'erro');
+    desenharElenco();
+  }, 2500);
+};
+
+function abrirPersonagem(p, aba = 'perfil') {
+  Object.assign(GAVETA, { tipo: 'personagem', id: p?.id || null, aba });
+  const novo = !p;
+  const v = p?.perfil_voz;
+  const campos = (x = {}) => `
+    ${novo ? `<div class="campo"><label for="pe-nome">Nome</label><input id="pe-nome" placeholder="Pombo Malandro"></div>` : ''}
+    <div class="campo"><label for="pe-papel">Papel</label><input id="pe-papel" value="${esc(x.papel || '')}" placeholder="Ave encrenqueira"></div>
+    <div class="campo"><label for="pe-desc">Personalidade</label><textarea id="pe-desc" rows="3" placeholder="Pombo folgado que rouba lanche e fala rápido.">${esc(x.descricao || '')}</textarea>
+      <span class="dica">A voz é escolhida a partir daqui: idade, sexo, energia e espécie.</span></div>
+    <div class="linha-campos">
+      <div class="campo"><label for="pe-nunca">Nunca faz</label><input id="pe-nunca" value="${esc(x.nunca_faz || '')}"></div>
+      <div class="campo"><label for="pe-bordoes">Bordões</label><input id="pe-bordoes" value="${esc(x.bordoes || '')}"></div>
+    </div>
+    <div class="campo"><label for="pe-arte">Aparência (em inglês, para o desenho)</label><textarea id="pe-arte" rows="3">${esc(x.prompt_arte || '')}</textarea></div>
+    <div class="linha-campos">
+      <div class="campo"><label for="pe-sexo">Voz: sexo</label><select id="pe-sexo">${['auto', 'masculino', 'feminino', 'neutro'].map((o) => `<option${(x.voz_sexo || 'auto') === o ? ' selected' : ''}>${o}</option>`).join('')}</select></div>
+      <div class="campo"><label for="pe-idade">Voz: idade</label><select id="pe-idade">${['auto', 'crianca', 'jovem', 'adulto', 'idoso'].map((o) => `<option${(x.voz_idade || 'auto') === o ? ' selected' : ''}>${o}</option>`).join('')}</select></div>
+      <div class="campo"><label for="pe-cor">Cor</label><input type="color" id="pe-cor" value="${esc(x.cor || '#FFC83D')}" style="min-height:38px;padding:3px;width:100%"></div>
+    </div>
+    <div style="margin-bottom:16px">${interruptor('pe-mascote', 'Mascote do canal', !!x.mascote)}</div>`;
+
+  if (novo) {
+    abrirGaveta(`${topoGaveta('Novo personagem')}
+      <div class="gaveta-corpo"><section class="cartao">${campos()}
+        <button class="btn primario" data-acao="criar-personagem">${ic('mais', 'p')}Cadastrar, desenhar e dar voz</button>
+        <p class="dica" style="margin:10px 0 0">A voz nasce da descrição, sem clonar pessoa real. O desenho usa o provedor de imagem.</p>
+      </section></div>`);
+    return;
+  }
+  abrirGaveta(`
+    ${topoGaveta(esc(p.nome), `${p.mascote ? '<span class="tag amarela">mascote</span>' : ''}<span class="dica">${esc(p.papel)}</span>`)}
+    <div class="gaveta-corpo">
+      <div class="grade grade-perfil">
+        <div class="pilha">
+          <div class="ator-retrato cartao" style="padding:0;background:color-mix(in srgb, ${esc(p.cor || '#FFC83D')} 28%, var(--superficie-2))">
+            ${p.retrato ? `<img src="${esc(p.retrato)}" alt="${esc(p.nome)}">` : `<span class="inicial">${esc(p.nome.charAt(0))}</span>`}</div>
+          <section class="cartao">
+            <span class="sobre">Voz escalada</span>
+            <div class="acoes">
+              <span class="tag">${esc(v.idade)}</span><span class="tag">${esc(v.sexo)}</span><span class="tag">energia ${esc(v.energia)}</span>
+              <span class="tag">tom ${v.altura > 0 ? '+' : ''}${v.altura}</span><span class="tag">${v.velocidade}×</span>
+              ${v.especie !== 'humano' ? `<span class="tag amarela">${esc(v.especie)}</span>` : ''}
+            </div>
+            <div class="campo" style="margin:14px 0 8px"><input id="pe-ouvir" value="Deixa comigo! Isso aqui vai dar muito errado." aria-label="Frase de teste"></div>
+            <div class="acoes">
+              <button class="btn p" data-acao="ouvir-personagem">${ic('play', 'p')}Ouvir</button>
+              <button class="btn p" data-acao="voz-personagem">${ic('microfone', 'p')}${p.tem_voz ? 'Refazer voz' : 'Criar voz'}</button>
+            </div>
+            <audio id="pe-audio" hidden></audio>
+          </section>
+        </div>
+        <div class="pilha">
+          <section class="cartao">
+            <div class="cartao-topo"><div><h2>Desenhos</h2><p>${plural(p.total, 'pose', 'poses')} · aparece em ${plural(p.episodios, 'episódio', 'episódios')}</p></div>
+              <button class="btn p" data-acao="arte-personagem">${ic('varinha', 'p')}${p.retrato ? 'Mais poses' : 'Desenhar'}</button></div>
+            ${p.poses.length ? `<div class="poses">${p.poses.map((q) => `<figure class="pose"><img src="${esc(q.url)}" alt="${esc(q.nome)}" loading="lazy"><figcaption>${esc(q.nome)}</figcaption></figure>`).join('')}</div>`
+              : '<p class="dica">Sem desenhos ainda.</p>'}
+          </section>
+          <section class="cartao">
+            <h2 style="margin-bottom:14px">Perfil</h2>
+            ${campos(p)}
+            <button class="btn primario" data-acao="salvar-personagem">Salvar</button>
+          </section>
+        </div>
+      </div>
+    </div>`);
+}
+const lerPersonagem = () => ({
+  papel: $('#pe-papel').value.trim(), descricao: $('#pe-desc').value.trim(),
+  nunca_faz: $('#pe-nunca').value.trim(), bordoes: $('#pe-bordoes').value.trim(),
+  prompt_arte: $('#pe-arte').value.trim(), cor: $('#pe-cor').value,
+  voz_sexo: $('#pe-sexo').value, voz_idade: $('#pe-idade').value, mascote: $('#pe-mascote').checked,
+});
+const personagemAberto = () => ELENCO.lista.find((x) => x.id === GAVETA.id);
+async function reabrirPersonagem() {
+  ELENCO.lista = await api('/personagens');
+  const p = personagemAberto();
+  if (p) abrirPersonagem(p);
+  if (GLOBAL.rota === 'elenco' && ELENCO.aba === 'personagens') desenharElenco();
+}
+ACOES['abrir-personagem'] = (b) => { const p = ELENCO.lista.find((x) => x.id === Number(b.dataset.id)); if (p) abrirPersonagem(p); };
+ACOES['novo-personagem'] = () => abrirPersonagem(null);
+ACOES['criar-personagem'] = async (b) => {
+  const nome = $('#pe-nome').value.trim();
+  if (!nome) return avisar('Dê um nome ao personagem.', 'erro');
+  const dados = lerPersonagem();
+  await ocupado(b, async () => {
+    const novo = await api('/personagens', { metodo: 'POST', corpo: { nome, papel: dados.papel, descricao: dados.descricao, nunca_faz: dados.nunca_faz, bordoes: dados.bordoes, prompt_arte: dados.prompt_arte, cor: dados.cor, mascote: dados.mascote } });
+    await api(`/personagens/${novo.id}`, { metodo: 'PATCH', corpo: { voz_sexo: dados.voz_sexo, voz_idade: dados.voz_idade } });
+    avisar(`${nome} cadastrado. Criando voz e desenho…`, 'bom');
+    GAVETA.id = novo.id;
+    try { await api(`/personagens/${novo.id}/voz`, { metodo: 'POST' }); } catch (e) { avisar(`Voz: ${e.message}`, 'erro'); }
+    try { await api(`/personagens/${novo.id}/arte`, { metodo: 'POST' }); } catch (e) { avisar(`Desenho: ${e.message}`, 'erro'); }
+    await reabrirPersonagem();
+  }, 'criando…');
+};
+ACOES['salvar-personagem'] = async (b) => {
+  if (await ocupado(b, () => api(`/personagens/${GAVETA.id}`, { metodo: 'PATCH', corpo: lerPersonagem() }), 'salvando…')) {
+    avisar('Salvo.', 'bom'); reabrirPersonagem();
+  }
+};
+ACOES['voz-personagem'] = async (b) => {
+  const r = await ocupado(b, () => api(`/personagens/${GAVETA.id}/voz`, { metodo: 'POST' }), 'criando voz…');
+  if (r) { avisar(r.estado === 'pendente' ? r.erro : 'Voz pronta.', r.estado === 'pendente' ? 'erro' : 'bom'); reabrirPersonagem(); }
+};
+ACOES['arte-personagem'] = async (b) => {
+  const r = await ocupado(b, () => api(`/personagens/${GAVETA.id}/arte`, { metodo: 'POST' }), 'desenhando…');
+  if (r) { avisar(`${plural(r.gerados.length, 'desenho novo', 'desenhos novos')}.`, 'bom'); reabrirPersonagem(); }
+};
+ACOES['ouvir-personagem'] = async (b) => {
+  const p = personagemAberto();
+  const r = await ocupado(b, () => api(`/personagens/${GAVETA.id}/ouvir`, { metodo: 'POST', corpo: { personagem: p?.nome || '', texto: $('#pe-ouvir').value.trim() || 'Oi!' } }), 'gerando…');
+  if (r) { const a = $('#pe-audio'); a.src = r.url; a.play(); avisar(`Tocando com ${r.provedor}.`); }
+};
+
+// =========================================================================
+// Tela: Som
+// =========================================================================
+
+async function telaSom() {
+  const s = await api('/som/situacao');
+  tela.innerHTML = `
+    <header class="cabeca">
+      <div><h1>Som</h1><p>Efeitos, ambientes e trilhas. Só entra o que tem licença para canal monetizado; o que faltar, o estúdio sintetiza.</p></div>
+      <span class="tag ${s.completo ? 'verde' : 'amarela'}" style="height:28px;font-size:13px">${s.percentual}% completo</span>
+    </header>
+    <section class="cartao">
+      <div class="cartao-topo"><div><h2>Biblioteca</h2><p>${s.prontos.length} de ${s.total} sons na pasta <code>dados/trilhas</code></p></div></div>
+      <div class="barra ${s.completo ? 'verde' : 'azul'}"><i style="width:${s.percentual}%"></i></div>
+    </section>
+    ${s.bloqueados.length ? `<section class="cartao secao">
+      <div class="cartao-topo"><div><h2 class="erro-txt">Licença proibida</h2><p>Esses arquivos travam o render final. Troque por versões CC0 ou Pixabay.</p></div></div>
+      <div class="tabela-caixa"><table><tbody>${s.bloqueados.map((b) => `<tr><td><span class="tag vermelha">${esc(b.licenca)}</span></td><td>${esc(b.nome)}</td><td class="dica">${esc(b.arquivo)}</td></tr>`).join('')}</tbody></table></div>
+    </section>` : ''}
+    <section class="cartao secao">
+      ${s.faltando.length ? `
+        <div class="cartao-topo"><div><h2>Faltando (${s.faltando.length})</h2><p>Salve como <code>dados/trilhas/&lt;tipo&gt;/&lt;nome&gt;.wav</code>. As três fontes liberam uso comercial.</p></div></div>
+        <div class="tabela-caixa"><table>
+          <thead><tr><th>Tipo</th><th>Arquivo</th><th>Buscar por</th><th>Onde baixar</th></tr></thead>
+          <tbody>${s.faltando.map((f) => `<tr><td><span class="tag">${esc(f.tipo)}</span></td><td><code>${esc(f.nome)}</code></td><td class="dica">${esc(f.busca)}</td>
+            <td>${f.onde.map((o) => `<a href="${esc(o.url)}" target="_blank" rel="noopener">${esc(o.site)}</a>`).join(' · ')}</td></tr>`).join('')}</tbody>
+        </table></div>` : alerta('bom', 'check', 'Biblioteca completa.')}
+    </section>`;
+}
+
+// =========================================================================
+// Tela: Monitor
+// =========================================================================
+
+const MONITOR = { linhas: [], ultimo: 0, filtro: 'todos', busca: '', pausado: false, expandido: null };
+
+function linhaConsole(l) {
+  return `<div class="console-linha ${l.nivel}"><span class="console-hora">${esc(l.hora)}</span><span class="console-origem">${esc(l.origem)}</span><span class="console-texto">${esc(l.texto)}</span></div>`;
+}
+
+async function telaMonitor() {
+  tela.innerHTML = `
+    <header class="cabeca">
+      <div><h1>Monitor</h1><p>Tudo o que o estúdio está fazendo agora: produção, tarefas em segundo plano, gasto, disco e o registro ao vivo do terminal.</p></div>
+      <div class="acoes"><span class="tag verde"><span class="ponto"></span>atualizando ao vivo</span></div>
+    </header>
+    <div id="mon-topo"><p class="carregando">Lendo o estado do estúdio…</p></div>
+    <section class="cartao secao">
+      <div class="cartao-topo"><div><h2>Registro ao vivo</h2><p>Avisos, erros e cada passo da produção, na hora em que acontecem.</p></div></div>
+      <div class="console-barra">
+        ${segmentos('mon-filtro', [['todos', 'Tudo'], ['aviso', 'Avisos'], ['erro', 'Erros'], ['producao', 'Produção']], MONITOR.filtro)}
+        <div class="busca">${ic('busca')}<input type="search" id="mon-busca" placeholder="Filtrar texto" value="${esc(MONITOR.busca)}"></div>
+        <button class="btn p" data-acao="mon-pausar">${MONITOR.pausado ? `${ic('play', 'p')}Continuar` : `${ic('pausa', 'p')}Pausar rolagem`}</button>
+        <button class="btn p fantasma" data-acao="mon-limpar">Limpar tela</button>
+      </div>
+      <div class="console" id="mon-console"></div>
+      <p class="dica" style="margin:8px 0 0" id="mon-contagem"></p>
+    </section>`;
+
+  ligarSegmentos(tela, 'mon-filtro', (v) => { MONITOR.filtro = v; desenharConsole(true); });
+  $('#mon-busca').oninput = (e) => { MONITOR.busca = e.target.value; desenharConsole(true); };
+
+  await Promise.all([atualizarMonitor(), puxarRegistro(true)]);
+  relogio(atualizarMonitor, 3000);
+  relogio(() => puxarRegistro(false), 1500);
+}
+ACOES['mon-pausar'] = (b) => {
+  MONITOR.pausado = !MONITOR.pausado;
+  b.innerHTML = MONITOR.pausado ? `${ic('play', 'p')}Continuar` : `${ic('pausa', 'p')}Pausar rolagem`;
+  if (!MONITOR.pausado) desenharConsole(true);
+};
+ACOES['mon-limpar'] = () => { MONITOR.linhas = []; desenharConsole(true); };
+ACOES['mon-expandir'] = (b, e) => { if (e.target.closest('.trabalho')) return; const id = Number(b.dataset.id); MONITOR.expandido = MONITOR.expandido === id ? null : id; atualizarMonitor(); };
+
+function filtrarLinhas() {
+  const t = MONITOR.busca.toLowerCase();
+  return MONITOR.linhas.filter((l) =>
+    (MONITOR.filtro === 'todos'
+      || (MONITOR.filtro === 'aviso' && (l.nivel === 'aviso' || l.nivel === 'erro'))
+      || (MONITOR.filtro === 'erro' && l.nivel === 'erro')
+      || (MONITOR.filtro === 'producao' && l.origem.startsWith('#')))
+    && (!t || l.texto.toLowerCase().includes(t) || l.origem.toLowerCase().includes(t)));
+}
+
+function desenharConsole(tudo) {
+  const caixa = $('#mon-console');
+  if (!caixa) return;
+  const linhas = filtrarLinhas();
+  if (tudo || !caixa.dataset.n) {
+    caixa.innerHTML = linhas.length ? linhas.map(linhaConsole).join('') : '<div class="console-vazio">Nada por aqui ainda. Quando o estúdio fizer algo, aparece na hora.</div>';
+  }
+  caixa.dataset.n = linhas.length;
+  $('#mon-contagem').textContent = `${plural(linhas.length, 'linha', 'linhas')}${MONITOR.filtro !== 'todos' || MONITOR.busca ? ` (de ${MONITOR.linhas.length})` : ''} · o registro fica só na memória e zera quando o servidor reinicia`;
+  if (!MONITOR.pausado) caixa.scrollTop = caixa.scrollHeight;
+}
+
+async function puxarRegistro(inicio) {
+  try {
+    const r = await api(`/registro?desde=${inicio ? 0 : MONITOR.ultimo}`);
+    if (inicio) MONITOR.linhas = r.linhas;
+    else if (r.ultimo < MONITOR.ultimo) MONITOR.linhas = r.linhas;   // servidor reiniciou
+    else MONITOR.linhas.push(...r.linhas);
+    if (MONITOR.linhas.length > 2000) MONITOR.linhas = MONITOR.linhas.slice(-2000);
+    const novas = !inicio && r.linhas.length;
+    MONITOR.ultimo = r.ultimo;
+    if (inicio || novas) {
+      if (novas && !inicio && $('#mon-console')?.dataset.n) {
+        const vis = r.linhas.filter((l) => filtrarLinhas().includes(l));
+        const caixa = $('#mon-console');
+        if ($('.console-vazio', caixa)) caixa.innerHTML = '';
+        caixa.insertAdjacentHTML('beforeend', vis.map(linhaConsole).join(''));
+        desenharConsole(false);
+      } else desenharConsole(true);
+    }
+  } catch { /* servidor reiniciando */ }
+}
+
+async function atualizarMonitor() {
+  const alvo = $('#mon-topo');
+  if (!alvo) return;
+  let m;
+  try { m = await api('/monitor'); } catch (e) { alvo.innerHTML = alerta('erro', 'alerta', `O servidor não responde: ${esc(e.message)}`); return; }
+  const ativo = m.trabalhos.find((t) => t.estado === 'rodando');
+  const fila = m.trabalhos.filter((t) => t.estado === 'na_fila');
+  const historico = m.trabalhos.filter((t) => t !== ativo && t.estado !== 'na_fila');
+  const s = m.sistema;
+  const maxMb = Math.max(1, ...m.disco.pastas.map((p) => p.mb));
+
+  alvo.innerHTML = `
+    <section class="grade grade-4">
+      <div class="cartao kpi"><span class="kpi-rotulo">${ic('pulso')}Estúdio no ar</span><span class="kpi-valor">${duracao(s.no_ar_segundos)}</span><span class="kpi-nota">Python ${esc(s.python)} · ffmpeg ${s.ffmpeg ? 'ok' : '<span class="erro-txt">não achado</span>'}</span></div>
+      <div class="cartao kpi"><span class="kpi-rotulo">${ic('claquete')}Produção</span><span class="kpi-valor">${ativo ? 1 : 0}<small> rodando · ${fila.length} na fila</small></span><span class="kpi-nota">${m.trabalhos.filter((t) => t.estado === 'pronto').length} prontos desde que ligou</span></div>
+      <div class="cartao kpi"><span class="kpi-rotulo">${ic('dinheiro')}Gasto com imagens</span><span class="kpi-valor">US$ ${Number(m.gasto.usd || 0).toFixed(2)}</span><span class="kpi-nota">${m.gasto.imagens || 0} no total · ${m.gasto.hoje || 0} hoje</span></div>
+      <div class="cartao kpi"><span class="kpi-rotulo">${ic('disco')}Disco</span><span class="kpi-valor">${m.disco.livre_gb}<small> GB livres</small></span><span class="kpi-nota">dados/ ocupa ${(m.disco.total_mb / 1024).toFixed(2)} GB</span></div>
+    </section>
+
+    <div class="grade grade-lado secao">
+      <div class="pilha">
+        <section class="cartao ${ativo ? 'destaque' : ''}">
+          <div class="cartao-topo"><div><h2>Produzindo agora</h2><p>Uma produção por vez: todas usam a mesma placa de vídeo.</p></div></div>
+          ${ativo ? cartaoTrabalho(ativo) : vazio('claquete', 'Nada produzindo', 'Mande produzir pela aba Produção de um episódio.')}
+          ${fila.length ? `<h3 style="margin:16px 0 8px">Esperando a vez</h3><div class="lista">${fila.map((t) => `<div class="lista-item"><div class="corpo"><strong>${esc(t.titulo)}</strong><span class="dica">entrou ${relativo(t.criado_em)}</span></div>
+            <button class="btn p perigo" data-acao="cancelar-trabalho" data-id="${t.id}">Tirar da fila</button></div>`).join('')}</div>` : ''}
+        </section>
+        <section class="cartao">
+          <div class="cartao-topo"><div><h2>Histórico desta sessão</h2><p>Clique para ver as etapas e o tempo de cada uma.</p></div></div>
+          ${historico.length ? `<div class="lista">${historico.map((t) => {
+            const [r, cor] = ESTADO_TRABALHO[t.estado] || [t.estado, ''];
+            const total = t.terminou_em ? (new Date(t.terminou_em) - new Date(t.criado_em)) / 1000 : null;
+            return `<div class="lista-item clicavel" data-acao="mon-expandir" data-id="${t.id}" style="flex-wrap:wrap">
+              <div class="corpo"><strong>${esc(t.titulo)}</strong><span class="dica">#${t.id} · ${relativo(t.criado_em)}${total != null ? ` · levou ${duracao(total)}` : ''}</span></div>
+              <span class="tag ${cor}">${r}</span>${ic('seta')}
+              ${MONITOR.expandido === t.id ? `<div style="flex-basis:100%;padding-top:10px;cursor:default">${cartaoTrabalho(t)}</div>` : ''}
+            </div>`;
+          }).join('')}</div>` : '<p class="dica">Nenhuma produção terminou desde que o estúdio ligou.</p>'}
+        </section>
+      </div>
+      <div class="pilha">
+        <section class="cartao">
+          <div class="cartao-topo"><div><h2>Tarefas em segundo plano</h2><p>Radar, cenários e envios ao YouTube.</p></div></div>
+          ${m.tarefas.length ? `<div class="lista">${m.tarefas.map((t) => `<div class="lista-item">
+            <div class="corpo"><strong>${esc(t.rotulo)}</strong><span class="dica">${relativo(t.inicio)}${t.erro ? ` · <span class="erro-txt">${esc(t.erro)}</span>` : ''}</span></div>
+            <span class="tag ${t.estado === 'pronto' ? 'verde' : t.estado === 'falhou' ? 'vermelha' : 'amarela'}">${t.estado === 'rodando' ? '<span class="ponto"></span>' : ''}${esc(t.estado)}</span></div>`).join('')}</div>`
+            : '<p class="dica">Nenhuma tarefa desde que o estúdio ligou.</p>'}
+        </section>
+        <section class="cartao">
+          <div class="cartao-topo"><div><h2>Uso de disco</h2><p>Pastas dentro de <code>dados/</code></p></div></div>
+          ${m.disco.pastas.map((p) => `<div class="medidor"><span>${esc(p.nome)}</span><div class="barra fina azul"><i style="width:${100 * p.mb / maxMb}%"></i></div><span>${p.mb >= 1024 ? (p.mb / 1024).toFixed(1) + ' GB' : p.mb + ' MB'}</span></div>`).join('')}
+          <p class="dica" style="margin:10px 0 0">${m.disco.livre_gb} GB livres de ${m.disco.disco_gb} GB no disco.</p>
+        </section>
+        <section class="cartao">
+          <h2 style="margin-bottom:12px">Sistema</h2>
+          <dl class="info-linhas">
+            <dt>Ligado em</dt><dd>${quando(s.ligado_em)}</dd>
+            <dt>Pasta</dt><dd><code>${esc(s.pasta)}</code></dd>
+            <dt>Python</dt><dd>${esc(s.python)}</dd>
+            <dt>ffmpeg</dt><dd>${s.ffmpeg ? '<span class="estado ok">encontrado</span>' : '<span class="estado falta">não encontrado</span>'}</dd>
+          </dl>
+          <a class="btn p" href="/api/docs" target="_blank" rel="noopener" style="margin-top:14px">${ic('externo', 'p')}Documentação da API</a>
+        </section>
+      </div>
+    </div>`;
+}
+
+// =========================================================================
+// Tela: Ajustes
+// =========================================================================
+
+const AJUSTES = { aba: 'provedores' };
+
+async function telaAjustes() {
+  tela.innerHTML = `
+    <header class="cabeca">
+      <div><h1>Ajustes</h1><p>Provedores testados na hora, horários do canal, chaves de API e opções de produção.</p></div>
+      <div class="acoes"><button class="btn" data-acao="retestar">${ic('girar', 'p')}Testar de novo</button></div>
+    </header>
+    <div class="abas" role="tablist">
+      ${[['provedores', 'Provedores', 'pulso'], ['canal', 'Canal e agenda', 'calendario'], ['chaves', 'Chaves', 'engrenagem'], ['producao', 'Produção', 'claquete'], ['diagnostico', 'Diagnóstico', 'info']]
+        .map(([k, n, i]) => `<button role="tab" data-aba-aj="${k}" aria-selected="${AJUSTES.aba === k}">${ic(i, 'p')}${n}</button>`).join('')}
+    </div>
+    <div id="aj-corpo"><p class="carregando">Testando o que está funcionando…</p></div>`;
+  $('.abas', tela).onclick = (e) => {
+    const b = e.target.closest('[data-aba-aj]');
+    if (!b) return;
+    AJUSTES.aba = b.dataset.abaAj;
+    $$('.abas [data-aba-aj]', tela).forEach((x) => x.setAttribute('aria-selected', String(x === b)));
+    desenharAjustes();
+  };
+  const [cfg, diag] = await Promise.all([api('/ajustes'), api('/diagnostico')]);
+  AJUSTES.cfg = cfg; AJUSTES.diag = diag;
+  desenharAjustes();
+}
+ACOES['retestar'] = () => telaAjustes();
+
+const SELO = { ok: '<span class="estado ok">funciona</span>', aviso: '<span class="estado aviso">atenção</span>', falta: '<span class="estado falta">indisponível</span>' };
+
+function desenharAjustes() {
+  const corpo = $('#aj-corpo');
+  const { cfg, diag } = AJUSTES;
+  if (!corpo || !cfg) return;
+  const salvarAj = (chave) => `<button class="btn primario" data-acao="salvar-ajuste" data-grupo="${chave}">Salvar</button>`;
+
+  if (AJUSTES.aba === 'provedores') {
+    const grupo = (chave, g, extra = '') => {
+      const atual = g.itens.find((i) => i.id === g.escolhido);
+      const reserva = g.itens.find((i) => i.id === 'reserva');
+      return `<section class="cartao">
+        <div class="cartao-topo"><div><h2>${esc(g.titulo)}</h2><p>${g.itens.filter((i) => i.usavel).length} opção(ões) disponível(eis)</p></div>
+          ${atual && !atual.usavel ? '<span class="tag vermelha">o escolhido não está disponível</span>' : ''}</div>
+        <div class="lista">${g.itens.filter((i) => i.id !== 'reserva').map((i) => `
+          <label class="lista-item" style="cursor:${i.usavel ? 'pointer' : 'not-allowed'};opacity:${i.usavel ? 1 : .65}">
+            <input type="radio" name="prov-${chave}" value="${esc(i.id)}" ${i.id === g.escolhido ? 'checked' : ''} ${i.usavel ? '' : 'disabled'} style="width:auto;min-height:0">
+            <div class="corpo"><strong>${esc(i.nome)}</strong><span class="dica">${esc(i.detalhe)}</span></div>${SELO[i.estado] || ''}
+          </label>`).join('')}</div>
+        ${reserva ? `<p class="dica">Reserva automática: ${esc(reserva.detalhe)}</p>` : ''}
+        ${extra}
+        <div style="margin-top:12px">${salvarAj(chave)}</div>
+      </section>`;
+    };
+    const extraRoteiro = `
+      <div class="linha-campos" style="margin-top:14px">
+        <div class="campo"><label for="rmod">Modelo (opcional)</label><input id="rmod" value="${esc(cfg.roteiro.modelo || '')}" placeholder="vazio = padrão de cada um"></div>
+        <div class="campo"><label for="rmarcas">Nome de marca no tema</label><select id="rmarcas">
+          <option value="nao"${!cfg.roteiro.permitir_marcas ? ' selected' : ''}>Trocar pelo clichê (seguro)</option>
+          <option value="sim"${cfg.roteiro.permitir_marcas ? ' selected' : ''}>Manter o nome (assumo o risco)</option></select></div>
+      </div>`;
+    corpo.innerHTML = `
+      ${diag.problemas ? alerta('erro', 'alerta', `<b>${diag.problemas} provedor(es) escolhido(s) não está(ão) disponível(eis).</b> O estúdio usa a reserva automática enquanto isso.`) : ''}
+      <div class="grade grade-3" style="align-items:start">
+        ${grupo('roteiro', diag.grupos.roteiro, extraRoteiro)}
+        ${grupo('voz', diag.grupos.voz)}
+        ${grupo('imagem', diag.grupos.imagem)}
+      </div>`;
+    return;
+  }
+
+  if (AJUSTES.aba === 'canal') {
+    const c = cfg.canal;
+    const dias = [['seg', 'Seg'], ['ter', 'Ter'], ['qua', 'Qua'], ['qui', 'Qui'], ['sex', 'Sex'], ['sab', 'Sáb'], ['dom', 'Dom']];
+    corpo.innerHTML = `<section class="cartao" style="max-width:720px">
+      <h2 style="margin-bottom:14px">Canal e agenda</h2>
+      <div class="linha-campos">
+        <div class="campo"><label for="c-nome">Nome do canal</label><input id="c-nome" value="${esc(c.nome)}"></div>
+        <div class="campo"><label for="c-publico">Público (idade)</label><input id="c-publico" value="${esc(c.publico)}"></div>
+      </div>
+      <div class="linha-campos">
+        <div class="campo"><label for="c-short">Horário do Short (todo dia)</label><input type="time" id="c-short" value="${esc(c.horario_short)}"></div>
+        <div class="campo"><label for="c-longo">Horário do longo</label><input type="time" id="c-longo" value="${esc(c.hora_longo)}"></div>
+        <div class="campo"><label for="c-fila">Fila mínima (dias)</label><input type="number" min="1" max="60" id="c-fila" value="${c.fila_minima_dias}"></div>
+      </div>
+      <div class="campo"><span class="rotulo">Dias do vídeo longo</span>
+        <div class="acoes" id="c-dias">${dias.map(([k, n]) => `<label class="tag" style="height:30px;padding:0 12px;cursor:pointer"><input type="checkbox" value="${k}" ${c.dias_longo.includes(k) ? 'checked' : ''} style="width:auto;min-height:0;margin:0 4px 0 0">${n}</label>`).join('')}</div></div>
+      <div style="margin:6px 0 18px">${interruptor('c-criancas', 'Feito para crianças (YouTube Kids)', c.feito_para_criancas)}
+        <p class="dica" style="margin:6px 0 0">Deixe desligado: o canal é para 10–16 anos. Ligado, o YouTube corta comentários e anúncios personalizados.</p></div>
+      ${salvarAj('canal')}
+    </section>`;
+    return;
+  }
+
+  if (AJUSTES.aba === 'chaves') {
+    const seg = cfg._segredos;
+    const chave = (nome, rotulo, dica) => `<div class="lista-item" style="flex-wrap:wrap;align-items:flex-start">
+      <div class="corpo" style="min-width:220px"><strong>${rotulo} ${seg[nome] ? '<span class="estado ok" style="margin-left:6px">guardada</span>' : '<span class="estado falta" style="margin-left:6px">não configurada</span>'}</strong><span class="dica" style="white-space:normal">${dica}</span></div>
+      <div class="acoes" style="flex:1;min-width:240px;flex-wrap:nowrap"><input id="k-${nome}" type="password" placeholder="${seg[nome] ? '•••••••• (trocar)' : 'colar a chave'}" autocomplete="off">
+      <button class="btn p" data-acao="guardar-chave" data-nome="${nome}">Guardar</button></div></div>`;
+    corpo.innerHTML = `<section class="cartao" style="max-width:860px">
+      <div class="cartao-topo"><div><h2>Chaves de API</h2><p>Ficam no cofre do Windows (serviço <code>e-se-fosse</code>), nunca em arquivo. Depois de formatar o PC, é preciso guardar de novo.</p></div></div>
+      <div class="lista">
+        ${chave('gemini', 'Google Gemini', 'Faz desenhos e roteiros. Precisa de cobrança ativa no AI Studio.')}
+        ${chave('anthropic', 'Anthropic', 'Só se o roteirista for “Anthropic API”.')}
+        ${chave('elevenlabs', 'ElevenLabs', 'Só se a voz for ElevenLabs. O plano grátis não permite uso comercial.')}
+        ${chave('voicestudio', 'VoiceStudio', 'Só se o seu VoiceStudio local pedir chave.')}
+      </div>
+      ${alerta('info', 'youtube', 'O YouTube não usa chave: salve a credencial OAuth (App para computador) como <code>dados/youtube-client.json</code> e autorize no primeiro envio.')}
+    </section>`;
+    return;
+  }
+
+  if (AJUSTES.aba === 'producao') {
+    corpo.innerHTML = `<section class="cartao" style="max-width:760px">
+      <h2 style="margin-bottom:14px">Produção</h2>
+      <div style="margin-bottom:16px">${interruptor('p-fala', 'Um desenho por fala (diretor de cena)', cfg.imagem.dirigir_por_fala !== false)}
+        <p class="dica" style="margin:6px 0 0">Cada fala ganha o desenho da ação (comer a banana, apontar). Desligado, as falas usam as poses do kit: custa bem menos.</p></div>
+      <div class="cartao" style="box-shadow:none;background:var(--superficie-2);margin-bottom:16px">
+        <span class="sobre">Desenho grátis primeiro, Gemini só de reserva</span>
+        <div style="margin-bottom:12px">${interruptor('p-reserva', 'Usar o Gemini (pago) quando o desenho local falhar', cfg.imagem.gemini_reserva !== false)}
+          <p class="dica" style="margin:6px 0 0">Desligado, a fala usa a pose do kit em vez de gastar. O vídeo sai do mesmo jeito.</p></div>
+        <div class="campo" style="margin:0;max-width:280px"><label for="p-limite">Limite de imagens pagas por dia</label>
+          <input type="number" min="0" max="500" id="p-limite" value="${Number(cfg.imagem.limite_diario_gemini ?? 40)}">
+          <span class="dica">0 = sem limite. Gemini 3 Pro ≈ US$ 0,13 por imagem; o kit usa o Flash, ≈ US$ 0,07.</span></div>
+      </div>
+      <div class="campo"><label for="p-estilo">Estilo do desenho (prompt base, em inglês)</label><textarea id="p-estilo" rows="4">${esc(cfg.imagem.estilo || '')}</textarea></div>
+      <div class="linha-campos">
+        <div class="campo"><label for="p-comfy">Endereço do ComfyUI</label><input id="p-comfy" value="${esc(cfg.imagem.comfyui_url || '')}"></div>
+        <div class="campo"><label for="p-voz">Endereço do VoiceStudio</label><input id="p-voz" value="${esc(cfg.voz.base_url || '')}"></div>
+      </div>
+      <div class="campo"><label for="p-modvoz">Modelo de voz no VoiceStudio</label><input id="p-modvoz" value="${esc(cfg.voz.modelo || '')}">
+        <span class="dica">Use Chatterbox pt-BR (MIT) ou Qwen3-TTS (Apache 2.0). OmniVoice, F5-TTS e XTTS são bloqueados: licença não comercial.</span></div>
+      ${salvarAj('producao')}
+    </section>`;
+    return;
+  }
+
+  // ---------------------------------------------------------------- diagnóstico
+  const lista = (g) => `<section class="cartao"><h2 style="margin-bottom:10px">${esc(g.titulo)}</h2>
+    <div class="lista">${g.itens.map((i) => `<div class="lista-item"><div class="corpo"><strong>${esc(i.nome)}</strong><span class="dica" style="white-space:normal">${esc(i.detalhe)}</span></div>${SELO[i.estado] || ''}</div>`).join('')}</div></section>`;
+  corpo.innerHTML = `<div class="grade grade-2" style="align-items:start">${lista(diag.grupos.producao)}${lista(diag.grupos.youtube)}</div>`;
+}
+
+ACOES['salvar-ajuste'] = async (b) => {
+  const g = b.dataset.grupo;
+  let dados = {};
+  if (['roteiro', 'voz', 'imagem'].includes(g)) {
+    const marcado = $(`input[name="prov-${g}"]:checked`);
+    dados[g] = { provedor: marcado ? marcado.value : undefined };
+    if (g === 'roteiro') { dados.roteiro.modelo = $('#rmod').value.trim(); dados.roteiro.permitir_marcas = $('#rmarcas').value === 'sim'; }
+  } else if (g === 'canal') {
+    dados = { canal: {
+      nome: $('#c-nome').value.trim(), publico: $('#c-publico').value.trim(),
+      horario_short: $('#c-short').value, hora_longo: $('#c-longo').value,
+      fila_minima_dias: Number($('#c-fila').value) || 7,
+      dias_longo: $$('#c-dias input:checked').map((i) => i.value),
+      feito_para_criancas: $('#c-criancas').checked,
+    } };
+  } else if (g === 'producao') {
+    dados = {
+      imagem: {
+        dirigir_por_fala: $('#p-fala').checked, estilo: $('#p-estilo').value.trim(), comfyui_url: $('#p-comfy').value.trim(),
+        gemini_reserva: $('#p-reserva').checked, limite_diario_gemini: Math.max(0, Number($('#p-limite').value) || 0),
+      },
+      voz: { base_url: $('#p-voz').value.trim(), modelo: $('#p-modvoz').value.trim() },
+    };
+  }
+  if (await ocupado(b, () => api('/ajustes', { metodo: 'PUT', corpo: { dados } }), 'salvando…')) {
+    avisar('Salvo.', 'bom');
+    telaAjustes();
+  }
+};
+ACOES['guardar-chave'] = async (b) => {
+  const nome = b.dataset.nome;
+  const valor = $(`#k-${nome}`).value.trim();
+  if (!valor) return avisar('Cole a chave antes de guardar.', 'erro');
+  if (await ocupado(b, () => api('/ajustes/segredo', { metodo: 'PUT', corpo: { nome, valor } }))) {
+    avisar(`Chave ${nome} guardada no cofre.`, 'bom');
+    telaAjustes();
+  }
+};
+
+// =========================================================================
+// Roteador
+// =========================================================================
+
+const ROTAS = {
+  '': telaInicio, ideias: telaIdeias, episodios: telaEpisodios, agenda: telaAgenda,
+  galeria: telaGaleria, elenco: telaElenco, som: telaSom, monitor: telaMonitor, ajustes: telaAjustes,
+};
+
+async function navegar() {
+  const partes = location.hash.replace(/^#\/?/, '').split('/');
+  const rota = ROTAS[partes[0]] ? partes[0] : '';
+  const mudouTela = rota !== GLOBAL.rota || !tela.innerHTML;
+  // abrir o episódio pela URL (#/episodios/12) sem recarregar a lista
+  if (!mudouTela && rota === 'episodios' && partes[1]) {
+    if (!(GAVETA.tipo === 'episodio' && GAVETA.id === Number(partes[1]))) abrirEpisodio(Number(partes[1]));
+    return;
+  }
+  if (!mudouTela) return;
+  pararRelogios();
+  if (GAVETA.tipo) fecharGaveta();
+  GLOBAL.rota = rota;
+  montarMenu();
+  $('#lateral').classList.remove('aberta');
+  tela.innerHTML = '<p class="carregando">Carregando…</p>';
+  window.scrollTo(0, 0);
+  try {
+    if (rota === 'episodios') await telaEpisodios(partes[1] ? Number(partes[1]) : null);
+    else await ROTAS[rota]();
+  } catch (e) {
+    tela.innerHTML = alerta('erro', 'alerta', `<b>Não consegui abrir esta tela.</b> ${esc(e.message)}<div class="acoes" style="margin-top:10px"><button class="btn p" data-acao="recarregar">Tentar de novo</button></div>`);
+  }
+}
+
+function recarregarTelaAtual() {
+  pararRelogios();
+  const fn = ROTAS[GLOBAL.rota] || telaInicio;
+  Promise.resolve(fn()).catch((e) => avisar(e.message, 'erro'));
+}
+
+// =========================================================================
+// Início
+// =========================================================================
+
+$('#abrir-menu').innerHTML = ic('menu');
+$('#abrir-menu').onclick = () => $('#lateral').classList.toggle('aberta');
+aplicarTema();
+matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', aplicarTema);
+window.addEventListener('hashchange', navegar);
+navegar();
+batimento();
+setInterval(batimento, 3000);

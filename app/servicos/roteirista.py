@@ -1,0 +1,482 @@
+"""O roteirista do canal: a IA escreve o episódio inteiro e decide tudo.
+
+Dado um tema (ou nem isso), devolve o roteiro pronto no formato que o produtor
+consome: cenas, falas, elenco, câmera, cenário, palavra-chave, onomatopeia,
+pergunta ao público, gancho e as três capas.
+
+Dois caminhos, escolhidos em Ajustes:
+  cli  roda `claude -p` e usa a assinatura que você já paga (padrão)
+  api  usa a chave da Anthropic
+"""
+from __future__ import annotations
+
+import asyncio
+import json
+import re
+import shutil
+import subprocess
+from pathlib import Path
+from typing import Any
+
+from .. import config
+
+CENARIOS_VALIDOS = ["sala-de-aula", "corredor-escola", "recreio", "rua", "casa", "quarto", "praca"]
+EMOCOES = ["neutro", "feliz", "panico", "surpresa", "triste", "bravo", "empolgado"]
+CAMERAS = ["close", "medio", "aberto"]
+
+
+class ErroRoteiro(RuntimeError):
+    pass
+
+
+# --------------------------------------------------------------------------- #
+# As regras do canal, que a IA tem de seguir
+# --------------------------------------------------------------------------- #
+
+REGRAS = """\
+REGRAS DO CANAL (obrigatórias)
+- Público de 10 a 16 anos. Português do Brasil, frases curtas, linguagem de escola.
+- Humor leve. Sem violência, sem palavrão, sem susto, sem tema adulto.
+- NUNCA incentivar compra nem pedir dinheiro (nada de "me dá dinheiro", "compra isso").
+- Nenhuma marca registrada na fala nem na descrição visual. Nada de logo ou arte oficial.
+- Mostrar, não narrar: pelo menos 60% das falas são de personagens, não do narrador.
+- O primeiro quadro é um rosto reagindo, com o título por cima, e dura no máximo 1 segundo.
+- A primeira fala entra em seguida, sem cartela longa: o vídeo tem de começar acontecendo.
+- O título do feed ("titulo_feed") é a SITUAÇÃO, sem começar com "E se":
+  "Seu professor repete a mesma frase? Ele é um NPC."
+- Nada de "inscreva-se" no meio do vídeo.
+- Cada cena tem no máximo 3 personagens e no máximo 3 falas.
+- Cada fala tem no máximo 14 palavras: é legenda na tela.
+- Toda fala tem uma ação física visível no campo "acao_visual" (em INGLÊS, até
+  12 palavras): "eating a banana", "pointing at the door", "falling backwards".
+  Se o personagem come uma banana, ele aparece COMENDO a banana, não só falando.
+  Comece pelo verbo, um destes quando der: eating, drinking, running, jumping,
+  falling, shaking, laughing, crying, sleeping, pointing, hiding, grabbing,
+  writing, throwing, pushing, hugging, dancing, shouting. A ação é DESTA fala e
+  deste personagem — nunca copie a descrição da cena.
+- A mascote Bolinha (vira-lata) aparece em pelo menos uma cena. Ela só late: "Au au!", "Au… plim!".
+- A última cena é a virada da piada e tem "piada": true.
+- Termina com pergunta ao público de resposta de uma palavra, e gancho do próximo episódio.
+"""
+
+ESTRUTURA = """\
+Responda SOMENTE com um JSON válido, sem comentário e sem texto fora do JSON:
+
+{
+  "titulo": "E se ... ?",
+  "titulo_feed": "a SITUAÇÃO em uma frase, sem começar com 'E se'",
+  "pilar": "Escola|Família|Jogo|Brasil|Sátira",
+  "mascote": "Bolinha",
+  "hud_rotulo": "PALAVRA CURTA EM MAIÚSCULA que conte o progresso",
+  "quadro0": {"texto": "TÍTULO CURTO EM MAIÚSCULA", "personagem": "<nome>",
+              "emocao": "panico", "duracao": 0.9},
+  "cenas": [
+    {"id": 1,
+     "cenario": "<um de: %(cenarios)s>",
+     "hora": "dia|tarde|roxo|noite",
+     "camera": "close|medio|aberto",
+     "descricao_visual": "o que acontece na cena, uma frase em português",
+     "arte": [{"personagem": "<nome>",
+               "desenho": "IN ENGLISH: how this character looks in this scene, including "
+                          "any transformation the story gives them (three arms, castle "
+                          "towers on the shoulders, a door on the belly) and the objects "
+                          "they carry. One sentence."}],
+     "personagens": [{"nome": "<nome>", "emocao": "<um de: %(emocoes)s>"}],
+     "falas": [{"personagem": "<nome>", "texto": "fala curta",
+                "emocao": "<emoção>",
+                "acao_visual": "o que o corpo faz, em INGLÊS: eating a banana"}],
+     "resolvidos": 0,
+     "palavra_chave": "ATÉ 3 PALAVRAS (opcional)",
+     "onomatopeia": "PUF! (opcional)",
+     "piada": false}
+  ],
+  "pergunta": "pergunta ao público de uma palavra",
+  "comentario": "Comenta XXX",
+  "gancho": "Próximo: e se ...?",
+  "capas": [{"texto": "ATÉ 4 PALAVRAS", "personagem": "<nome>"}],
+  "hashtags": ["#animação", "#escola", "#humor"],
+  "novos_personagens": [
+    {"nome": "<nome novo>", "papel": "<papel curto>",
+     "descricao": "<personalidade em uma frase>",
+     "nunca_faz": "<limite do personagem>",
+     "bordoes": "<fala típica>",
+     "prompt_arte": "<aparência em INGLÊS, para desenhar>"}
+  ]
+}
+
+O campo "arte" diz COMO o personagem está na cena; "acao_visual" diz o que ele FAZ
+em cada fala. O desenho de cada fala junta os dois. Regras do "arte":
+- Uma entrada por personagem que APARECE na cena, no máximo 2.
+- Escreva em INGLÊS, porque é o que o desenhista entende.
+- Descreva o personagem SOZINHO. Nunca cite outro personagem ali: cada um é
+  desenhado separado.
+- Se a história transforma o personagem, DIGA ISSO: "with three arms", "with small
+  castle towers growing from his shoulders", "with a locker door on his back".
+  Sem isso o desenho sai com dois braços e a piada se perde.
+- Liste os objetos: "holding a black cauldron with green potion".
+- Nunca escreva o nome de um personagem nosso em "desenho" nem em "acao_visual":
+  o desenhista entende "Tucano" como o pássaro tucano.
+
+Se a história precisar de alguém que NÃO está no elenco, declare em "novos_personagens"
+(no máximo 2 por episódio) e use o nome normalmente nas cenas. O painel cadastra,
+desenha e dá voz automaticamente. Se não precisar, deixe a lista vazia.
+""" % {"cenarios": "|".join(CENARIOS_VALIDOS), "emocoes": "|".join(EMOCOES)}
+
+
+# Sátira é permitida, mas tem limite. Estas regras mantêm a paródia do lado seguro:
+# zoamos a SITUAÇÃO conhecida, nunca a obra em si.
+REGRAS_SATIRA = """\
+REGRAS DA SÁTIRA (obrigatórias, para não tomar bloqueio de direitos autorais)
+- Satirize o CLICHÊ, nunca a obra. Vale "o escolhido que descobre que tem poderes",
+  "o herói que corre do dinossauro", "o grupo preso numa casa assombrada".
+- NUNCA escreva o nome do filme, da série ou do jogo. Nem no título, nem na fala.
+- NUNCA use personagem de outra obra. Quem vive a cena é SEMPRE o nosso elenco.
+- NUNCA descreva o visual característico de uma obra (uniforme, logo, nave, arma icônica).
+- NUNCA copie fala famosa. Escreva uma fala nova com o mesmo espírito.
+- O ambiente é o nosso: escola, rua, casa. O clichê invade o nosso mundo.
+- Exemplo bom: "E se a sala de aula virasse um filme de zumbi?" com a Dona Sônia
+  trancando a porta com carteira. Exemplo ruim: citar o nome de uma série de zumbi.
+"""
+
+
+def _ficha_elenco(personagens: list[dict[str, Any]]) -> str:
+    linhas = []
+    for p in personagens:
+        linhas.append(
+            f"- {p['nome']} ({p.get('papel','')}): {p.get('descricao','')} "
+            f"Bordões: {p.get('bordoes','')} Nunca: {p.get('nunca_faz','')}")
+    return "\n".join(linhas)
+
+
+def montar_prompt(tema: str, personagens: list[dict[str, Any]], *,
+                  pilar: str = "Escola", cenas: int = 5, tipo: str = "short",
+                  anteriores: list[str] | None = None) -> str:
+    if tipo == "longo":
+        forma = (
+            f"Escreva um VÍDEO LONGO de 5 a 6 minutos, com {cenas} cenas.\n"
+            "Formato: uma história guarda-chuva com mini-histórias dentro.\n"
+            "- Um objetivo que só se resolve no fim e um prazo que aperta.\n"
+            "- Cada mini-história é um capítulo: use o campo \"capitulo\" com o nome dele "
+            "em cada cena (cenas do mesmo capítulo repetem o nome).\n"
+            "- Coisas de um capítulo voltam nos seguintes e resolvem o final.\n"
+            "- O campo \"resolvidos\" sobe a cada capítulo concluído.")
+    else:
+        forma = (
+            f"Escreva um SHORT de 40 a 55 segundos, com {cenas} cenas.\n"
+            "- A cena 1 é o gancho: a confusão já começou.\n"
+            "- A última cena é a virada da piada.")
+
+    historico = ""
+    if anteriores:
+        historico = ("\nEpisódios que já existem (não repita o tema e, se puder, "
+                     "cite um deles de passagem):\n- " + "\n- ".join(anteriores[:10]))
+
+    pedido = tema.strip() or "Escolha você um tema bom, no pilar indicado."
+    extra = REGRAS_SATIRA if pilar.lower().startswith("sátira") or pilar.lower().startswith("satira") else ""
+    return (
+        f"Você é o roteirista do canal de desenho animado \"E Se Fosse?\".\n\n"
+        f"{REGRAS}\n{extra}\n"
+        f"ELENCO DISPONÍVEL (use só estes nomes):\n{_ficha_elenco(personagens)}\n"
+        f"{historico}\n\n"
+        f"PILAR: {pilar}\nTEMA: {pedido}\n\n{forma}\n\n{ESTRUTURA}")
+
+
+# --------------------------------------------------------------------------- #
+# Os dois caminhos
+# --------------------------------------------------------------------------- #
+
+def _extrair_json(texto: str) -> dict:
+    texto = (texto or "").strip()
+    if texto.startswith("```"):
+        texto = re.sub(r"^```[a-zA-Z]*\n?|\n?```$", "", texto).strip()
+    ini, fim = texto.find("{"), texto.rfind("}")
+    if ini < 0 or fim <= ini:
+        raise ErroRoteiro(f"A resposta não trouxe JSON: {texto[:200]}")
+    try:
+        return json.loads(texto[ini:fim + 1])
+    except json.JSONDecodeError as erro:
+        raise ErroRoteiro(f"JSON inválido: {erro}") from erro
+
+
+async def _pelo_cli(prompt: str, modelo: str) -> dict:
+    executavel = shutil.which("claude")
+    if not executavel:
+        raise ErroRoteiro("O comando `claude` não está no PATH. "
+                          "Use o provedor 'api' em Ajustes, ou instale o Claude Code.")
+    proc = await asyncio.create_subprocess_exec(
+        executavel, "-p", prompt, "--model", modelo,
+        stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
+    saida, erro = await proc.communicate()
+    if proc.returncode != 0:
+        raise ErroRoteiro(f"claude -p falhou: {erro.decode('utf-8', 'ignore')[:300]}")
+    return _extrair_json(saida.decode("utf-8", "ignore"))
+
+
+async def _pelo_gemini(prompt: str, modelo: str) -> dict:
+    """Usa a mesma chave do Gemini que já desenha. Sai bem mais barato que o Claude."""
+    chave = config.segredo("gemini")
+    if not chave:
+        raise ErroRoteiro("Falta a chave do Gemini. Ajustes › Chaves.")
+    try:
+        from google import genai
+        from google.genai import types
+    except ImportError as erro:
+        raise ErroRoteiro("pip install google-genai") from erro
+
+    cliente = genai.Client(api_key=chave)
+    try:
+        r = await asyncio.to_thread(
+            cliente.models.generate_content,
+            model=modelo,
+            contents=prompt,
+            config=types.GenerateContentConfig(
+                response_mime_type="application/json",
+                temperature=1.0,
+                max_output_tokens=8192))
+    except Exception as erro:
+        raise ErroRoteiro(f"Gemini falhou: {str(erro)[:200]}") from erro
+    return _extrair_json(r.text or "")
+
+
+async def _pela_api(prompt: str, modelo: str) -> dict:
+    chave = config.segredo("anthropic")
+    if not chave:
+        raise ErroRoteiro("Falta a chave da Anthropic. Ajustes › Chaves.")
+    try:
+        from anthropic import AsyncAnthropic
+    except ImportError as erro:
+        raise ErroRoteiro("pip install anthropic") from erro
+    cliente = AsyncAnthropic(api_key=chave)
+    r = await cliente.messages.create(
+        model=modelo, max_tokens=8000,
+        messages=[{"role": "user", "content": prompt}])
+    return _extrair_json("".join(b.text for b in r.content if getattr(b, "text", None)))
+
+
+# --------------------------------------------------------------------------- #
+# Conferência: o painel não aceita roteiro fora das regras
+# --------------------------------------------------------------------------- #
+
+PROIBIDO = [
+    (r"\broblox\b", "cita marca registrada"),
+    (r"\bminecraft\b", "cita marca registrada"),
+    (r"\bfortnite\b", "cita marca registrada"),
+    (r"inscrev", "pede inscrição no meio do vídeo"),
+    (r"\bme d[áa] (dinheiro|grana|pix|robux)", "pede dinheiro"),
+    (r"\bcompr[ae]\b.*\bagora\b", "incentiva compra"),
+]
+
+
+def _sem_nomes(texto: str, nomes_validos: set[str]) -> str:
+    """Tira os nomes do elenco de um texto que vai para o desenhista.
+
+    O nome de um personagem nosso dentro do prompt vira bicho: "Tucano" virava
+    um tucano de verdade na imagem.
+    """
+    for nome in nomes_validos:
+        texto = re.sub(rf"\b{re.escape(nome)}\b", "the other kid", texto,
+                       flags=re.IGNORECASE)
+    return texto
+
+
+def conferir(roteiro: dict, nomes_validos: set[str]) -> dict[str, Any]:
+    """Confere e conserta o que dá. Devolve o relatório."""
+    avisos: list[str] = []
+    erros: list[str] = []
+
+    for campo in ("titulo", "cenas"):
+        if not roteiro.get(campo):
+            erros.append(f"falta o campo {campo}")
+    if erros:
+        return {"ok": False, "erros": erros, "avisos": avisos}
+
+    texto_todo = json.dumps(roteiro, ensure_ascii=False).lower()
+    for padrao, motivo in PROIBIDO:
+        if re.search(padrao, texto_todo):
+            erros.append(motivo)
+
+    falas_personagem = falas_narrador = sem_acao = 0
+    tem_mascote = False
+    for i, cena in enumerate(roteiro["cenas"], 1):
+        cena.setdefault("id", i)
+        if cena.get("cenario") not in CENARIOS_VALIDOS:
+            avisos.append(f"cena {cena['id']}: cenário trocado para sala-de-aula")
+            cena["cenario"] = "sala-de-aula"
+        if cena.get("camera") not in CAMERAS:
+            cena["camera"] = "medio"
+        if cena.get("hora") not in ("dia", "tarde", "roxo", "noite"):
+            cena["hora"] = "dia"
+
+        elenco_cena = []
+        for p in cena.get("personagens", []):
+            nome = p.get("nome") if isinstance(p, dict) else p
+            if nome in nomes_validos:
+                emo = (p.get("emocao") if isinstance(p, dict) else None) or "neutro"
+                elenco_cena.append({"nome": nome, "emocao": emo if emo in EMOCOES else "neutro"})
+            else:
+                avisos.append(f"cena {cena['id']}: personagem desconhecido '{nome}' removido")
+        cena["personagens"] = elenco_cena[:3]
+
+        falas = []
+        for fala in cena.get("falas", []):
+            nome = fala.get("personagem")
+            if nome not in nomes_validos:
+                avisos.append(f"cena {cena['id']}: fala de '{nome}' removida")
+                continue
+            texto = " ".join(str(fala.get("texto", "")).split())
+            if len(texto.split()) > 16:
+                texto = " ".join(texto.split()[:16]) + "…"
+                avisos.append(f"cena {cena['id']}: fala encurtada")
+            if not texto:
+                continue
+            if nome.lower() == "narrador":
+                falas_narrador += 1
+            else:
+                falas_personagem += 1
+            if nome == roteiro.get("mascote"):
+                tem_mascote = True
+            # A ação desta fala vem escrita da IA: guardar é o que impede o
+            # diretor de reinventar (e errar) a ação em cada vídeo novo.
+            acao = _sem_nomes(" ".join(str(fala.get("acao_visual") or "").split()),
+                              nomes_validos)
+            if len(acao.split()) > 20:
+                acao = " ".join(acao.split()[:20])
+                avisos.append(f"cena {cena['id']}: acao_visual encurtada")
+            sem_acao += not acao
+            limpa = {"personagem": nome, "texto": texto,
+                     "emocao": fala.get("emocao", "neutro")}
+            if acao:
+                limpa["acao_visual"] = acao
+            falas.append(limpa)
+            # quem fala precisa estar em cena
+            if nome not in [p["nome"] for p in cena["personagens"]]:
+                if len(cena["personagens"]) < 3:
+                    cena["personagens"].append({"nome": nome, "emocao": "neutro"})
+        cena["falas"] = falas[:3]
+
+        # Como cada personagem está nesta cena (transformação, objetos). Junta-se
+        # à acao_visual de cada fala na hora de desenhar.
+        arte_ok = []
+        for item in (cena.get("arte") or [])[:2]:
+            quem = (item or {}).get("personagem")
+            desenho = " ".join(str((item or {}).get("desenho", "")).split())
+            if quem in nomes_validos and desenho:
+                arte_ok.append({"personagem": quem,
+                                "desenho": _sem_nomes(desenho, nomes_validos)[:400]})
+        cena["arte"] = arte_ok
+
+        if cena.get("palavra_chave"):
+            cena["palavra_chave"] = " ".join(str(cena["palavra_chave"]).split()[:3]).upper()
+
+    if sem_acao:
+        avisos.append(f"{sem_acao} fala(s) sem acao_visual: o diretor vai deduzir")
+
+    total = falas_personagem + falas_narrador
+    if total and falas_personagem / total < 0.6:
+        avisos.append(f"narrador fala demais ({falas_narrador} de {total})")
+    if not tem_mascote and roteiro.get("mascote"):
+        avisos.append("a mascote não aparece em nenhuma fala")
+    if not any(c.get("piada") for c in roteiro["cenas"]):
+        roteiro["cenas"][-1]["piada"] = True
+        avisos.append("marquei a última cena como a da piada")
+    if not roteiro.get("pergunta"):
+        avisos.append("sem pergunta ao público")
+    if not roteiro.get("gancho"):
+        avisos.append("sem gancho do próximo")
+    roteiro.setdefault("capas", [{"texto": roteiro["titulo"].upper()[:28]}])
+    if not roteiro.get("titulo_feed"):
+        roteiro["titulo_feed"] = roteiro["titulo"]
+        avisos.append("sem titulo_feed: usei o título de marca")
+    if not roteiro.get("hashtags"):
+        roteiro["hashtags"] = ["#animação", "#escola", "#humor"]
+    roteiro["hashtags"] = [str(h).strip() for h in roteiro["hashtags"] if str(h).strip()][:5]
+
+    return {"ok": not erros, "erros": erros, "avisos": avisos,
+            "falas_personagem": falas_personagem, "falas_narrador": falas_narrador}
+
+
+# --------------------------------------------------------------------------- #
+# Entrada
+# --------------------------------------------------------------------------- #
+
+def novos_personagens(roteiro: dict, existentes: set[str]) -> list[dict[str, Any]]:
+    """Personagens que a história inventou e o painel precisa cadastrar."""
+    saida = []
+    for p in (roteiro.get("novos_personagens") or [])[:2]:
+        nome = str(p.get("nome", "")).strip()
+        if not nome or nome in existentes:
+            continue
+        saida.append({
+            "nome": nome,
+            "papel": str(p.get("papel", ""))[:80],
+            "descricao": str(p.get("descricao", ""))[:400],
+            "nunca_faz": str(p.get("nunca_faz", ""))[:200],
+            "bordoes": str(p.get("bordoes", ""))[:160],
+            "prompt_arte": str(p.get("prompt_arte", ""))[:400],
+        })
+    return saida
+
+
+MODELO_PADRAO = {
+    "cli": "claude-opus-5-5",
+    "api": "claude-opus-5-5",
+    "gemini": "gemini-3.8-flash",
+}
+
+
+async def _pedir(prompt: str) -> dict:
+    """Manda o prompt para o provedor escolhido em Ajustes."""
+    cfg = config.carregar()["roteiro"]
+    provedor = cfg.get("provedor", "cli")
+    modelo = cfg.get("modelo") or MODELO_PADRAO.get(provedor, "")
+    # modelo de um provedor não serve no outro: cai no padrão certo
+    if provedor == "gemini" and not modelo.startswith("gemini"):
+        modelo = MODELO_PADRAO["gemini"]
+    if provedor in ("cli", "api") and not modelo.startswith("claude"):
+        modelo = MODELO_PADRAO[provedor]
+
+    if provedor == "gemini":
+        return await _pelo_gemini(prompt, modelo)
+    if provedor == "api":
+        return await _pela_api(prompt, modelo)
+    return await _pelo_cli(prompt, modelo)
+
+
+async def escrever(tema: str, personagens: list[dict[str, Any]], *, pilar: str = "Escola",
+                   cenas: int = 5, tipo: str = "short",
+                   anteriores: list[str] | None = None,
+                   tentativas: int = 2) -> dict[str, Any]:
+    cfg = config.carregar()["roteiro"]
+    prompt = montar_prompt(tema, personagens, pilar=pilar, cenas=cenas,
+                           tipo=tipo, anteriores=anteriores)
+    nomes = {p["nome"] for p in personagens}
+    ultimo = ""
+    for n in range(tentativas):
+        try:
+            roteiro = await _pedir(prompt)
+        except ErroRoteiro as erro:
+            ultimo = str(erro)
+            continue
+        # os personagens que a história inventou passam a valer na conferência
+        inventados = novos_personagens(roteiro, nomes)
+        roteiro["novos_personagens"] = inventados
+        rel = conferir(roteiro, nomes | {p["nome"] for p in inventados})
+        if rel["ok"]:
+            roteiro["_revisao"] = rel
+            return roteiro
+        ultimo = "; ".join(rel["erros"])
+        prompt += f"\n\nA tentativa anterior foi recusada por: {ultimo}. Corrija e reenvie."
+    raise ErroRoteiro(f"Não consegui um roteiro válido: {ultimo}")
+
+
+async def sugerir_temas(personagens: list[dict[str, Any]], pilar: str = "Escola",
+                        quantos: int = 6, anteriores: list[str] | None = None) -> list[str]:
+    historico = ("\nJá existem: " + "; ".join(anteriores[:12])) if anteriores else ""
+    prompt = (
+        f"Canal de desenho de humor para 10 a 16 anos, pilar {pilar}.\n"
+        f"Elenco: {', '.join(p['nome'] for p in personagens)}.{historico}\n\n"
+        f"Dê {quantos} temas novos no formato \"E se ...?\", ligados à vida de quem assiste "
+        f"(escola, família, jogos, Brasil). Sem marca registrada.\n"
+        f"Responda só um JSON: {{\"temas\": [\"E se ...?\"]}}")
+    dados = await _pedir(prompt)
+    return [str(t) for t in dados.get("temas", [])][:quantos]

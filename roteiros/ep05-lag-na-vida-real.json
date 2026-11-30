@@ -1,0 +1,212 @@
+{
+  "titulo": "E se o lag existisse na vida real?",
+  "pilar": "Jogo",
+  "mascote": "Bolinha",
+  "hud_rotulo": "PING",
+  "quadro0": {
+    "texto": "E SE A VIDA REAL TIVESSE LAG?",
+    "personagem": "Léo",
+    "emocao": "panico",
+    "duracao": 1.8
+  },
+  "cenas": [
+    {
+      "id": 1,
+      "cenario": "rua",
+      "hora": "dia",
+      "camera": "aberto",
+      "descricao_visual": "Léo tenta atravessar a rua e anda em teletransporte, voltando três passos.",
+      "personagens": [
+        {
+          "nome": "Léo",
+          "emocao": "panico"
+        },
+        {
+          "nome": "Bolinha",
+          "emocao": "surpresa"
+        }
+      ],
+      "falas": [
+        {
+          "personagem": "Léo",
+          "texto": "Por que eu ando e volto?! Isso é lag!",
+          "emocao": "panico"
+        },
+        {
+          "personagem": "Bolinha",
+          "texto": "Au?",
+          "emocao": "surpresa"
+        }
+      ],
+      "resolvidos": 280,
+      "palavra_chave": "PING 280",
+      "onomatopeia": "PUF!",
+      "piada": false
+    },
+    {
+      "id": 2,
+      "cenario": "rua",
+      "hora": "dia",
+      "camera": "medio",
+      "descricao_visual": "Seu Jorge reclama com três segundos de atraso, depois que todos já foram embora.",
+      "personagens": [
+        {
+          "nome": "Seu Jorge",
+          "emocao": "neutro"
+        },
+        {
+          "nome": "Léo",
+          "emocao": "surpresa"
+        }
+      ],
+      "falas": [
+        {
+          "personagem": "Léo",
+          "texto": "Bom dia, Seu Jorge!",
+          "emocao": "feliz"
+        },
+        {
+          "personagem": "Seu Jorge",
+          "texto": "No meu tempo não era assim!",
+          "emocao": "neutro"
+        }
+      ],
+      "resolvidos": 340,
+      "palavra_chave": "3 SEGUNDOS DEPOIS",
+      "onomatopeia": "",
+      "piada": false
+    },
+    {
+      "id": 3,
+      "cenario": "escola",
+      "hora": "dia",
+      "camera": "medio",
+      "descricao_visual": "Na escola, a fila do lanche trava e todo mundo congela no meio do passo.",
+      "personagens": [
+        {
+          "nome": "Mel",
+          "emocao": "panico"
+        },
+        {
+          "nome": "Tucano",
+          "emocao": "neutro"
+        },
+        {
+          "nome": "Léo",
+          "emocao": "panico"
+        }
+      ],
+      "falas": [
+        {
+          "personagem": "Mel",
+          "texto": "EU TRAVEI NO MEIO DO PASSO!",
+          "emocao": "panico"
+        },
+        {
+          "personagem": "Tucano",
+          "texto": "Pra mim tá normal.",
+          "emocao": "neutro"
+        }
+      ],
+      "resolvidos": 410,
+      "palavra_chave": "TODO MUNDO TRAVOU",
+      "onomatopeia": "TRAVOU!",
+      "piada": false
+    },
+    {
+      "id": 4,
+      "cenario": "escola",
+      "hora": "tarde",
+      "camera": "medio",
+      "descricao_visual": "Léo descobre que correr perto do roteador de Mel melhora o ping de todo mundo.",
+      "personagens": [
+        {
+          "nome": "Léo",
+          "emocao": "feliz"
+        },
+        {
+          "nome": "Mel",
+          "emocao": "empolgado"
+        },
+        {
+          "nome": "Bolinha",
+          "emocao": "feliz"
+        }
+      ],
+      "falas": [
+        {
+          "personagem": "Léo",
+          "texto": "Perto da Mel o ping cai! Ela é o roteador!",
+          "emocao": "feliz"
+        },
+        {
+          "personagem": "Mel",
+          "texto": "EU SOU O QUÊ?",
+          "emocao": "empolgado"
+        }
+      ],
+      "resolvidos": 60,
+      "palavra_chave": "PING 60",
+      "onomatopeia": "",
+      "piada": true
+    },
+    {
+      "id": 5,
+      "cenario": "rua",
+      "hora": "tarde",
+      "camera": "aberto",
+      "descricao_visual": "Todos andam colados na Mel pela cidade. Ela só queria ir ao sorvete sozinha.",
+      "personagens": [
+        {
+          "nome": "Mel",
+          "emocao": "panico"
+        },
+        {
+          "nome": "Léo",
+          "emocao": "feliz"
+        },
+        {
+          "nome": "Tucano",
+          "emocao": "neutro"
+        },
+        {
+          "nome": "Bolinha",
+          "emocao": "feliz"
+        }
+      ],
+      "falas": [
+        {
+          "personagem": "Mel",
+          "texto": "Eu só queria tomar um sorvete sozinha!",
+          "emocao": "panico"
+        },
+        {
+          "personagem": "Léo",
+          "texto": "Fica perto! Tá tudo liso agora!",
+          "emocao": "feliz"
+        }
+      ],
+      "resolvidos": 20,
+      "palavra_chave": "PING 20",
+      "onomatopeia": "",
+      "piada": true
+    }
+  ],
+  "pergunta": "Você seria o roteador ou o laggado? Comenta ROTEADOR!",
+  "comentario": "Comenta ROTEADOR",
+  "gancho": "Próximo: e se o seu cachorro fosse o dono da casa?",
+  "capas": [
+    {
+      "texto": "PING 280 NA VIDA REAL",
+      "personagem": "Léo"
+    },
+    {
+      "texto": "TODO MUNDO TRAVOU",
+      "personagem": "Mel"
+    },
+    {
+      "texto": "ELA É O ROTEADOR",
+      "personagem": "Mel"
+    }
+  ]
+}

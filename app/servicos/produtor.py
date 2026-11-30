@@ -1,0 +1,819 @@
+"""Produz o episódio inteiro a partir do roteiro, sem intervenção.
+
+roteiro.json -> vozes -> cenas -> áudio -> short.mp4 + longo.mp4 + capas
+"""
+from __future__ import annotations
+
+import asyncio
+import json
+import math
+import random
+import unicodedata
+from pathlib import Path
+from typing import Any, Iterator
+
+import numpy as np
+from PIL import Image, ImageDraw
+
+from .. import config
+from . import arte, camera, diretor, elenco_audio, imagem_ia, montagem, som_sintetico, voz
+from .montagem import LONGO, RASCUNHO_LONGO, RASCUNHO_SHORT, SHORT, Formato
+
+CORES_LEGENDA = [(255, 255, 255), (255, 212, 59), (142, 230, 255), (255, 154, 200),
+                 (167, 243, 143), (255, 182, 120)]
+
+
+def apelido(texto: str) -> str:
+    t = unicodedata.normalize("NFKD", texto or "")
+    t = "".join(c for c in t if not unicodedata.combining(c))
+    return "".join(c if c.isalnum() else "-" for c in t.lower()).strip("-") or "x"
+
+
+# --------------------------------------------------------------------------- #
+# Arte do elenco
+# --------------------------------------------------------------------------- #
+
+APARENCIA = {
+    # cada personagem precisa ser reconhecível de longe: cor, penteado e porte diferentes
+    "Léo": dict(pele="clara", camisa=(255, 216, 74, 255), calca=(86, 119, 184, 255),
+                cabelo=(63, 127, 224, 255), bone=True, porte=0.95),
+    "Mel": dict(pele="clara", camisa=(91, 200, 91, 255), calca=(126, 100, 190, 255),
+                cabelo=(230, 126, 34, 255), bone=False, penteado="maria-chiquinha",
+                oculos=True, porte=0.88),
+    "Dona Sônia": dict(pele="media", camisa=(155, 123, 224, 255), calca=(60, 60, 70, 255),
+                       cabelo=(90, 62, 44, 255), bone=False, penteado="coque",
+                       oculos=True, porte=1.12),
+    "Tucano": dict(pele="media", camisa=(107, 112, 132, 255), calca=(54, 58, 72, 255),
+                   cabelo=(40, 40, 46, 255), bone=False, penteado="espetado", porte=1.05),
+    "Seu Jorge": dict(pele="clara", camisa=(229, 83, 75, 255), calca=(110, 110, 120, 255),
+                      cabelo=(205, 205, 210, 255), bone=False, penteado="grisalho",
+                      bigode=True, porte=1.08),
+    "Diretor Paulo": dict(pele="escura", camisa=(40, 70, 120, 255), calca=(44, 44, 54, 255),
+                          cabelo=(30, 30, 34, 255), bone=False, penteado="careca",
+                          barba=True, porte=1.18),
+}
+ANIMAIS = {"Bolinha": dict(cor=(232, 201, 143, 255), escura=(185, 130, 76, 255))}
+
+# Altura relativa de cada personagem. Sem isso o cachorro ficava do tamanho
+# do menino e a professora do tamanho do aluno.
+PORTE = {
+    "Bolinha": 0.62,          # cachorro: baixo
+    "Mel": 0.88,
+    "Léo": 0.95,
+    "Tucano": 1.05,
+    "Seu Jorge": 1.06,
+    "Dona Sônia": 1.10,
+    "Diretor Paulo": 1.16,
+}
+
+
+# A IA desenha o elenco; o desenho por código fica como reserva quando falta imagem.
+EQUIVALENTE_EMOCAO = {
+    "susto": "panico", "irritado": "bravo", "triste": "neutro",
+    "surpresa": "surpresa", "empolgado": "feliz",
+}
+_aviso_reserva: set[str] = set()
+
+
+def arte_personagem(nome: str, emocao: str, boca: str = "C") -> Image.Image:
+    pasta = config.PERSONAGENS / apelido(nome)
+    pasta.mkdir(parents=True, exist_ok=True)
+
+    # 1) imagem da IA exatamente como pedida
+    for emo in (emocao, EQUIVALENTE_EMOCAO.get(emocao, emocao), "neutro"):
+        for b in (boca, "C", "A", "D"):
+            alvo = pasta / f"{emo}-{b}.png"
+            if alvo.exists():
+                return Image.open(alvo).convert("RGBA")
+    # 2) folha de referência, se o kit ainda não tem essa pose
+    ref = pasta / "referencia.png"
+    if ref.exists():
+        from .imagem_ia import tirar_fundo
+        limpa = pasta / "referencia-limpa.png"
+        if not limpa.exists():
+            tirar_fundo(Image.open(ref)).save(limpa)
+        return Image.open(limpa).convert("RGBA")
+
+    # 3) reserva: o estúdio desenha
+    if nome not in _aviso_reserva:
+        print(f"    (sem arte de IA para {nome}: usando o desenho de reserva)")
+        _aviso_reserva.add(nome)
+    alvo = pasta / f"desenho-{emocao}-{boca}.png"
+    if not alvo.exists():
+        if nome in ANIMAIS:
+            arte.desenhar_cachorro(alvo, **ANIMAIS[nome], lingua=emocao != "triste")
+        else:
+            arte.desenhar_humano(alvo, emocao=emocao, boca=boca,
+                                 **APARENCIA.get(nome, APARENCIA["Léo"]))
+    return Image.open(alvo).convert("RGBA")
+
+
+def recorte_rosto(img: Image.Image, margem: float = 0.10) -> Image.Image:
+    """Corta só a cabeça e os ombros: é isso que enche a tela no quadro 0."""
+    caixa = img.getbbox() or (0, 0, img.width, img.height)
+    x0, y0, x1, y1 = caixa
+    alt = y1 - y0
+    fim = y0 + int(alt * 0.48)          # cabeça + ombros
+    folga = int((x1 - x0) * margem)
+    return img.crop((max(0, x0 - folga), max(0, y0 - folga),
+                     min(img.width, x1 + folga), min(img.height, fim)))
+
+
+# cache simples, para não reabrir o PNG a cada quadro
+_cache_seq: dict[tuple[str, str], list[Image.Image]] = {}
+
+
+def arte_sequencia(nome: str, seq: str, t: float, fps_seq: float = 3.5) -> Image.Image | None:
+    """Toca a sequência em vaivém (1-2-3-2), que é o que dá movimento de verdade."""
+    chave = (nome, seq)
+    if chave not in _cache_seq:
+        pasta = config.PERSONAGENS / apelido(nome)
+        arquivos = sorted(pasta.glob(f"seq-{seq}-*.png"))
+        _cache_seq[chave] = [Image.open(a).convert("RGBA") for a in arquivos]
+    quadros = _cache_seq[chave]
+    if len(quadros) < 2:
+        return None
+    ordem = list(range(len(quadros))) + list(range(len(quadros) - 2, 0, -1))
+    return quadros[ordem[int(t * fps_seq) % len(ordem)]]
+
+
+_cache_momento: dict[tuple[str, str], Image.Image | None] = {}
+
+
+def chave_momento(chave: str, episodio_id: int | None = None) -> str:
+    """Nome do desenho de ação, com o id do episódio no começo.
+
+    Sem o id, o episódio 2 reaproveitava a imagem da cena 1 do episódio 1, que
+    é outra fala. Quem produz sem episódio (CLI dos roteiros) fica sem prefixo.
+    """
+    return f"e{episodio_id}-{chave}" if episodio_id else chave
+
+
+def arte_momento(nome: str, cena: dict[str, Any], linha: int | None = None,
+                 episodio_id: int | None = None) -> Image.Image | None:
+    """Desenho do personagem fazendo o que a cena (ou a fala) descreve.
+
+    linha=None usa o desenho da cena; linha=<índice> usa o desenho daquela
+    fala ("comendo banana"), que o diretor preparou.
+    """
+    chave = f"{cena.get('id', 0):02d}"
+    if linha is not None:
+        chave = f"{chave}-f{linha}"
+    chave = chave_momento(chave, episodio_id)
+    cache = (nome, chave)
+    if cache in _cache_momento:
+        return _cache_momento[cache]
+    alvo = config.PERSONAGENS / apelido(nome) / f"momento-{chave}.png"
+    img = Image.open(alvo).convert("RGBA") if alvo.exists() else None
+    _cache_momento[cache] = img
+    return img
+
+
+_cache_travessia: dict[str, Image.Image | None] = {}
+
+
+def arte_travessia(tipo: str) -> Image.Image | None:
+    """Objeto que cruza a tela. Usa um desenho pronto, se existir."""
+    if tipo in _cache_travessia:
+        return _cache_travessia[tipo]
+    alvo = config.CENARIOS / f"objeto-{tipo}.png"
+    img = Image.open(alvo).convert("RGBA") if alvo.exists() else None
+    if img is None and tipo == "bando":
+        # o bando é o mascote repetido: não precisa de desenho novo
+        base = arte_personagem("Bolinha", "feliz")
+        larg = int(base.width * 2.2)
+        img = Image.new("RGBA", (larg, base.height), (0, 0, 0, 0))
+        for k, x in enumerate((0, int(base.width * 0.55), int(base.width * 1.1))):
+            peca = base.resize((int(base.width * (0.9 - k * 0.08)),
+                                int(base.height * (0.9 - k * 0.08))), Image.LANCZOS)
+            img.alpha_composite(peca, (x, img.height - peca.height))
+    _cache_travessia[tipo] = img
+    return img
+
+
+def arte_cenario(tipo: str, hora: str, f: Formato) -> Image.Image:
+    sufixo = "v" if f.vertical else "h"
+    # 1) cenário da IA, na orientação certa
+    for t, h in ((tipo, hora), (tipo, "dia"), ("rua", hora), ("rua", "dia")):
+        ia = config.CENARIOS / f"{t}-{h}-{sufixo}.png"
+        if ia.exists():
+            img = Image.open(ia).convert("RGBA")
+            if img.size != (f.largura, f.altura):
+                img = _cobrir(img, f.largura, f.altura)
+            return img
+    # 2) reserva: o estúdio desenha
+    alvo = config.CENARIOS / f"desenho-{apelido(tipo)}-{hora}-{f.largura}x{f.altura}.png"
+    if not alvo.exists():
+        arte.desenhar_cenario(alvo, tipo=tipo, hora=hora, largura=f.largura, altura=f.altura)
+    return Image.open(alvo).convert("RGBA")
+
+
+def _cobrir(img: Image.Image, larg: int, alt: int) -> Image.Image:
+    """Redimensiona cobrindo o quadro inteiro, cortando o excesso."""
+    escala = max(larg / img.width, alt / img.height)
+    nova = img.resize((max(1, int(img.width * escala)), max(1, int(img.height * escala))),
+                      Image.LANCZOS)
+    x = (nova.width - larg) // 2
+    y = (nova.height - alt) // 2
+    return nova.crop((x, y, x + larg, y + alt))
+
+
+# --------------------------------------------------------------------------- #
+# Vozes
+# --------------------------------------------------------------------------- #
+
+async def gerar_vozes(roteiro: dict, personagens: dict[str, dict], pasta: Path) -> list[dict]:
+    """Gera um arquivo por fala e devolve a lista com duração."""
+    pasta.mkdir(parents=True, exist_ok=True)
+    falas: list[dict] = []
+    indice = 0
+    for cena in roteiro["cenas"]:
+        for fala in cena.get("falas", []):
+            nome = fala["personagem"]
+            perfil = elenco_audio.escolher_perfil(personagens.get(nome, {"nome": nome}))
+            # a emoção da fala mexe no tom e na velocidade: é o que dá cara de desenho
+            perfil = elenco_audio.ajustar_por_emocao(perfil, fala.get("emocao", "neutro"))
+            texto = fala["texto"]
+            if perfil.especie != "humano":
+                texto = elenco_audio.fala_de_animal(texto, perfil.especie)["texto"]
+            mp3 = pasta / f"{indice:02d}-{apelido(nome)}.mp3"
+            wav = mp3.with_suffix(".wav")
+            if not wav.exists():
+                # Usa o provedor escolhido em Ajustes (VoiceStudio/ElevenLabs).
+                # O edge fica só como reserva para a produção não parar.
+                provedor = config.carregar()["voz"].get("provedor", "edge")
+                try:
+                    await voz.falar(texto, perfil, mp3, provedor=provedor)
+                except Exception as erro:
+                    if provedor == "edge":
+                        raise
+                    print(f"    voz {provedor} falhou ({str(erro)[:70]}); usando edge")
+                    await voz.falar(texto, perfil, mp3, provedor="edge")
+                montagem.mp3_para_wav(mp3, wav)
+            falas.append({
+                "cena": cena["id"], "personagem": nome, "texto": fala["texto"],
+                "arquivo": wav, "duracao": montagem.duracao_wav(wav),
+                "emocao": fala.get("emocao", "neutro"),
+                # o diretor decidiu o corpo desta fala; a linha do tempo leva
+                "movimento": fala.get("movimento", "fala"),
+            })
+            indice += 1
+    return falas
+
+
+# --------------------------------------------------------------------------- #
+# Linha do tempo
+# --------------------------------------------------------------------------- #
+
+def indexar_capitulos(roteiro: dict) -> None:
+    """Marca em qual cena cada capítulo começa, para a cartela aparecer uma vez."""
+    por_cena: dict[int, str] = {}
+    visto: set[str] = set()
+    for cena in roteiro.get("cenas", []):
+        cap = cena.get("capitulo")
+        if cap and cap not in visto:
+            por_cena[cena.get("id")] = cap
+            visto.add(cap)
+    roteiro["_capitulo_por_cena"] = por_cena
+
+
+def montar_linha(roteiro: dict, falas: list[dict]) -> list[dict]:
+    """Define quando cada cena começa e termina, pelo tempo real das falas."""
+    linha, tempo = [], 0.0
+    # Gancho: 1 segundo no máximo. Cartela de título longa derruba a retenção
+    # nos primeiros três segundos, que é o que decide o Short.
+    abertura = max(0.6, min(1.0, float(roteiro.get("quadro0", {}).get("duracao", 0.9))))
+    linha.append({"tipo": "quadro0", "inicio": 0.0, "fim": abertura,
+                  **roteiro.get("quadro0", {})})
+    tempo = abertura
+
+    for cena in roteiro["cenas"]:
+        minhas = [f for f in falas if f["cena"] == cena["id"]]
+        pausa = 0.5 if cena.get("piada") else 0.0
+        inicio = tempo
+        momentos = []
+        t = tempo + 0.25
+        for i, f in enumerate(minhas):
+            if cena.get("piada") and i == len(minhas) - 1:
+                t += pausa
+            momentos.append({**f, "inicio": t, "fim": t + f["duracao"]})
+            t += f["duracao"] + 0.28
+        fim = max(t, inicio + 2.2)
+        linha.append({"tipo": "cena", "cena": cena, "inicio": inicio, "fim": fim,
+                      "falas": momentos, "pausa": pausa})
+        tempo = fim
+
+    if roteiro.get("pergunta") or roteiro.get("gancho"):
+        linha.append({"tipo": "final", "inicio": tempo, "fim": tempo + 3.2,
+                      "pergunta": roteiro.get("pergunta", ""),
+                      "comentario": roteiro.get("comentario", ""),
+                      "gancho": roteiro.get("gancho", ""), "falas": [], "pausa": 0})
+    return linha
+
+
+# --------------------------------------------------------------------------- #
+# Render
+# --------------------------------------------------------------------------- #
+
+POSICOES = {1: [0.5], 2: [0.3, 0.7], 3: [0.22, 0.5, 0.78], 4: [0.18, 0.39, 0.61, 0.82]}
+
+
+def no_ar_nomes(cena: dict) -> list[str]:
+    return [p["nome"] if isinstance(p, dict) else p for p in cena.get("personagens", [])]
+
+
+def render_formato(roteiro: dict, linha: list[dict], personagens: dict[str, dict],
+                   f: Formato, fps: int = montagem.FPS,
+                   episodio_id: int | None = None) -> Iterator[Image.Image]:
+    """Gera um quadro por vez.
+
+    Antes devolvia a lista inteira: a 30 fps um Short passava de 3 GB e o
+    vídeo longo estourava a memória. Agora o ffmpeg consome enquanto renderiza.
+    """
+    duracao = linha[-1]["fim"]
+    total = int(duracao * fps)
+    cores = {nome: CORES_LEGENDA[i % len(CORES_LEGENDA)]
+             for i, nome in enumerate(sorted(personagens))}
+    resolvidos = 0
+    relogio_ini, relogio_fim = 8 * 60 + 30, 18 * 60
+
+    cache_fundo: dict[tuple, Image.Image] = {}
+
+    for q in range(total):
+        t = q / fps
+        bloco = next((b for b in linha if b["inicio"] <= t < b["fim"]), linha[-1])
+
+        if bloco["tipo"] == "quadro0":
+            cena_cfg = roteiro["cenas"][0]
+            chave = (cena_cfg.get("cenario", "rua"), cena_cfg.get("hora", "dia"), f.nome)
+            base0 = cache_fundo.setdefault(chave, arte_cenario(chave[0], chave[1], f))
+            d0 = (t - bloco["inicio"]) / max(0.001, bloco["fim"] - bloco["inicio"])
+            fundo = camera.recortar(base0, f.largura, f.altura, 1.18 + 0.10 * d0, 0.5)
+            nome = roteiro["quadro0"].get("personagem", list(personagens)[0])
+            rosto = recorte_rosto(arte_personagem(nome, "panico", "D"))
+            ator = {"imagem": rosto, "escala": 1.0,
+                    "altura_rel": 0.60 if f.vertical else 0.70,
+                    "x_rel": 0.5, "y_rel": 1.0, "contorno": True, "fase": 0,
+                    "pode_cortar": True, "sangra": 0.04}
+            yield montagem.compor_quadro(
+                f, fundo, [ator], titulo=roteiro["quadro0"].get("texto", roteiro["titulo"]),
+                t=t, tremida=math.sin(t * 22) * 3)
+            continue
+
+        if bloco["tipo"] == "final":
+            cena_cfg = roteiro["cenas"][-1]
+            chave = (cena_cfg.get("cenario", "rua"), "roxo", f.nome)
+            basef = cache_fundo.setdefault(chave, arte_cenario(chave[0], chave[1], f))
+            df = (t - bloco["inicio"]) / max(0.001, bloco["fim"] - bloco["inicio"])
+            fundo = camera.recortar(basef, f.largura, f.altura, 1.04 + 0.10 * df,
+                                    0.5 + 0.12 * df)
+            mascote = roteiro.get("mascote")
+            atores = []
+            if mascote:
+                atores.append({"imagem": arte_personagem(mascote, "feliz"),
+                               "altura_rel": 0.46, "x_rel": 0.5, "y_rel": 0.99,
+                               "contorno": True, "fase": 0})
+            dentro = (t - bloco["inicio"]) / max(0.001, bloco["fim"] - bloco["inicio"])
+            # Um texto de cada vez: primeiro a pergunta, depois o gancho.
+            # Dois ao mesmo tempo acabavam se sobrepondo na tela.
+            if dentro <= 0.55:
+                titulo_final = bloco["comentario"] or ""
+                legenda_final = bloco["pergunta"]
+                cor = (255, 255, 255)
+            else:
+                titulo_final = ""
+                legenda_final = bloco["gancho"]
+                cor = (255, 212, 59)
+            yield montagem.compor_quadro(
+                f, fundo, atores, titulo=titulo_final,
+                legenda=legenda_final, cor_legenda=cor, t=t, tremida=0)
+            continue
+
+        cena = bloco["cena"]
+        chave = (cena.get("cenario", "rua"), cena.get("hora", "dia"), f.nome)
+        fundo_base = cache_fundo.setdefault(chave, arte_cenario(chave[0], chave[1], f))
+
+        dentro = (t - bloco["inicio"]) / max(0.001, bloco["fim"] - bloco["inicio"])
+        duracao_cena = bloco["fim"] - bloco["inicio"]
+
+        # --- câmera: anda, dá zoom e corta dentro da própria cena --------
+        planos = bloco.setdefault(
+            "_planos", camera.planos_da_cena(cena, cena.get("id", 1), duracao_cena))
+        plano, p_plano, i_plano = camera.estado(planos, dentro)
+        zoom, pan, enquadramento = plano.em(p_plano)
+
+        # Corte para quem fala: a partir da segunda fala da cena, a câmera
+        # fecha no rosto de quem está falando, como num desenho de verdade.
+        falando_agora = next((fa for fa in bloco["falas"]
+                              if fa["inicio"] <= t < fa["fim"]), None)
+        indice_fala = bloco["falas"].index(falando_agora) if falando_agora else -1
+        fechar_no_falante = falando_agora is not None and indice_fala >= 1 and len(no_ar_nomes(cena)) > 1
+        if fechar_no_falante:
+            dentro_fala = ((t - falando_agora["inicio"]) /
+                           max(0.001, falando_agora["fim"] - falando_agora["inicio"]))
+            plano_fala = camera.MOVIMENTOS["fala"][indice_fala % 2]
+            zoom, pan, enquadramento = plano_fala.em(dentro_fala)
+        acao = bloco.setdefault("_acao", camera.acao_da_cena(cena))
+        travessias = bloco.setdefault("_travessias", camera.travessias_da_cena(cena))
+
+        # o fundo anda menos que a frente: isso é o que dá profundidade
+        fundo = camera.recortar(fundo_base, f.largura, f.altura, zoom,
+                                0.5 + (pan - 0.5) * 0.65)
+
+        no_ar = [p for p in cena.get("personagens", [])]
+        if fechar_no_falante:
+            # no close, só quem fala aparece
+            no_ar = [p for p in no_ar
+                     if (p["nome"] if isinstance(p, dict) else p) == falando_agora["personagem"]]
+            if not no_ar:
+                no_ar = [p for p in cena.get("personagens", [])]
+        if len(no_ar) > 2:
+            enquadramento *= 0.80
+        falando = next((fa for fa in bloco["falas"] if fa["inicio"] <= t < fa["fim"]), None)
+        atores = []
+        for i, p in enumerate(no_ar):
+            nome = p["nome"] if isinstance(p, dict) else p
+            emocao = (p.get("emocao") if isinstance(p, dict) else None) or "neutro"
+            fala_agora = falando is not None and falando["personagem"] == nome
+            if fala_agora and emocao == "neutro":
+                emocao = falando.get("emocao", "neutro")
+
+            pos = camera.posicao_ator(i, len(no_ar), acao, dentro, fala_agora)
+            # UMA imagem por personagem na cena inteira. Trocar de desenho para
+            # mexer a boca fazia o personagem piscar, porque cada desenho da IA
+            # sai um pouco diferente. O movimento vem da animação, abaixo.
+            seq = camera.SEQUENCIA_DA_ACAO.get(acao) if acao in ("caminha", "atravessa") else None
+            # Quem fala ganha o desenho da AÇÃO daquela fala; o resto usa a cena.
+            imagem = ((arte_sequencia(nome, seq, t) if seq else None)
+                      or (arte_momento(nome, cena, indice_fala, episodio_id)
+                          if fala_agora and indice_fala >= 0 else None)
+                      or arte_momento(nome, cena, episodio_id=episodio_id)
+                      or arte_personagem(nome, emocao, "C"))
+
+            # Quem fala balança no ritmo da fala; quem ouve só respira.
+            # É isso que dá vida sem precisar trocar o desenho.
+            if fala_agora:
+                ritmo = math.sin(t * 7.5 + i)
+                balanco = 1.0 + 0.018 * ritmo          # sobe e desce falando
+                inclina = 1.6 * math.sin(t * 2.3 + i)   # cabeça pendendo
+                sobe = 0.006 * abs(ritmo)
+            else:
+                balanco = 1.0 + 0.006 * math.sin(t * 1.6 + i)
+                inclina = 0.0
+                sobe = 0.0
+
+            # O diretor manda no corpo: cada ação tem um movimento próprio
+            # (mastigar, tremer, correr) e quem assiste reage nas cenas fortes.
+            if fala_agora and falando:
+                p_fala = ((t - falando["inicio"]) /
+                          max(0.001, falando["fim"] - falando["inicio"]))
+                mov = diretor.movimento_do_ator(falando.get("movimento", "fala"), p_fala)
+            elif cena.get("_reacao"):
+                mov = diretor.movimento_do_ator("reacao", dentro, reacao=True)
+            else:
+                mov = {}
+
+            atores.append({
+                "imagem": imagem,
+                "altura_rel": enquadramento * PORTE.get(nome, 1.0),
+                "x_rel": pos["x_rel"] + mov.get("x", 0.0),
+                "y_rel": pos["y_rel"] - sobe + mov.get("y", 0.0),
+                "fase": i * 1.7, "giro": pos["giro"] + inclina + mov.get("giro", 0.0),
+                "contorno": fala_agora, "etiqueta": nome,
+                "escala": (pos["escala"] * balanco * (1.05 if fala_agora else 1.0)
+                           * mov.get("escala", 1.0)),
+                "escala_x": mov.get("escala_x", 1.0),
+                "escala_y": mov.get("escala_y", 1.0),
+            })
+
+        # algo cruzando a tela (ônibus, bando de cachorro, pombo)
+        for tv in travessias:
+            if not tv.visivel(dentro):
+                continue
+            peca = arte_travessia(tv.tipo)
+            if peca is None:
+                continue
+            atores.append({"imagem": peca, "altura_rel": tv.altura_rel,
+                           "x_rel": tv.x(dentro), "y_rel": tv.y_rel,
+                           "fase": 3.1, "contorno": False, "pode_sair": True})
+        if resolvidos != cena.get("resolvidos", resolvidos):
+            resolvidos = cena.get("resolvidos", resolvidos)
+        minutos = relogio_ini + (relogio_fim - relogio_ini) * (
+            linha.index(bloco) / max(1, len(linha) - 1))
+        hud = {"rotulo": roteiro.get("hud_rotulo", "RESOLVIDOS"),
+               "valor": cena.get("resolvidos", 0),
+               "relogio": f"{int(minutos // 60):02d}:{int(minutos % 60):02d}"}
+
+        # cartela de capítulo: aparece no começo de cada bloco novo do vídeo longo
+        cap = roteiro.get("_capitulo_por_cena", {}).get(cena.get("id"))
+        if cap and dentro < 0.22:
+            fc = montagem._fonte_que_cabe(
+                montagem.ImageDraw.Draw(Image.new("RGB", (10, 10))), cap,
+                int(f.altura * 0.045), int(f.largura * 0.86))
+            faixa = Image.new("RGBA", (f.largura, int(f.altura * 0.10)), (26, 26, 26, 215))
+            dc = montagem.ImageDraw.Draw(faixa)
+            dc.text((faixa.width / 2, faixa.height / 2), cap, font=fc,
+                    fill=(255, 212, 59), anchor="mm")
+            cartela = faixa
+        else:
+            cartela = None
+
+        mostrar_palavra = cena.get("palavra_chave") and 0.24 < dentro < 0.56
+        forca_tremida = plano.tremida
+        mostrar_ono = cena.get("onomatopeia") and 0.5 < dentro < 0.85
+        tremida = math.sin(t * 26) * (5 if mostrar_ono else 1.2) * forca_tremida
+
+        quadro_final = montagem.compor_quadro(
+            f, fundo, atores,
+            legenda=falando["texto"] if falando else "",
+            cor_legenda=cores.get(falando["personagem"], (255, 255, 255)) if falando else (255, 255, 255),
+            palavra_chave=cena.get("palavra_chave", "") if mostrar_palavra else "",
+            onomatopeia=cena.get("onomatopeia", "") if mostrar_ono else "",
+            hud=hud, t=t, tremida=tremida)
+        if cartela is not None:
+            base = quadro_final.convert("RGBA")
+            base.alpha_composite(cartela, (0, int(f.altura * 0.74)))
+            quadro_final = base.convert("RGB")
+        yield quadro_final
+
+
+def render_audio(roteiro: dict, linha: list[dict], personagens: dict[str, dict],
+                 destino: Path) -> Path:
+    duracao = linha[-1]["fim"]
+    mix = montagem.Mixer(duracao + 1.0)
+    trilhas = config.TRILHAS
+
+    def som(tipo: str, nome: str) -> np.ndarray | None:
+        alvo = trilhas / tipo / f"{nome}.wav"
+        return montagem._ler_wav(alvo) if alvo.exists() else None
+
+    for i, bloco in enumerate(linha):
+        if bloco["tipo"] == "quadro0":
+            s = som("efeitos", "susto")
+            if s is not None:
+                mix.por(s, 0.1, 0.35)
+            continue
+        if bloco["tipo"] == "final":
+            mus = som("musicas", "coracao")
+            if mus is not None:
+                mix.em_loop(mus, bloco["inicio"], bloco["fim"], 0.18)
+            s = som("efeitos", "plim")
+            if s is not None:
+                mix.por(s, bloco["inicio"] + 1.6, 0.42)
+            continue
+        cena = bloco["cena"]
+        mapa_amb = elenco_audio.escolher_ambiente(cena)
+        amb = som("ambientes", mapa_amb["camada"])
+        if amb is not None:
+            mix.em_loop(amb, bloco["inicio"], bloco["fim"], mapa_amb["volume"])
+        n_cenas = sum(1 for b in linha if b["tipo"] == "cena")
+        tr = elenco_audio.escolher_trilha(i - 1, n_cenas)
+        mus = som("musicas", tr["faixa"])
+        if mus is not None:
+            # a música cala meio segundo na pausa cômica
+            if bloco["pausa"]:
+                corte = bloco["fim"] - bloco["pausa"] - 0.1
+                mix.em_loop(mus, bloco["inicio"], max(bloco["inicio"] + .2, corte), tr["volume"])
+            else:
+                mix.em_loop(mus, bloco["inicio"], bloco["fim"], tr["volume"])
+        for j, efeito in enumerate(elenco_audio.escolher_efeitos(cena)):
+            s = som("efeitos", efeito)
+            if s is not None:
+                mix.por(s, bloco["inicio"] + 0.35 + j * 0.45, 0.38)
+        if cena.get("piada"):
+            s = som("efeitos", "tambor-piada")
+            if s is not None:
+                mix.por(s, bloco["fim"] - 1.0, 0.28)
+        for fala in bloco["falas"]:
+            # a fala entra acima de tudo: é o que a pessoa precisa ouvir
+            mix.por(montagem._ler_wav(fala["arquivo"]), fala["inicio"], 1.15)
+    cru = mix.salvar(destino)
+    # Duas passadas de loudness: o YouTube toca a ~-14 LUFS. Se falhar, o mix
+    # cru ainda é válido e a produção não para.
+    try:
+        return montagem.normalizar_audio(
+            cru, destino.with_name("mix-normalizado.wav"))
+    except Exception as erro:
+        print(f"    loudness não aplicado ({str(erro)[:60]}); usando o mix cru")
+        return cru
+
+
+# --------------------------------------------------------------------------- #
+# Capas
+# --------------------------------------------------------------------------- #
+
+def gerar_capas(roteiro: dict, pasta: Path) -> list[Path]:
+    """Três miniaturas da história, para o teste A/B do YouTube."""
+    pasta.mkdir(parents=True, exist_ok=True)
+    larg, alt = 1280, 720
+    saidas = []
+    capas = roteiro.get("capas") or [{"texto": roteiro["titulo"].upper()[:28]}]
+    estilos = [
+        {"fundo": "roxo", "cor": (255, 212, 59), "seta": True},
+        {"fundo": "dia", "cor": (255, 255, 255), "circulo": True},
+        {"fundo": "tarde", "cor": (255, 212, 59), "dividida": True},
+    ]
+    for i, estilo in enumerate(estilos):
+        dados = capas[i % len(capas)]
+        f = Formato("capa", larg, alt)
+        fundo = arte_cenario(roteiro["cenas"][0].get("cenario", "rua"), estilo["fundo"], f)
+        img = fundo.copy().convert("RGBA")
+        d = ImageDraw.Draw(img)
+        nome = dados.get("personagem") or roteiro["quadro0"].get("personagem", "Léo")
+        peca = arte.contorno_branco(arte_personagem(nome, "panico", "D"), 9)
+        h = int(alt * 0.95)
+        w = int(peca.width * h / peca.height)
+        peca = peca.resize((w, h), Image.LANCZOS)
+        img.alpha_composite(peca, (larg - w + 40 if i % 2 else -40, alt - h))
+        if roteiro.get("mascote"):
+            mas = arte.contorno_branco(arte_personagem(roteiro["mascote"], "neutro"), 7)
+            mh = int(alt * 0.40)
+            mw = int(mas.width * mh / mas.height)
+            mas = mas.resize((mw, mh), Image.LANCZOS)
+            img.alpha_composite(mas, (40 if i % 2 else larg - mw - 40, alt - mh - 10))
+        texto = dados.get("texto", roteiro["titulo"]).upper()
+        ft = montagem._fonte(96)
+        linhas = montagem._quebrar(texto, ft, int(larg * 0.56), d)[:3]
+        x = int(larg * 0.30) if i % 2 else int(larg * 0.70)
+        y0 = int(alt * 0.20)
+        for k, linha in enumerate(linhas):
+            montagem._texto_contornado(d, (x, y0 + k * 104), linha, ft, estilo["cor"],
+                                       espessura=10)
+        if estilo.get("seta"):
+            d.line([(x - 150, y0 + 250), (x - 40, y0 + 330)], fill=(255, 255, 255), width=26)
+            d.line([(x - 150, y0 + 250), (x - 40, y0 + 330)], fill=(255, 59, 59), width=14)
+            d.polygon([(x - 30, y0 + 338), (x - 86, y0 + 334), (x - 56, y0 + 288)], fill=(255, 59, 59))
+        if estilo.get("circulo"):
+            d.ellipse([x - 230, y0 + 230, x + 60, y0 + 400], outline=(255, 255, 255), width=18)
+            d.ellipse([x - 224, y0 + 236, x + 54, y0 + 394], outline=(255, 59, 59), width=10)
+        alvo = pasta / f"capa_{'abc'[i]}.png"
+        img.convert("RGB").save(alvo, quality=95)
+        saidas.append(alvo)
+    return saidas
+
+
+def metadados_publicacao(roteiro: dict, feito: dict[str, Any]) -> dict[str, Any]:
+    """O que vai no YouTube: título de feed, descrição e hashtags.
+
+    O título do feed é a SITUAÇÃO ("Seu professor repete a mesma frase?"),
+    não o nome do formato. "E Se Fosse?" fica na marca e na capa.
+    """
+    hashtags = [str(h).strip() for h in (roteiro.get("hashtags") or []) if str(h).strip()]
+    if not hashtags:
+        hashtags = ["#animação", "#escola", "#humor"]
+    partes = []
+    if roteiro.get("pergunta"):
+        partes.append(str(roteiro["pergunta"]).strip())
+    if roteiro.get("gancho"):
+        partes.append(str(roteiro["gancho"]).strip())
+    partes.append("Animação original do canal E Se Fosse?")
+    partes.append(" ".join(hashtags))
+    return {
+        "titulo": (roteiro.get("titulo_feed") or roteiro.get("titulo", ""))[:100],
+        "titulo_marca": roteiro.get("titulo", ""),
+        "descricao": "\n\n".join(p for p in partes if p),
+        "hashtags": hashtags,
+        "capas": feito.get("capas", []),
+        "duracao": feito.get("duracao"),
+    }
+
+
+def gerar_momentos(roteiro: dict, personagens: dict[str, dict], pasta: Path,
+                   progresso=None, episodio_id: int | None = None) -> dict[str, int]:
+    """Desenha a AÇÃO de cada fala — o diretor já marcou o que aparece.
+
+    Uma imagem por fala do falante ("comendo banana"), reaproveitada se já
+    existir. Sem chave de imagem, retorna erros e o render cai na pose.
+    """
+    alvos = [(cena, i, fala) for cena in roteiro.get("cenas", [])
+             for i, fala in enumerate(cena.get("falas", []))
+             if str(fala.get("personagem", "")).lower() != "narrador"]
+    # Desenho da CENA para quem tem "arte" (transformação, objetos): é o que
+    # aparece enquanto o personagem só escuta. Quem não tem usa a pose do kit.
+    de_cena = [(cena, item["personagem"], item["desenho"])
+               for cena in roteiro.get("cenas", [])
+               for item in (cena.get("arte") or [])
+               if item.get("personagem") in personagens and item.get("desenho")]
+    total = len(alvos) + len(de_cena)
+    gerados = erros = pulados = 0
+    for cena, nome, desenho in de_cena:
+        chave = chave_momento(f"{cena.get('id', 0):02d}", episodio_id)
+        try:
+            alvo = imagem_ia.momento_da_cena(
+                personagens[nome], config.PERSONAGENS / apelido(nome), chave, desenho)
+        except imagem_ia.ErroImagem:
+            alvo = None
+        if alvo:
+            gerados += 1
+        else:
+            erros += 1
+        if progresso:
+            progresso(gerados + erros, total, f"{nome} (cena {cena.get('id')})")
+    for cena, i, fala in alvos:
+        if fala.get("_sem_momento"):
+            # você desligou a imagem desta fala no painel: ela usa a pose
+            pulados += 1
+            if progresso:
+                progresso(gerados + erros + pulados, total, f"{fala.get('personagem')} (sem imagem)")
+            continue
+        nome = fala["personagem"]
+        p = personagens.get(nome)
+        # _direcao já resolveu a ordem (correção do painel > acao_visual > palpite);
+        # ler acao_visual primeiro ignorava o que você corrigiu na tela Direção.
+        acao = fala.get("_direcao", {}).get("prompt") or fala.get("acao_visual", "")
+        if p is None or not acao:
+            erros += 1
+            continue
+        # como o personagem está nesta cena (três braços, caldeirão na mão)
+        visual = next((a["desenho"] for a in (cena.get("arte") or [])
+                       if a.get("personagem") == nome and a.get("desenho")), "")
+        if visual:
+            acao = f"{visual}. In this moment: {acao}"
+        chave = chave_momento(f"{cena.get('id', 0):02d}-f{i}", episodio_id)
+        try:
+            alvo = imagem_ia.momento_da_cena(
+                p, config.PERSONAGENS / apelido(nome), chave, acao)
+        except imagem_ia.ErroImagem:
+            alvo = None
+        if alvo:
+            gerados += 1
+        else:
+            erros += 1
+        if progresso:
+            progresso(gerados + erros, total, nome)
+    return {"gerados": gerados, "erros": erros, "pulados": pulados, "total": total}
+
+
+# --------------------------------------------------------------------------- #
+# Tudo junto
+# --------------------------------------------------------------------------- #
+
+async def produzir(roteiro: dict, pasta: Path, personagens: dict[str, dict],
+                   rascunho: bool = False,
+                   formatos: tuple[str, ...] | None = None,
+                   momentos: bool | None = None,
+                   episodio_id: int | None = None) -> dict[str, Any]:
+    # Uma produção não guarda os desenhos da anterior na memória.
+    _cache_momento.clear()
+    # O diretor marca a ação de cada fala antes de qualquer desenho ou render.
+    diretor.planejar(roteiro)
+    if momentos is None:
+        momentos = bool(config.carregar()["imagem"].get("dirigir_por_fala", True))
+    if formatos is None:
+        # Roteiro curto só vira Short. O 16:9 seria o MESMO vídeo de 50 s e o
+        # YouTube trata como conteúdo duplicado. O longo precisa de roteiro
+        # próprio (10+ cenas), que o piloto --longo já pede.
+        formatos = (("short",) if len(roteiro.get("cenas", [])) < 10
+                    else ("short", "longo"))
+    pasta.mkdir(parents=True, exist_ok=True)
+    saida = pasta / "saida"
+    saida.mkdir(exist_ok=True)
+    (pasta / "roteiro.json").write_text(json.dumps(roteiro, ensure_ascii=False, indent=2), "utf-8")
+
+    await asyncio.to_thread(som_sintetico.gerar_tudo, config.TRILHAS)
+
+    indexar_capitulos(roteiro)
+    if momentos:
+        feitos_mom = await asyncio.to_thread(
+            gerar_momentos, roteiro, personagens, pasta, episodio_id=episodio_id)
+        print(f"    diretor: {feitos_mom['gerados']} ações desenhadas"
+              + (f" ({feitos_mom['erros']} sem arte)" if feitos_mom["erros"] else ""))
+    falas = await gerar_vozes(roteiro, personagens, pasta / "audio")
+    linha = montar_linha(roteiro, falas)
+    # Daqui para baixo é trabalho pesado de CPU. Em outra linha de execução,
+    # para o painel continuar respondendo e a linha do tempo não congelar.
+    trilha = await asyncio.to_thread(
+        render_audio, roteiro, linha, personagens, pasta / "audio" / "mix.wav")
+
+    feitos: dict[str, Any] = {"duracao": round(linha[-1]["fim"], 2), "falas": len(falas)}
+    pares = {"short": RASCUNHO_SHORT if rascunho else SHORT,
+             "longo": RASCUNHO_LONGO if rascunho else LONGO}
+    for nome in formatos:
+        f = pares[nome]
+        quadros = render_formato(roteiro, linha, personagens, f,
+                                 episodio_id=episodio_id)
+        destino = saida / f"{nome}.mp4"
+        await asyncio.to_thread(montagem.montar_video, quadros, trilha, destino)
+        feitos[nome] = str(destino)
+
+    capas = await asyncio.to_thread(gerar_capas, roteiro, saida)
+    feitos["capas"] = [str(c) for c in capas]
+
+    # quadro0 separado, que é a capa no feed
+    f0 = pares.get("short", SHORT)
+    q0 = await asyncio.to_thread(
+        lambda: next(render_formato(roteiro, linha[:1], personagens, f0,
+                                    episodio_id=episodio_id)))
+    q0.save(saida / "quadro0.png")
+    feitos["quadro0"] = str(saida / "quadro0.png")
+
+    # Metadados prontos para colar no YouTube (ou para o publicar.py usar).
+    (saida / "publicacao.json").write_text(
+        json.dumps(metadados_publicacao(roteiro, feitos), ensure_ascii=False, indent=2),
+        "utf-8")
+    feitos["publicacao"] = str(saida / "publicacao.json")
+    return feitos
+
+
+def produzir_sync(*a, **kw) -> dict[str, Any]:
+    return asyncio.run(produzir(*a, **kw))

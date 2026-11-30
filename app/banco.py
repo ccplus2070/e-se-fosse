@@ -1,0 +1,162 @@
+"""Banco SQLite do estúdio."""
+from __future__ import annotations
+
+import json
+import sqlite3
+from contextlib import contextmanager
+from datetime import datetime, timezone
+from typing import Any, Iterator
+
+from . import config
+
+ESQUEMA = """
+CREATE TABLE IF NOT EXISTS personagem (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    nome        TEXT NOT NULL UNIQUE,
+    papel       TEXT NOT NULL DEFAULT '',
+    descricao   TEXT NOT NULL DEFAULT '',
+    nunca_faz   TEXT NOT NULL DEFAULT '',
+    bordoes     TEXT NOT NULL DEFAULT '',
+    prompt_arte TEXT NOT NULL DEFAULT '',
+    cor         TEXT NOT NULL DEFAULT '#FFC83D',
+    voz_id      INTEGER,
+    voz_sexo    TEXT NOT NULL DEFAULT 'auto',
+    voz_idade   TEXT NOT NULL DEFAULT 'auto',
+    mascote     INTEGER NOT NULL DEFAULT 0,
+    criado_em   TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS voz (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    nome         TEXT NOT NULL UNIQUE,
+    provedor     TEXT NOT NULL,
+    voice_id     TEXT NOT NULL DEFAULT '',
+    arquivo_ref  TEXT NOT NULL DEFAULT '',
+    descricao    TEXT NOT NULL DEFAULT '',
+    origem       TEXT NOT NULL DEFAULT 'criada',
+    comercial    INTEGER NOT NULL DEFAULT 1,
+    criado_em    TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS episodio (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    titulo       TEXT NOT NULL,
+    tema         TEXT NOT NULL DEFAULT '',
+    pilar        TEXT NOT NULL DEFAULT 'Escola',
+    passo        INTEGER NOT NULL DEFAULT 1,
+    status       TEXT NOT NULL DEFAULT 'rascunho',
+    roteiro      TEXT NOT NULL DEFAULT '',
+    elenco       TEXT NOT NULL DEFAULT '[]',
+    origem       TEXT NOT NULL DEFAULT '',
+    publicar_em  TEXT,
+    youtube_id   TEXT NOT NULL DEFAULT '',
+    criado_em    TEXT NOT NULL,
+    alterado_em  TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS episodio_roteiro (
+    episodio_id INTEGER PRIMARY KEY,
+    roteiro     TEXT NOT NULL,
+    criado_em   TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS direcao_fala (
+    episodio_id INTEGER NOT NULL,
+    cena        INTEGER NOT NULL,
+    linha       INTEGER NOT NULL,
+    acao        TEXT NOT NULL DEFAULT '',
+    prompt      TEXT NOT NULL DEFAULT '',
+    desligado   INTEGER NOT NULL DEFAULT 0,
+    alterado_em TEXT NOT NULL,
+    PRIMARY KEY (episodio_id, cena, linha)
+);
+
+CREATE TABLE IF NOT EXISTS trabalho (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    episodio_id INTEGER,
+    tipo        TEXT NOT NULL,
+    estado      TEXT NOT NULL DEFAULT 'na_fila',
+    progresso   REAL NOT NULL DEFAULT 0,
+    detalhe     TEXT NOT NULL DEFAULT '',
+    criado_em   TEXT NOT NULL,
+    alterado_em TEXT NOT NULL
+);
+"""
+
+
+def agora() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+@contextmanager
+def conectar() -> Iterator[sqlite3.Connection]:
+    config.garantir_pastas()
+    con = sqlite3.connect(config.BANCO)
+    con.row_factory = sqlite3.Row
+    con.execute("PRAGMA foreign_keys = ON")
+    try:
+        yield con
+        con.commit()
+    finally:
+        con.close()
+
+
+def iniciar() -> None:
+    with conectar() as con:
+        con.executescript(ESQUEMA)
+        if con.execute("SELECT COUNT(*) AS n FROM personagem").fetchone()["n"] == 0:
+            _semear(con)
+
+
+def dic(linha: sqlite3.Row | None) -> dict[str, Any] | None:
+    return dict(linha) if linha is not None else None
+
+
+def dics(linhas) -> list[dict[str, Any]]:
+    return [dict(l) for l in linhas]
+
+
+ELENCO_INICIAL = [
+    ("Léo", "Protagonista (garoto)", "Ansioso e dramático. Entra em pânico com tudo, mas sempre tenta resolver.",
+     "Nunca é malvado nem debocha de ninguém.", "“Deixa comigo!” · “Ai meu Deus do céu”",
+     "anxious young boy, blue backwards baseball cap, orange hair peeking out, yellow t-shirt, blue jeans, wide worried eyes, a sweat drop", "#FFD84A", 0),
+    ("Bolinha", "Mascote (vira-lata)", "Vira-lata caótica. Fala pouco, late no meio das frases e olha pra câmera antes de cada confusão.",
+     "Nunca faz nada por maldade: tudo acontece sem querer.", "“Au… plim!”",
+     "chaotic scruffy beige mutt dog, floppy ears, one brown eye patch, huge mismatched googly eyes, tongue out", "#E8C98F", 1),
+    ("Dona Sônia", "Professora", "Professora cansada que já viu de tudo. Responde com ironia calma.",
+     "Nunca humilha aluno.", "“Senta que lá vem história”",
+     "tired female teacher, brown messy bun with a pencil in it, round glasses, purple blouse, holding a huge stack of papers and a coffee mug", "#9B7BE0", 0),
+    ("Tucano", "Colega folgado", "Menino preguiçoso que nunca faz a parte dele no trabalho em grupo, mas tem ideias absurdas.",
+     "Nunca trai os amigos.", "“Relaxa que dá tempo”",
+     "lazy disinterested teenage boy, messy black hair, dark circles under half-closed tired eyes, oversized grey hoodie, hands in pockets", "#6B7084", 0),
+    ("Mel", "Colega elétrica", "Garota hiperativa e barulhenta. Fala rápido e resolve tudo correndo.",
+     "Nunca desiste no meio.", "“EU SEI, EU SEI, EU SEI!”",
+     "hyperactive girl with messy orange pigtails, round glasses, green t-shirt with a yellow lightning bolt, blue pants, huge excited grin with tongue out", "#5BC85B", 0),
+    ("Seu Jorge", "Vizinho rabugento", "Senhor que reclama de tudo e aparece sempre na pior hora.",
+     "Nunca é violento: só resmunga.", "“No meu tempo não era assim”",
+     "grumpy bald old man with grey side hair, bushy angry eyebrows, red plaid flannel shirt, grey pants, pointing a finger while scolding", "#E5534B", 0),
+    ("Narrador", "Voz do episódio", "Narrador do episódio. Fala com o espectador em segunda pessoa, só liga as cenas.",
+     "Nunca explica o que já se vê na tela.", "“Chamado resolvido. Por quem?”",
+     "", "#ECEDF3", 0),
+]
+
+
+def _semear(con: sqlite3.Connection) -> None:
+    ts = agora()
+    for nome, papel, desc, nunca, bordoes, arte, cor, mascote in ELENCO_INICIAL:
+        con.execute(
+            "INSERT INTO personagem (nome, papel, descricao, nunca_faz, bordoes, prompt_arte, cor, mascote, criado_em)"
+            " VALUES (?,?,?,?,?,?,?,?,?)",
+            (nome, papel, desc, nunca, bordoes, arte, cor, mascote, ts),
+        )
+    exemplo = {
+        "tema": "E se o professor fosse um NPC?",
+        "pilar": "Escola",
+        "elenco": ["Léo", "Dona Sônia", "Bolinha"],
+    }
+    con.execute(
+        "INSERT INTO episodio (titulo, tema, pilar, passo, status, elenco, criado_em, alterado_em)"
+        " VALUES (?,?,?,?,?,?,?,?)",
+        ("E se o professor fosse um NPC?", exemplo["tema"], "Escola", 1, "rascunho",
+         json.dumps(exemplo["elenco"], ensure_ascii=False), ts, ts),
+    )

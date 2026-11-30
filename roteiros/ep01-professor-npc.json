@@ -1,0 +1,97 @@
+{
+  "titulo": "E se o professor fosse um NPC?",
+  "pilar": "Escola",
+  "mascote": "Bolinha",
+  "hud_rotulo": "FALAS REPETIDAS",
+  "quadro0": {
+    "texto": "E SE O PROFESSOR FOSSE UM NPC?",
+    "personagem": "Léo",
+    "emocao": "panico",
+    "duracao": 1.8
+  },
+  "cenas": [
+    {
+      "id": 1,
+      "cenario": "sala-de-aula",
+      "hora": "dia",
+      "camera": "medio",
+      "descricao_visual": "Dona Sônia repete a mesma frase pela terceira vez. Léo percebe o loop e se assusta.",
+      "personagens": [{"nome": "Léo", "emocao": "surpresa"}, {"nome": "Dona Sônia", "emocao": "neutro"}],
+      "falas": [
+        {"personagem": "Dona Sônia", "texto": "Bom dia, turma. Abram o livro na página quarenta.", "emocao": "neutro"},
+        {"personagem": "Léo", "texto": "Professora, a senhora já falou isso três vezes.", "emocao": "surpresa"},
+        {"personagem": "Dona Sônia", "texto": "Bom dia, turma. Abram o livro na página quarenta.", "emocao": "neutro"}
+      ],
+      "resolvidos": 3,
+      "palavra_chave": "DE NOVO?!"
+    },
+    {
+      "id": 2,
+      "cenario": "sala-de-aula",
+      "hora": "dia",
+      "camera": "close",
+      "descricao_visual": "Mel testa: fala com a professora de costas e ela gira o corpo inteiro sem mexer os pés.",
+      "personagens": [{"nome": "Mel", "emocao": "empolgado"}, {"nome": "Dona Sônia", "emocao": "neutro"}, {"nome": "Léo", "emocao": "panico"}],
+      "falas": [
+        {"personagem": "Mel", "texto": "Olha só, ela vira sem andar! É um NPC mesmo!", "emocao": "empolgado"},
+        {"personagem": "Léo", "texto": "Para de cutucar a professora, Mel!", "emocao": "panico"}
+      ],
+      "resolvidos": 7,
+      "onomatopeia": "GIRA!"
+    },
+    {
+      "id": 3,
+      "cenario": "corredor-escola",
+      "hora": "dia",
+      "camera": "aberto",
+      "descricao_visual": "Bolinha late e a professora trava no meio do corredor, piscando. Tucano aparece e esbarra nela.",
+      "personagens": [{"nome": "Bolinha", "emocao": "feliz"}, {"nome": "Tucano", "emocao": "neutro"}, {"nome": "Dona Sônia", "emocao": "surpresa"}],
+      "falas": [
+        {"personagem": "Bolinha", "texto": "Au au!", "emocao": "feliz"},
+        {"personagem": "Tucano", "texto": "Relaxa que dá tempo… ué, ela travou.", "emocao": "neutro"}
+      ],
+      "resolvidos": 12,
+      "palavra_chave": "TRAVOU",
+      "onomatopeia": "PUF!"
+    },
+    {
+      "id": 4,
+      "cenario": "sala-de-aula",
+      "hora": "tarde",
+      "camera": "medio",
+      "descricao_visual": "A turma descobre que repetir a pergunta destrava a professora, e ela solta a prova inteira de uma vez.",
+      "personagens": [{"nome": "Léo", "emocao": "feliz"}, {"nome": "Mel", "emocao": "empolgado"}, {"nome": "Dona Sônia", "emocao": "surpresa"}],
+      "falas": [
+        {"personagem": "Léo", "texto": "E se a gente perguntar de novo? Ela responde tudo!", "emocao": "feliz"},
+        {"personagem": "Dona Sônia", "texto": "A prova cai na sexta e as respostas são: A, C, B, A…", "emocao": "surpresa"},
+        {"personagem": "Mel", "texto": "ANOTA, ANOTA, ANOTA!", "emocao": "empolgado"}
+      ],
+      "resolvidos": 20,
+      "palavra_chave": "AS RESPOSTAS!",
+      "piada": true
+    },
+    {
+      "id": 5,
+      "cenario": "sala-de-aula",
+      "hora": "tarde",
+      "camera": "close",
+      "descricao_visual": "A professora pisca, sai do loop e olha direto para a turma. Todos congelam.",
+      "personagens": [{"nome": "Dona Sônia", "emocao": "neutro"}, {"nome": "Léo", "emocao": "panico"}],
+      "falas": [
+        {"personagem": "Dona Sônia", "texto": "Eu ouvi tudo. A prova é hoje.", "emocao": "neutro"},
+        {"personagem": "Léo", "texto": "Era ela o jogador o tempo todo?!", "emocao": "panico"}
+      ],
+      "resolvidos": 21,
+      "palavra_chave": "HOJE?!",
+      "piada": true
+    }
+  ],
+  "pergunta": "Seu professor é NPC ou jogador? Comenta NPC!",
+  "comentario": "Comenta NPC",
+  "gancho": "Próximo episódio: e se a prova fosse uma fase de jogo?",
+  "capas": [
+    {"texto": "PROFESSOR É NPC?!", "personagem": "Léo"},
+    {"texto": "ELA TRAVOU!", "personagem": "Dona Sônia"},
+    {"texto": "AS RESPOSTAS DA PROVA", "personagem": "Mel"}
+  ]
+}

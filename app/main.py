@@ -1,0 +1,580 @@
+"""Estúdio E Se Fosse — servidor do painel."""
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from typing import Any
+
+from fastapi import FastAPI, HTTPException
+from fastapi import Header
+from fastapi.responses import (FileResponse, HTMLResponse, JSONResponse,
+                               StreamingResponse)
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel
+
+from . import banco, config
+from .servicos import biblioteca_som, direcao, elenco_audio, galeria, voz
+
+ESTATICO = Path(__file__).parent / "estatico"
+
+app = FastAPI(title="Estúdio E Se Fosse", docs_url="/api/docs")
+
+
+@app.on_event("startup")
+def _iniciar() -> None:
+    from .servicos import registro
+    registro.ligar()
+    config.garantir_pastas()
+    banco.iniciar()
+
+
+# --------------------------------------------------------------------------- #
+# Modelos de entrada
+# --------------------------------------------------------------------------- #
+
+class NovoPersonagem(BaseModel):
+    nome: str
+    papel: str = ""
+    descricao: str = ""
+    nunca_faz: str = ""
+    bordoes: str = ""
+    prompt_arte: str = ""
+    cor: str = "#FFC83D"
+    mascote: bool = False
+
+
+class NovoEpisodio(BaseModel):
+    tema: str
+    pilar: str = "Escola"
+    elenco: list[str] = []
+    origem: str = ""
+
+
+class Ajustes(BaseModel):
+    dados: dict[str, Any]
+
+
+class Segredo(BaseModel):
+    nome: str
+    valor: str
+
+
+class Fala(BaseModel):
+    personagem: str
+    texto: str
+    emocao: str = "neutro"
+
+
+class ItemDirecao(BaseModel):
+    cena: int
+    linha: int
+    acao: str = ""
+    prompt: str = ""
+    desligado: bool = False
+
+
+class CorrecaoDirecao(BaseModel):
+    linhas: list[ItemDirecao] = []
+
+
+# --------------------------------------------------------------------------- #
+# Personagens
+# --------------------------------------------------------------------------- #
+
+def _galeria_personagem(nome: str) -> dict:
+    """Retratos que o personagem já tem, para a galeria da tela."""
+    from .servicos.produtor import apelido
+
+    pasta = config.PERSONAGENS / apelido(nome)
+    if not pasta.exists():
+        return {"retrato": None, "poses": [], "total": 0}
+
+    def url(p) -> str:
+        return f"/api/arquivo/personagens/{pasta.name}/{p.name}"
+
+    imagens = sorted(p for p in pasta.glob("*.png") if not p.name.startswith("desenho-"))
+    if not imagens:
+        return {"retrato": None, "poses": [], "total": 0}
+
+    # o retrato preferido é a folha de referência; senão, a primeira pose
+    ref = pasta / "referencia.png"
+    retrato = url(ref) if ref.exists() else url(imagens[0])
+    poses = [{"nome": p.stem, "url": url(p)} for p in imagens
+             if p.name not in ("referencia.png", "referencia-limpa.png")]
+    return {"retrato": retrato, "poses": poses[:12], "total": len(poses)}
+
+
+@app.get("/api/personagens")
+def listar_personagens() -> list[dict]:
+    with banco.conectar() as con:
+        linhas = con.execute("SELECT * FROM personagem ORDER BY mascote DESC, nome").fetchall()
+        aparicoes: dict[str, int] = {}
+        for r in con.execute("SELECT elenco FROM episodio").fetchall():
+            try:
+                for nome in json.loads(r["elenco"] or "[]"):
+                    aparicoes[nome] = aparicoes.get(nome, 0) + 1
+            except json.JSONDecodeError:
+                pass
+    saida = []
+    for linha in banco.dics(linhas):
+        linha["perfil_voz"] = elenco_audio.escolher_perfil(linha).como_dict()
+        linha["tem_voz"] = (config.VOZES / f"{voz._apelido(linha['nome'])}.wav").exists()
+        linha["episodios"] = aparicoes.get(linha["nome"], 0)
+        linha.update(_galeria_personagem(linha["nome"]))
+        saida.append(linha)
+    return saida
+
+
+@app.post("/api/personagens")
+def criar_personagem(p: NovoPersonagem) -> dict:
+    ts = banco.agora()
+    with banco.conectar() as con:
+        existe = con.execute("SELECT id FROM personagem WHERE nome = ?", (p.nome,)).fetchone()
+        if existe:
+            raise HTTPException(409, f"Já existe um personagem chamado {p.nome}.")
+        cur = con.execute(
+            "INSERT INTO personagem (nome, papel, descricao, nunca_faz, bordoes, prompt_arte, cor, mascote, criado_em)"
+            " VALUES (?,?,?,?,?,?,?,?,?)",
+            (p.nome, p.papel, p.descricao, p.nunca_faz, p.bordoes, p.prompt_arte, p.cor, int(p.mascote), ts))
+        novo = con.execute("SELECT * FROM personagem WHERE id = ?", (cur.lastrowid,)).fetchone()
+    dados = banco.dic(novo) or {}
+    dados["perfil_voz"] = elenco_audio.escolher_perfil(dados).como_dict()
+    return dados
+
+
+@app.post("/api/personagens/{pid}/voz")
+async def escalar_voz(pid: int) -> dict:
+    with banco.conectar() as con:
+        linha = con.execute("SELECT * FROM personagem WHERE id = ?", (pid,)).fetchone()
+    if linha is None:
+        raise HTTPException(404, "Personagem não encontrado.")
+    return await voz.escalar_personagem(banco.dic(linha) or {})
+
+
+@app.post("/api/personagens/{pid}/arte")
+def desenhar_personagem(pid: int) -> dict:
+    """Gera (ou completa) o kit de desenhos do personagem."""
+    from .servicos import imagem_ia
+    from .servicos.produtor import apelido
+
+    with banco.conectar() as con:
+        linha = con.execute("SELECT * FROM personagem WHERE id = ?", (pid,)).fetchone()
+    if linha is None:
+        raise HTTPException(404, "Personagem não encontrado.")
+    dados = banco.dic(linha) or {}
+    pasta = config.PERSONAGENS / apelido(dados["nome"])
+    try:
+        return imagem_ia.kit_personagem(dados, pasta,
+                                        poses=("neutro", "feliz", "panico", "surpresa"),
+                                        bocas=("A", "D"))
+    except imagem_ia.ErroImagem as erro:
+        raise HTTPException(503, str(erro))
+
+
+@app.post("/api/personagens/{pid}/ouvir")
+async def ouvir_personagem(pid: int, fala: Fala) -> dict:
+    with banco.conectar() as con:
+        linha = con.execute("SELECT * FROM personagem WHERE id = ?", (pid,)).fetchone()
+    if linha is None:
+        raise HTTPException(404, "Personagem não encontrado.")
+    dados = banco.dic(linha) or {}
+    perfil = elenco_audio.escolher_perfil(dados)
+    texto = fala.texto
+    if perfil.especie != "humano":
+        texto = elenco_audio.fala_de_animal(texto, perfil.especie)["texto"]
+    destino = config.VOZES / "testes" / f"{voz._apelido(dados['nome'])}.mp3"
+    try:
+        resultado = await voz.falar(texto, perfil, destino,
+                                    voice_id=voz._apelido(dados["nome"]))
+    except voz.ErroVoz as erro:
+        raise HTTPException(503, str(erro))
+    resultado["url"] = f"/api/audio/vozes/testes/{destino.name}"
+    return resultado
+
+
+# --------------------------------------------------------------------------- #
+# Episódios
+# --------------------------------------------------------------------------- #
+
+PASSOS = ["Tema", "Roteiro", "Vozes", "Cenas", "Montagem", "Prévia", "Publicar"]
+
+
+@app.get("/api/episodios")
+def listar_episodios() -> list[dict]:
+    with banco.conectar() as con:
+        linhas = con.execute("SELECT * FROM episodio ORDER BY alterado_em DESC").fetchall()
+    saida = []
+    for ep in banco.dics(linhas):
+        ep["elenco"] = json.loads(ep["elenco"] or "[]")
+        ep["passo_nome"] = PASSOS[min(ep["passo"], len(PASSOS)) - 1]
+        ep["total_passos"] = len(PASSOS)
+        saida.append(ep)
+    return saida
+
+
+@app.post("/api/episodios")
+def criar_episodio(e: NovoEpisodio) -> dict:
+    ts = banco.agora()
+    with banco.conectar() as con:
+        cur = con.execute(
+            "INSERT INTO episodio (titulo, tema, pilar, passo, status, elenco, origem, criado_em, alterado_em)"
+            " VALUES (?,?,?,?,?,?,?,?,?)",
+            (e.tema, e.tema, e.pilar, 2, "rascunho",
+             json.dumps(e.elenco, ensure_ascii=False), e.origem, ts, ts))
+        novo = con.execute("SELECT * FROM episodio WHERE id = ?", (cur.lastrowid,)).fetchone()
+    ep = banco.dic(novo) or {}
+    ep["elenco"] = json.loads(ep["elenco"] or "[]")
+    (config.EPISODIOS / str(ep["id"])).mkdir(parents=True, exist_ok=True)
+    return ep
+
+
+class PedidoProducao(BaseModel):
+    rascunho: bool = True
+    longo: bool = False
+
+
+@app.post("/api/episodios/{eid}/produzir")
+async def produzir_episodio(eid: int, p: PedidoProducao) -> dict:
+    """Põe o episódio na fila e devolve o trabalho para acompanhar."""
+    from .servicos import producao
+    from .servicos.fila import fila
+
+    with banco.conectar() as con:
+        linha = con.execute("SELECT * FROM episodio WHERE id = ?", (eid,)).fetchone()
+    if linha is None:
+        raise HTTPException(404, "Episódio não encontrado.")
+    ep = dict(linha)
+
+    for t in fila.ativos():
+        if t["episodio_id"] == eid:
+            return {"ja_na_fila": True, **t}
+
+    trabalho = fila.novo(ep["titulo"] or ep["tema"], episodio_id=eid)
+
+    async def tarefa(t):
+        return await producao.produzir_episodio(t, eid, rascunho=p.rascunho, longo=p.longo)
+
+    fila.enfileirar(trabalho, tarefa)
+    return trabalho.como_dict()
+
+
+@app.get("/api/trabalhos")
+def listar_trabalhos() -> dict:
+    from .servicos.fila import fila
+    return {"trabalhos": fila.listar(), "ativos": len(fila.ativos())}
+
+
+@app.get("/api/trabalhos/{tid}")
+def ver_trabalho(tid: int) -> dict:
+    from .servicos.fila import fila
+    t = fila.ver(tid)
+    if t is None:
+        raise HTTPException(404, "Trabalho não encontrado.")
+    return t.como_dict()
+
+
+@app.delete("/api/trabalhos/{tid}")
+def cancelar_trabalho(tid: int) -> dict:
+    from .servicos.fila import fila
+    return {"cancelado": fila.cancelar(tid)}
+
+
+@app.get("/api/episodios/{eid}/direcao")
+def ver_direcao(eid: int) -> dict:
+    """A ação que o diretor escolheu para cada fala, com as correções salvas."""
+    _episodio_ou_404(eid)
+    mapa = direcao.retrato(eid)
+    if not mapa["tem_roteiro"]:
+        mapa["aviso"] = ("Este episódio ainda não tem roteiro. Escreva o roteiro aqui "
+                         "para revisar a direção antes de produzir.")
+    return mapa
+
+
+@app.put("/api/episodios/{eid}/direcao")
+def corrigir_direcao(eid: int, corpo: CorrecaoDirecao) -> dict:
+    """Guarda a correção de cada fala (outra ação, outro prompt, ou sem imagem)."""
+    _episodio_ou_404(eid)
+    if not direcao.ler_roteiro(eid):
+        raise HTTPException(400, "Escreva o roteiro antes de corrigir a direção.")
+    salvas = direcao.gravar_ajustes(eid, [l.model_dump() for l in corpo.linhas])
+    mapa = direcao.retrato(eid)
+    mapa["salvas"] = salvas
+    return mapa
+
+
+@app.post("/api/episodios/{eid}/roteiro")
+async def escrever_roteiro(eid: int) -> dict:
+    """Escreve o roteiro agora, sem produzir, para você revisar a direção."""
+    from .servicos import producao, roteirista
+
+    ep = _episodio_ou_404(eid)
+    tema, _aviso = producao.limpar_tema(ep["tema"] or ep["titulo"])
+    personagens = producao._elenco()
+    roteiro = await roteirista.escrever(
+        tema, personagens, pilar=ep["pilar"] or "Escola", cenas=5,
+        tipo="short", anteriores=producao._anteriores())
+    roteiro.pop("_revisao", None)
+    if not roteiro.get("cenas"):
+        raise HTTPException(502, "A IA não devolveu um roteiro válido. Tente de novo.")
+    direcao.gravar_roteiro(eid, roteiro)
+    direcao.gravar_ajustes(eid, [])       # cenas novas: correções antigas não valem
+    with banco.conectar() as con:
+        con.execute("UPDATE episodio SET passo = MAX(passo, 2), alterado_em = ?"
+                    " WHERE id = ?", (banco.agora(), eid))
+    mapa = direcao.retrato(eid)
+    mapa["novos_personagens"] = [p.get("nome") for p in roteiro.get("novos_personagens") or []]
+    return mapa
+
+
+def _episodio_ou_404(eid: int) -> dict:
+    with banco.conectar() as con:
+        linha = con.execute("SELECT * FROM episodio WHERE id = ?", (eid,)).fetchone()
+    if linha is None:
+        raise HTTPException(404, "Episódio não encontrado.")
+    return banco.dic(linha) or {}
+
+
+@app.get("/api/episodios/{eid}/audio")
+def mapa_audio(eid: int) -> dict:
+    """Direção de áudio do episódio, decidida pelo app."""
+    with banco.conectar() as con:
+        ep = con.execute("SELECT * FROM episodio WHERE id = ?", (eid,)).fetchone()
+        elenco = banco.dics(con.execute("SELECT * FROM personagem").fetchall())
+    if ep is None:
+        raise HTTPException(404, "Episódio não encontrado.")
+    # A produção grava as cenas direto no roteiro; o revisado no painel também.
+    try:
+        roteiro = json.loads(ep["roteiro"] or "{}")
+    except json.JSONDecodeError:
+        roteiro = {}
+    roteiro = direcao.ler_roteiro(eid) or roteiro
+    cenas = roteiro.get("cenas") or (roteiro.get("short") or {}).get("cenas") or []
+    if not cenas:
+        return {"vazio": True, "aviso": "Escreva o roteiro primeiro."}
+    mapa = elenco_audio.dirigir_episodio(cenas, {p["nome"]: p for p in elenco})
+    mapa["som"] = biblioteca_som.plano_de_som(mapa)
+    return mapa
+
+
+# --------------------------------------------------------------------------- #
+# Som
+# --------------------------------------------------------------------------- #
+
+@app.get("/api/som/situacao")
+def situacao_som() -> dict:
+    return biblioteca_som.situacao()
+
+
+@app.get("/api/audio/{caminho:path}")
+def servir_audio(caminho: str, range: str | None = Header(default=None)):
+    return _servir(caminho, range)
+
+
+# --------------------------------------------------------------------------- #
+# Galeria
+# --------------------------------------------------------------------------- #
+
+@app.get("/api/galeria")
+def ver_galeria() -> dict:
+    return {"resumo": galeria.resumo(), "episodios": galeria.listar(),
+            "arquivados": galeria.listar_arquivados()}
+
+
+@app.post("/api/galeria/{pasta}/arquivar")
+def arquivar_episodio(pasta: str) -> dict:
+    """Tira da galeria sem apagar. Dá para restaurar depois."""
+    try:
+        return galeria.arquivar(pasta)
+    except FileNotFoundError as erro:
+        raise HTTPException(404, str(erro))
+    except ValueError as erro:
+        raise HTTPException(400, str(erro))
+
+
+@app.post("/api/galeria/{pasta}/restaurar")
+def restaurar_episodio(pasta: str) -> dict:
+    try:
+        return galeria.restaurar(pasta)
+    except FileNotFoundError as erro:
+        raise HTTPException(404, str(erro))
+    except FileExistsError as erro:
+        raise HTTPException(409, str(erro))
+    except ValueError as erro:
+        raise HTTPException(400, str(erro))
+
+
+@app.delete("/api/galeria/{pasta}")
+def apagar_episodio(pasta: str, confirmar: str = "", arquivado: bool = False) -> dict:
+    """Apaga de vez. Exige confirmar=sim, porque não dá para desfazer."""
+    if confirmar != "sim":
+        raise HTTPException(400, "Apagar é definitivo: envie confirmar=sim.")
+    try:
+        return galeria.apagar(pasta, do_arquivo=arquivado)
+    except FileNotFoundError as erro:
+        raise HTTPException(404, str(erro))
+    except ValueError as erro:
+        raise HTTPException(400, str(erro))
+
+
+@app.get("/api/arquivo/{caminho:path}")
+def servir_arquivo(caminho: str, range: str | None = Header(default=None)):
+    """Serve vídeo, capa ou áudio de dentro de dados/, com suporte a seek."""
+    return _servir(caminho, range)
+
+
+def _servir(caminho: str, intervalo: str | None = None):
+    """Serve o arquivo. Vídeo precisa de 'Range' para o navegador poder
+    avançar, pausar e tocar o áudio sem engasgar."""
+    base = config.DADOS.resolve()
+    alvo = (config.DADOS / caminho).resolve()
+    if not str(alvo).startswith(str(base)) or not alvo.exists() or not alvo.is_file():
+        raise HTTPException(404, "Arquivo não encontrado.")
+
+    tipos = {".mp4": "video/mp4", ".webm": "video/webm", ".png": "image/png",
+             ".jpg": "image/jpeg", ".wav": "audio/wav", ".mp3": "audio/mpeg"}
+    tipo = tipos.get(alvo.suffix.lower(), "application/octet-stream")
+    tamanho = alvo.stat().st_size
+
+    if not intervalo or not intervalo.startswith("bytes="):
+        return FileResponse(alvo, media_type=tipo,
+                            headers={"accept-ranges": "bytes",
+                                     "cache-control": "no-cache"})
+
+    try:
+        pedaco = intervalo.split("=", 1)[1].split(",")[0]
+        ini_txt, _, fim_txt = pedaco.partition("-")
+        inicio = int(ini_txt) if ini_txt else 0
+        fim = int(fim_txt) if fim_txt else tamanho - 1
+    except ValueError:
+        raise HTTPException(416, "Range inválido.")
+    inicio = max(0, min(inicio, tamanho - 1))
+    fim = max(inicio, min(fim, tamanho - 1))
+
+    def ler():
+        restante = fim - inicio + 1
+        with open(alvo, "rb") as f:
+            f.seek(inicio)
+            while restante > 0:
+                bloco = f.read(min(1024 * 256, restante))
+                if not bloco:
+                    break
+                restante -= len(bloco)
+                yield bloco
+
+    return StreamingResponse(
+        ler(), status_code=206, media_type=tipo,
+        headers={"content-range": f"bytes {inicio}-{fim}/{tamanho}",
+                 "accept-ranges": "bytes",
+                 "content-length": str(fim - inicio + 1),
+                 "cache-control": "no-cache"})
+
+
+# --------------------------------------------------------------------------- #
+# Ajustes
+# --------------------------------------------------------------------------- #
+
+@app.get("/api/ajustes")
+def ler_ajustes() -> dict:
+    cfg = config.carregar()
+    cfg["_segredos"] = {n: config.tem_segredo(n)
+                        for n in ("gemini", "elevenlabs", "anthropic", "voicestudio", "youtube")}
+    return cfg
+
+
+@app.put("/api/ajustes")
+def gravar_ajustes(a: Ajustes) -> dict:
+    return config.salvar(a.dados)
+
+
+@app.put("/api/ajustes/segredo")
+def gravar_segredo(s: Segredo) -> dict:
+    if not config.guardar_segredo(s.nome, s.valor):
+        raise HTTPException(500, "Não consegui gravar no cofre do Windows.")
+    return {"ok": True, "nome": s.nome}
+
+
+@app.get("/api/diagnostico")
+async def ver_diagnostico() -> dict:
+    """O que está funcionando de verdade, testado agora."""
+    from .servicos import diagnostico
+    return await diagnostico.tudo()
+
+
+@app.get("/api/ajustes/testar-voz")
+async def testar_voz() -> dict:
+    return await voz.testar_provedor()
+
+
+@app.get("/api/estado")
+def estado() -> dict:
+    cfg = config.carregar()
+    with banco.conectar() as con:
+        eps = con.execute("SELECT COUNT(*) n FROM episodio").fetchone()["n"]
+        pers = con.execute("SELECT COUNT(*) n FROM personagem").fetchone()["n"]
+        fila = con.execute(
+            "SELECT COUNT(*) n FROM episodio WHERE publicar_em IS NOT NULL").fetchone()["n"]
+    som = biblioteca_som.situacao()
+    return {
+        "canal": cfg["canal"],
+        "episodios": eps,
+        "personagens": pers,
+        "fila_agendada": fila,
+        "fila_minima": cfg["canal"]["fila_minima_dias"],
+        "som_percentual": som["percentual"],
+        "som_faltando": len(som["faltando"]),
+        "voz_provedor": cfg["voz"]["provedor"],
+        "imagem_provedor": cfg["imagem"]["provedor"],
+    }
+
+
+# --------------------------------------------------------------------------- #
+# Interface
+# --------------------------------------------------------------------------- #
+
+def _versao_estatico() -> str:
+    """Muda sempre que app.js ou estilo.css mudam, para o navegador não
+    servir a versão velha do cache."""
+    marcas = []
+    for nome in ("app.js", "estilo.css", "index.html"):
+        alvo = ESTATICO / nome
+        if alvo.exists():
+            marcas.append(int(alvo.stat().st_mtime))
+    return str(max(marcas)) if marcas else "0"
+
+
+@app.get("/")
+def pagina_inicial():
+    """Entrega o index com a versão dos arquivos grudada nos links."""
+    alvo = ESTATICO / "index.html"
+    if not alvo.exists():
+        raise HTTPException(404, "Interface não encontrada.")
+    v = _versao_estatico()
+    html = alvo.read_text("utf-8")
+    html = html.replace('href="/estilo.css"', f'href="/estilo.css?v={v}"')
+    html = html.replace('src="/app.js"', f'src="/app.js?v={v}"')
+    return HTMLResponse(html, headers={"cache-control": "no-store"})
+
+
+@app.get("/app.js")
+def servir_js():
+    return FileResponse(ESTATICO / "app.js", media_type="application/javascript",
+                        headers={"cache-control": "no-store"})
+
+
+@app.get("/estilo.css")
+def servir_css():
+    return FileResponse(ESTATICO / "estilo.css", media_type="text/css",
+                        headers={"cache-control": "no-store"})
+
+
+from .painel_api import rota as _rota_painel  # noqa: E402
+
+app.include_router(_rota_painel)
+
+if ESTATICO.exists():
+    app.mount("/", StaticFiles(directory=ESTATICO, html=True), name="estatico")
+
+
+@app.exception_handler(voz.ErroVoz)
+def _erro_voz(_req, exc: voz.ErroVoz) -> JSONResponse:  # pragma: no cover
+    return JSONResponse({"erro": str(exc)}, status_code=503)

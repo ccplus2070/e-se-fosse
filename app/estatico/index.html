@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>E Se Fosse? — Estúdio</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='9' fill='%23FFC83D'/%3E%3Ctext x='16' y='23' font-family='Arial' font-weight='900' font-size='18' text-anchor='middle' fill='%231D1B18'%3E%3F%3C/text%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&family=Inter:wght@400;500;600;700&display=swap">
+<link rel="stylesheet" href="/estilo.css">
+<script>
+  // aplica o tema antes de desenhar, para não piscar
+  try { const t = localStorage.getItem('tema'); if (t === 'claro' || t === 'escuro') document.documentElement.dataset.tema = t; } catch {}
+</script>
+</head>
+<body>
+<div class="app">
+  <aside class="lateral" id="lateral">
+    <a class="marca" href="#/">
+      <span class="marca-logo" aria-hidden="true">?</span>
+      <span class="marca-nome">E Se Fosse?<small>Estúdio</small></span>
+    </a>
+    <nav id="menu" aria-label="Principal"></nav>
+    <div class="lateral-pe">
+      <button class="servidor" id="servidor" type="button" data-ir="monitor">
+        <span class="ponto"></span><span class="servidor-texto">conectando…</span>
+      </button>
+      <button class="btn-icone" id="tema" type="button" title="Trocar tema" aria-label="Trocar tema"></button>
+    </div>
+  </aside>
+
+  <div class="principal">
+    <header class="barra-topo">
+      <button class="btn-icone so-celular" id="abrir-menu" type="button" aria-label="Abrir menu"></button>
+      <div class="migalha" id="migalha"></div>
+      <button class="pilula-producao" id="pilula" type="button" data-ir="monitor" hidden></button>
+    </header>
+    <main id="tela" class="tela" aria-live="polite"></main>
+  </div>
+</div>
+
+<div class="gaveta-fundo" id="gaveta-fundo" hidden></div>
+<aside class="gaveta" id="gaveta" aria-hidden="true" role="dialog" aria-modal="true"></aside>
+
+<div class="modal-fundo" id="modal" hidden></div>
+<div class="avisos" id="avisos" role="status" aria-live="polite"></div>
+
+<script src="/app.js" type="module"></script>
+</body>
+</html>

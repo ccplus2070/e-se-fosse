@@ -1,0 +1,55 @@
+# Estúdio E Se Fosse no servidor (notebook Linux da rede).
+#
+#   docker compose up -d --build                  só o estúdio (desenho pelo Gemini)
+#   docker compose --profile gpu up -d --build    estúdio + ComfyUI (desenho grátis, placa NVIDIA)
+#
+# Painel: http://<ip-do-notebook>:8810
+
+services:
+  estudio:
+    build: .
+    image: e-se-fosse/estudio
+    container_name: e-se-fosse
+    restart: unless-stopped
+    ports:
+      - "8810:8810"              # painel, para a rede local
+      - "127.0.0.1:8812:8812"    # login do YouTube: só pelo túnel ssh
+    volumes:
+      - ./dados:/app/dados                 # episódios, elenco, trilhas, banco
+      - ./segredos:/app/segredos           # chaves de API (o painel grava aqui)
+      - ./roteiros:/app/roteiros
+      - ./comfyui/models:/comfyui/models   # para baixar_qwen.py / baixar_flux.py
+    environment:
+      ESTUDIO_COMFYUI_URL: http://comfyui:8188
+      # Só se o VoiceStudio rodar em outra máquina; vazio = usa o de Ajustes
+      ESTUDIO_VOZ_URL: ${ESTUDIO_VOZ_URL:-}
+      # Opcional: chaves por variável (o painel também grava em segredos/)
+      ESTUDIO_GEMINI: ${ESTUDIO_GEMINI:-}
+      ESTUDIO_ANTHROPIC: ${ESTUDIO_ANTHROPIC:-}
+      ESTUDIO_ELEVENLABS: ${ESTUDIO_ELEVENLABS:-}
+      TZ: ${TZ:-America/Sao_Paulo}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+
+  # Desenho grátis na placa de vídeo. Precisa de NVIDIA + nvidia-container-toolkit.
+  # Sem ele, o estúdio usa o Gemini (pago) como reserva, dentro do limite diário.
+  comfyui:
+    profiles: ["gpu"]
+    build: ./comfyui
+    image: e-se-fosse/comfyui
+    container_name: e-se-fosse-comfyui
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8188:8188"    # o estúdio fala pela rede interna; isto é só para depurar
+    volumes:
+      - ./comfyui/models:/comfyui/models
+      - ./comfyui/output:/comfyui/output
+    environment:
+      TZ: ${TZ:-America/Sao_Paulo}
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]

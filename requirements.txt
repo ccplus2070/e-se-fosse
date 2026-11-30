@@ -1,0 +1,19 @@
+fastapi>=0.115
+uvicorn[standard]>=0.32
+jinja2>=3.1
+python-multipart>=0.0.12
+httpx>=0.27
+keyring>=25.0
+edge-tts>=6.1.12
+anthropic>=0.40
+pillow>=10.0
+# usados pela montagem e pela arte
+numpy>=1.26
+imageio-ffmpeg>=0.5
+# roteiro pelo Gemini (opcional, mas o provedor existe em Ajustes)
+google-genai>=1.0
+# radar de virais
+yt-dlp>=2025.1.1
+# publicacao no YouTube
+google-api-python-client>=2.140
+google-auth-oauthlib>=1.2

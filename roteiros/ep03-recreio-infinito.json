@@ -1,0 +1,212 @@
+{
+  "titulo": "E se o recreio durasse o dia todo?",
+  "pilar": "Escola",
+  "mascote": "Bolinha",
+  "hud_rotulo": "MINUTOS DE RECREIO",
+  "quadro0": {
+    "texto": "E SE O RECREIO NÃO ACABASSE?",
+    "personagem": "Mel",
+    "emocao": "empolgado",
+    "duracao": 1.8
+  },
+  "cenas": [
+    {
+      "id": 1,
+      "cenario": "recreio",
+      "hora": "dia",
+      "camera": "aberto",
+      "descricao_visual": "O sinal toca e não para de tocar. A turma inteira comemora no pátio.",
+      "personagens": [
+        {
+          "nome": "Mel",
+          "emocao": "empolgado"
+        },
+        {
+          "nome": "Léo",
+          "emocao": "feliz"
+        },
+        {
+          "nome": "Bolinha",
+          "emocao": "feliz"
+        }
+      ],
+      "falas": [
+        {
+          "personagem": "Mel",
+          "texto": "O SINAL NÃO PAROU! RECREIO ETERNO!",
+          "emocao": "empolgado"
+        },
+        {
+          "personagem": "Léo",
+          "texto": "Isso aqui vai dar errado, eu sinto.",
+          "emocao": "neutro"
+        }
+      ],
+      "resolvidos": 5,
+      "palavra_chave": "RECREIO ETERNO",
+      "onomatopeia": "TRIIIM!",
+      "piada": false
+    },
+    {
+      "id": 2,
+      "cenario": "recreio",
+      "hora": "dia",
+      "camera": "medio",
+      "descricao_visual": "Depois de duas horas, a bola fura, o lanche acaba e Bolinha comeu o resto.",
+      "personagens": [
+        {
+          "nome": "Bolinha",
+          "emocao": "feliz"
+        },
+        {
+          "nome": "Tucano",
+          "emocao": "neutro"
+        },
+        {
+          "nome": "Léo",
+          "emocao": "surpresa"
+        }
+      ],
+      "falas": [
+        {
+          "personagem": "Tucano",
+          "texto": "Acabou o lanche. E a bola furou.",
+          "emocao": "neutro"
+        },
+        {
+          "personagem": "Bolinha",
+          "texto": "Au… plim!",
+          "emocao": "feliz"
+        }
+      ],
+      "resolvidos": 120,
+      "palavra_chave": "",
+      "onomatopeia": "PSSSH",
+      "piada": false
+    },
+    {
+      "id": 3,
+      "cenario": "recreio",
+      "hora": "tarde",
+      "camera": "medio",
+      "descricao_visual": "Quatro horas depois. Todos sentados, entediados, olhando para o nada.",
+      "personagens": [
+        {
+          "nome": "Léo",
+          "emocao": "triste"
+        },
+        {
+          "nome": "Mel",
+          "emocao": "triste"
+        },
+        {
+          "nome": "Tucano",
+          "emocao": "neutro"
+        }
+      ],
+      "falas": [
+        {
+          "personagem": "Mel",
+          "texto": "Eu… quero… uma… atividade.",
+          "emocao": "triste"
+        },
+        {
+          "personagem": "Tucano",
+          "texto": "Finalmente alguém me entende.",
+          "emocao": "neutro"
+        }
+      ],
+      "resolvidos": 240,
+      "palavra_chave": "TÉDIO",
+      "onomatopeia": "",
+      "piada": false
+    },
+    {
+      "id": 4,
+      "cenario": "recreio",
+      "hora": "tarde",
+      "camera": "aberto",
+      "descricao_visual": "Mel começa a dar aula de matemática no pátio. A turma inteira presta atenção.",
+      "personagens": [
+        {
+          "nome": "Mel",
+          "emocao": "empolgado"
+        },
+        {
+          "nome": "Léo",
+          "emocao": "surpresa"
+        },
+        {
+          "nome": "Bolinha",
+          "emocao": "neutro"
+        }
+      ],
+      "falas": [
+        {
+          "personagem": "Mel",
+          "texto": "Então, dois mais dois dá quatro, anotem aí!",
+          "emocao": "empolgado"
+        },
+        {
+          "personagem": "Léo",
+          "texto": "A gente virou a escola dentro do recreio.",
+          "emocao": "surpresa"
+        }
+      ],
+      "resolvidos": 300,
+      "palavra_chave": "AULA NO PÁTIO",
+      "onomatopeia": "",
+      "piada": true
+    },
+    {
+      "id": 5,
+      "cenario": "corredor-escola",
+      "hora": "tarde",
+      "camera": "medio",
+      "descricao_visual": "Dona Sônia desliga o sinal. Todos correm de volta para a sala, aliviados.",
+      "personagens": [
+        {
+          "nome": "Dona Sônia",
+          "emocao": "neutro"
+        },
+        {
+          "nome": "Léo",
+          "emocao": "feliz"
+        }
+      ],
+      "falas": [
+        {
+          "personagem": "Dona Sônia",
+          "texto": "Alguém colou chiclete no sinal.",
+          "emocao": "neutro"
+        },
+        {
+          "personagem": "Léo",
+          "texto": "AULA! EU QUERO AULA!",
+          "emocao": "feliz"
+        }
+      ],
+      "resolvidos": 301,
+      "palavra_chave": "",
+      "onomatopeia": "CORRE!",
+      "piada": true
+    }
+  ],
+  "pergunta": "Recreio eterno é sonho ou pesadelo? Comenta SONHO ou PESADELO!",
+  "comentario": "Comenta SONHO",
+  "gancho": "Próximo: e se o trabalho em grupo fosse uma guilda?",
+  "capas": [
+    {
+      "texto": "RECREIO ETERNO!",
+      "personagem": "Mel"
+    },
+    {
+      "texto": "4 HORAS DEPOIS…",
+      "personagem": "Léo"
+    },
+    {
+      "texto": "EU QUERO AULA!",
+      "personagem": "Léo"
+    }
+  ]
+}

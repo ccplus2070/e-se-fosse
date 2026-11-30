@@ -1,0 +1,183 @@
+# E Se Fosse? — Estúdio (versão unificada)
+
+Painel local para produzir o canal de desenho animado de humor: roteiro, vozes,
+desenhos, montagem e publicação.
+
+Esta pasta junta as duas versões anteriores (os originais ficam intactos como backup):
+
+- `D:\e-se-fosse` (v1): ComfyUI local (SDXL, Flux 2, Qwen-Image-Edit) com
+  reserva no Gemini, contador de gasto de imagens, campo `arte` no roteiro
+  (transformações do personagem: "três braços"), porte (altura) de cada
+  personagem, scripts `baixar_flux.py`, `testar_qwen.py`, `testar_todos.py`.
+- `D:\e-se-fosse-2` (v2): tudo da tabela abaixo (30 fps, diretor de cena,
+  tela Direção, publicação no YouTube…).
+
+Na junção, o desenho de cada fala usa os dois: o `arte` da cena diz **como** o
+personagem está, e o `acao_visual` da fala diz **o que** ele faz. O banco e o
+config da v1 ficaram em `dados/estudio-v1.db` e `dados/config-v1.json`.
+
+## Como rodar (Docker no notebook Linux)
+
+Tudo roda em containers no notebook da rede; o Windows não instala nada
+(`tar`, `scp` e `ssh` já vêm no Windows 11).
+
+**No notebook, uma vez:** Docker Engine com o plugin compose, `git`, acesso por
+ssh. Para o desenho grátis: driver NVIDIA + `nvidia-container-toolkit`.
+
+**No Windows:**
+
+```powershell
+.\implantar.ps1             # 1ª vez cria implantar.config: preencha usuario@ip
+.\implantar.ps1 -ComDados   # 1ª vez: envia código + dados/ e sobe os containers
+.\implantar.ps1 -Mensagem "o que mudou"   # depois: envia só o código
+.\implantar.ps1 -Logs       # registro dos containers
+.\iniciar.ps1               # só abre o painel: http://<ip-do-notebook>:8810
+```
+
+Cada envio vira uma versão no Git do notebook (`git log` lá).
+
+**Desenho:** ComfyUI (grátis) primeiro, Gemini (pago) só de reserva e com limite
+diário (Ajustes → Produção). Com `"gpu": true` em `implantar.config`, sobe o
+container `comfyui`; baixe o modelo uma vez:
+`docker compose exec estudio python baixar_qwen.py`.
+
+**Chaves:** Ajustes → Chaves grava em `segredos/chaves.json` no notebook (fora do Git).
+
+**YouTube (1ª vez):** `ssh -L 8812:localhost:8812 usuario@notebook`, clique em
+Enviar no painel e abra o link que aparece no Monitor.
+
+## O portal
+
+| Tela | Para quê |
+|---|---|
+| **Visão geral** | Fila agendada, produção ao vivo, próximas publicações, gasto com imagens, saúde dos provedores |
+| **Ideias** | Escrever tema, sugestões da IA, radar de virais (ranking, canais vigiados, temas do radar) e roteiros prontos de `roteiros/` |
+| **Episódios** | Lista com filtro e busca; cada episódio abre um painel com Resumo, Roteiro, Direção, Áudio, Produção e Publicar |
+| **Agenda** | Calendário de 14 dias com vagas livres, agendar episódios prontos |
+| **Galeria** | Vídeos, capas e quadro 0 por pasta; arquivar, restaurar, apagar |
+| **Elenco** | Personagens (editar perfil, voz, desenhos) e cenários (desenhar novos) |
+| **Som** | Biblioteca, licenças proibidas e o que falta baixar |
+| **Monitor** | Produção ao vivo, histórico, tarefas em segundo plano, disco e o **registro ao vivo** de tudo que o estúdio escreve no terminal |
+| **Ajustes** | Provedores testados na hora, canal e horários, chaves no cofre, opções de produção, diagnóstico |
+
+O registro ao vivo fica em `app/servicos/registro.py` (só em memória) e as rotas
+novas do portal em `app/painel_api.py`. A publicação no YouTube pelo painel usa o
+mesmo `publicar.py`.
+
+## O que a v2 trouxe
+
+| Antes (v1) | Agora (v2) |
+|---|---|
+| 15 fps | **30 fps** — animação sem engasgo |
+| 16:9 era o mesmo Short recortado | Roteiro curto gera **só Short**; o longo precisa de 10+ cenas e tem conteúdo próprio |
+| Voz sempre do Edge TTS | Usa o **provedor de Ajustes** (VoiceStudio/ElevenLabs); Edge só como reserva |
+| Áudio no pico | **loudnorm −14 LUFS**, o padrão do YouTube |
+| Cartela de abertura de 1,8 s | **gancho de até 1 s**, a primeira fala entra logo |
+| Só `titulo` "E se...?" | **`titulo_feed`** = a situação, para o feed; marca fica na capa |
+| Sem metadados de publicação | `saida/publicacao.json` com título, descrição e hashtags |
+| Upload manual | **`publicar.py`** sobe para o YouTube (privado por padrão) |
+| `requirements.txt` incompleto | `numpy`, `imageio-ffmpeg`, `google-genai`, `yt-dlp` e YouTube API inclusos |
+| Radar falhava em silêncio sem yt-dlp | Avisa no terminal e segue com os canais vigiados |
+| Personagem parado enquanto fala | **Diretor de cena**: cada fala tem ação e objeto (comer a banana) e o corpo se mexe no ritmo |
+| Direção invisível e não editável | Tela **Direção** no painel: vê a ação de cada fala, troca, edita o prompt ou desliga aquela imagem |
+| Movimento só de sobe-e-desce | **Squash & stretch**, inclinação, pulo e reação de quem assiste |
+| Palavra-chave em cima da legenda, onomatopeia no rosto | Os dois textos entram na **área livre**: medem a caixa real, desviam de rosto, HUD, título e legenda, e diminuem (ou a onomatopeia não sai) quando não há lugar |
+
+## O diretor de cena
+
+`app/servicos/diretor.py` lê cada fala e decide o que se **vê**:
+
+- **ação**: comer, beber, correr, pular, cair, tremer, rir, chorar, dormir,
+  apontar, pegar, escrever, jogar, empurrar, abraçar, dançar, gritar;
+- **objeto**: banana, lanche, bola, celular, prova, caneta, mochila…;
+- **movimento do corpo**: mastigar, cambalear, tremer, inclinar, pular;
+- **reação**: quem só assiste dá um pulinho nas cenas fortes.
+
+**A ação de cada fala é dado do roteiro**, não um palpite do render: a IA escreve
+`acao_visual` em toda fala e o normalizador do roteirista agora **guarda** esse
+campo (antes ele era descartado e o diretor tinha de reinventar a ação em cada
+vídeo). A ordem de decisão é: correção do painel > `acao_visual` do roteiro >
+verbo no **texto da fala** (palavra inteira: “jogador” não vira “jogando bola”,
+“a prova cai na sexta” não vira tombo) > descrição da cena (só se citar quem
+fala — “Mel sai correndo pela sala” não faz a professora correr ao dizer
+“Melissa, senta”) > pose de fala. Os roteiros antigos, sem `acao_visual`, seguem
+pelos dois últimos degraus; e o diretor não grava mais o prompt deduzido no
+roteiro, para o palpite não congelar.
+
+Cada fala do falante vira um desenho próprio
+(`momento-e<episódio>-<cena>-f<fala>.png`), reaproveitado nas próximas produções.
+O id do episódio no nome evita que o episódio 2 herde o desenho do episódio 1.
+São **uma imagem por fala**, então o custo de arte sobe; para desligar, use
+`"dirigir_por_fala": false` em `config.json`.
+
+### Revisar a direção antes de produzir (painel)
+
+Em **Episódios → Direção** o painel mostra, fala por fala: quem fala, o texto,
+a **ação que o diretor escolheu**, o prompt que vai para a imagem e a miniatura
+quando aquele desenho já existe no disco.
+
+Fluxo: **Criar episódio → Direção → Escrever roteiro → revisar → Salvar e produzir**.
+
+- o seletor troca a ação (18 opções + "Só falando (automático)");
+- o campo de texto corrige o prompt à mão;
+- desmarcar **Nova imagem** faz aquela fala usar a pose do personagem: nenhum
+  crédito de imagem é gasto e o traço continua o mesmo;
+- as correções ficam em `direcao_fala` e o roteiro revisado em `episodio_roteiro`,
+  então a produção usa exatamente o que você aprovou (e escreve outro roteiro na
+  próxima vez).
+
+Endpoints: `GET/PUT /api/episodios/{id}/direcao` e `POST /api/episodios/{id}/roteiro`.
+
+## Produzir
+
+```powershell
+# um Short a partir de um roteiro pronto
+python produzir.py ep05 --rascunho
+
+# do zero, com tema escolhido pela IA
+python piloto.py
+
+# vídeo longo de verdade (14 cenas, 5–6 min)
+python piloto.py --longo
+```
+
+Cada episódio sai em `dados/episodios/<id>/saida/`:
+
+```
+short.mp4          9:16, 30 fps
+longo.mp4          16:9 (só quando o roteiro tem 10+ cenas)
+capa_a/b/c.png      três miniaturas para teste A/B
+quadro0.png         primeiro frame, que é a capa no feed
+publicacao.json     título, descrição e hashtags prontos
+```
+
+## Publicar
+
+```powershell
+python publicar.py dados/episodios/ep002-... --formato short
+```
+
+Sobe como **privado**; você confere no Studio e publica. Para ir direto ao ar,
+`--publico`. A configuração OAuth (uma vez) está no topo de `publicar.py`.
+
+## Regras editoriais que continuam valendo
+
+O roteirista segue as regras do canal: 60% das falas de personagem, fala curta
+(legenda na tela), mascote em cena, piada no fim, pergunta ao público, gancho
+do próximo e nenhuma marca registrada.
+
+## Pastas
+
+```
+dados/
+  estudio.db        banco SQLite
+  config.json       ajustes (sem segredos)
+  personagens/      folhas e kits de arte
+  vozes/            arquivo de voz de cada personagem
+  cenarios/         fundos reutilizáveis
+  trilhas/          efeitos, ambientes, músicas + catalogo.json
+  episodios/<id>/   roteiro, áudios, cenas e render
+  radar/            coletas e ranking de virais
+```
+
+Chaves de API ficam no cofre do Windows (serviço `e-se-fosse`), nunca em arquivo.

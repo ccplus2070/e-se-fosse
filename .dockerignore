@@ -1,0 +1,11 @@
+.git
+.venv
+__pycache__
+*.pyc
+*.log
+.env
+dados
+segredos
+comfyui
+comparacao
+implantar.config

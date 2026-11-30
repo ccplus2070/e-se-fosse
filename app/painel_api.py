@@ -1,0 +1,531 @@
+"""Rotas do portal novo: visão geral, monitor, ideias, radar, agenda,
+detalhe do episódio, publicação, cenários e edição de personagem.
+
+As rotas antigas continuam em main.py; estas completam o que o portal
+precisa para mostrar o projeto inteiro e acompanhar o que está rodando.
+"""
+from __future__ import annotations
+
+import asyncio
+import json
+import platform
+import shutil
+import time
+from datetime import datetime
+from pathlib import Path
+from typing import Any
+
+from fastapi import APIRouter, HTTPException
+from pydantic import BaseModel
+
+from . import banco, config
+from .servicos import direcao, galeria, registro, tarefas
+
+rota = APIRouter(prefix="/api")
+
+ROTEIROS = config.RAIZ / "roteiros"
+
+
+# --------------------------------------------------------------------------- #
+# Utilidades
+# --------------------------------------------------------------------------- #
+
+def _ler_json(arquivo: Path, padrao: Any = None) -> Any:
+    try:
+        return json.loads(arquivo.read_text("utf-8"))
+    except Exception:
+        return padrao
+
+
+def _episodio(eid: int) -> dict[str, Any]:
+    with banco.conectar() as con:
+        linha = con.execute("SELECT * FROM episodio WHERE id = ?", (eid,)).fetchone()
+    if linha is None:
+        raise HTTPException(404, "Episódio não encontrado.")
+    ep = banco.dic(linha) or {}
+    ep["elenco"] = _ler_json_txt(ep.get("elenco"), [])
+    return ep
+
+
+def _ler_json_txt(texto: str | None, padrao: Any) -> Any:
+    try:
+        return json.loads(texto) if texto else padrao
+    except json.JSONDecodeError:
+        return padrao
+
+
+def _pasta_do_episodio(eid: int) -> Path | None:
+    """A pasta que a produção criou: dados/episodios/ep<id>-<titulo>."""
+    if not config.EPISODIOS.exists():
+        return None
+    prefixo = f"ep{eid:03d}-"
+    achadas = [p for p in config.EPISODIOS.iterdir() if p.is_dir() and p.name.startswith(prefixo)]
+    return max(achadas, key=lambda p: p.stat().st_mtime) if achadas else None
+
+
+def _gasto() -> dict[str, Any]:
+    try:
+        from .servicos.imagem_ia import gasto_total
+        return gasto_total()
+    except Exception:
+        return {"imagens": 0, "hoje": 0, "usd": 0.0, "detalhe": "sem registro"}
+
+
+_cache_disco: dict[str, Any] = {"em": 0.0, "dados": None}
+
+
+def _disco() -> dict[str, Any]:
+    """Quanto cada pasta de dados/ ocupa. Calcula no máximo a cada 60 s."""
+    if _cache_disco["dados"] and time.time() - _cache_disco["em"] < 60:
+        return _cache_disco["dados"]
+    pastas = []
+    total = 0
+    if config.DADOS.exists():
+        for p in sorted(config.DADOS.iterdir()):
+            if not p.is_dir():
+                continue
+            tam = sum(f.stat().st_size for f in p.rglob("*") if f.is_file())
+            total += tam
+            pastas.append({"nome": p.name, "mb": round(tam / 2**20, 1)})
+    livre = shutil.disk_usage(config.DADOS if config.DADOS.exists() else config.RAIZ)
+    dados = {"pastas": sorted(pastas, key=lambda x: -x["mb"]),
+             "total_mb": round(total / 2**20, 1),
+             "livre_gb": round(livre.free / 2**30, 1),
+             "disco_gb": round(livre.total / 2**30, 1)}
+    _cache_disco.update(em=time.time(), dados=dados)
+    return dados
+
+
+def _ffmpeg() -> str:
+    try:
+        from .servicos import montagem
+        return montagem.ffmpeg()
+    except Exception:
+        return ""
+
+
+_cache_duracao: dict[tuple[str, float], float | None] = {}
+
+
+def _arquivos_saida(pasta: Path | None) -> list[dict[str, Any]]:
+    """Os arquivos prontos de UMA pasta. Não usa galeria.listar(), que mede
+    a duração de todos os vídeos de todas as pastas (lento a cada 3 s)."""
+    if not pasta:
+        return []
+    saida = []
+    for nome, (rotulo, tipo, proporcao) in galeria.TIPOS.items():
+        alvo = pasta / "saida" / nome
+        if not alvo.exists():
+            continue
+        est = alvo.stat()
+        item = {"nome": nome, "rotulo": rotulo, "tipo": tipo, "proporcao": proporcao,
+                "url": f"/api/arquivo/episodios/{pasta.name}/saida/{nome}",
+                "mb": round(est.st_size / 2**20, 2), "alterado": est.st_mtime}
+        if tipo == "video":
+            chave = (str(alvo), est.st_mtime)
+            if chave not in _cache_duracao:
+                _cache_duracao[chave] = galeria._duracao(alvo)
+            item["duracao"] = _cache_duracao[chave]
+        saida.append(item)
+    return saida
+
+
+@rota.get("/capas")
+def capas_dos_episodios() -> dict[str, str]:
+    """id do episódio -> imagem de capa, para a lista de episódios."""
+    mapa: dict[str, str] = {}
+    if not config.EPISODIOS.exists():
+        return mapa
+    for p in sorted(config.EPISODIOS.iterdir(), key=lambda x: x.stat().st_mtime):
+        if not p.is_dir() or not p.name.startswith("ep") or "-" not in p.name:
+            continue
+        num = p.name[2:].split("-", 1)[0]
+        if not num.isdigit():
+            continue
+        for nome in ("capa_a.png", "quadro0.png"):
+            if (p / "saida" / nome).exists():
+                mapa[str(int(num))] = f"/api/arquivo/episodios/{p.name}/saida/{nome}"
+                break
+    return mapa
+
+
+# --------------------------------------------------------------------------- #
+# Registro ao vivo e monitor
+# --------------------------------------------------------------------------- #
+
+@rota.get("/registro")
+def ver_registro(desde: int = 0) -> dict:
+    return registro.desde(desde)
+
+
+@rota.get("/monitor")
+def monitor() -> dict:
+    from .servicos.fila import fila
+    no_ar = datetime.now() - registro.INICIO
+    return {
+        "trabalhos": fila.listar(15),
+        "ativos": len(fila.ativos()),
+        "tarefas": tarefas.todas()[:12],
+        "gasto": _gasto(),
+        "disco": _disco(),
+        "sistema": {
+            "no_ar_segundos": int(no_ar.total_seconds()),
+            "ligado_em": registro.INICIO.isoformat(timespec="seconds"),
+            "python": platform.python_version(),
+            "ffmpeg": bool(_ffmpeg()),
+            "pasta": str(config.RAIZ),
+        },
+        "registro_ultimo": registro.ultimo(),
+    }
+
+
+@rota.get("/painel")
+def visao_geral() -> dict:
+    """Tudo o que a tela inicial mostra, numa chamada só."""
+    from .servicos import biblioteca_som
+    from .servicos.fila import fila
+
+    cfg = config.carregar()
+    with banco.conectar() as con:
+        eps = banco.dics(con.execute(
+            "SELECT id, titulo, tema, pilar, passo, status, publicar_em, youtube_id, alterado_em"
+            " FROM episodio ORDER BY alterado_em DESC").fetchall())
+        pers = con.execute("SELECT COUNT(*) n FROM personagem").fetchone()["n"]
+    agora_txt = datetime.now().isoformat(timespec="minutes")
+    agendados = sorted((e for e in eps if e["publicar_em"] and e["publicar_em"] >= agora_txt),
+                       key=lambda e: e["publicar_em"])
+    som = biblioteca_som.situacao()
+    gal = galeria.resumo()
+    return {
+        "canal": cfg["canal"],
+        "contagem": {
+            "episodios": len(eps),
+            "rascunhos": sum(1 for e in eps if e["status"] == "rascunho"),
+            "prontos": sum(1 for e in eps if e["status"] == "pronto"),
+            "publicados": sum(1 for e in eps if e["youtube_id"]),
+            "personagens": pers,
+        },
+        "fila": {"agendados": len(agendados), "minimo": cfg["canal"]["fila_minima_dias"]},
+        "proximos": agendados[:5],
+        "recentes": eps[:6],
+        "galeria": gal,
+        "som": {"percentual": som["percentual"], "faltando": len(som["faltando"])},
+        "provedores": {"voz": cfg["voz"]["provedor"], "imagem": cfg["imagem"]["provedor"],
+                       "roteiro": cfg["roteiro"]["provedor"]},
+        "gasto": _gasto(),
+        "trabalhos": fila.listar(3),
+        "ativos": len(fila.ativos()),
+    }
+
+
+# --------------------------------------------------------------------------- #
+# Episódio: detalhe, edição, remoção, publicação
+# --------------------------------------------------------------------------- #
+
+class EdicaoEpisodio(BaseModel):
+    tema: str | None = None
+    pilar: str | None = None
+    publicar_em: str | None = None
+    limpar_agenda: bool = False
+
+
+class PedidoPublicar(BaseModel):
+    formato: str = "short"
+    privacidade: str = "private"
+
+
+@rota.get("/episodios/{eid}")
+def detalhe_episodio(eid: int) -> dict:
+    from .servicos.fila import fila
+
+    ep = _episodio(eid)
+    revisado = direcao.ler_roteiro(eid)
+    produzido = _ler_json_txt(ep.get("roteiro"), {}) or {}
+    pasta = _pasta_do_episodio(eid)
+    publicacao = _ler_json(pasta / "saida" / "publicacao.json") if pasta else None
+    publicados = []
+    if pasta:
+        for formato in ("short", "longo"):
+            p = _ler_json(pasta / "saida" / f"publicado-{formato}.json")
+            if p:
+                publicados.append(p)
+    roteiro = revisado or produzido
+    trabalho = next((t for t in fila.listar(30) if t["episodio_id"] == eid), None)
+    return {
+        **{k: v for k, v in ep.items() if k != "roteiro"},
+        "roteiro": roteiro or None,
+        "roteiro_origem": "revisado" if revisado else ("produzido" if produzido else ""),
+        "pasta": pasta.name if pasta else None,
+        "arquivos": _arquivos_saida(pasta),
+        "publicacao": publicacao,
+        "publicados": publicados,
+        "trabalho": trabalho,
+        "publicando": [tarefas.estado(f"publicar-{eid}-{f}") for f in ("short", "longo")],
+    }
+
+
+@rota.patch("/episodios/{eid}")
+def editar_episodio(eid: int, e: EdicaoEpisodio) -> dict:
+    _episodio(eid)
+    campos, valores = [], []
+    if e.tema is not None and e.tema.strip():
+        campos += ["tema = ?", "titulo = CASE WHEN status = 'rascunho' THEN ? ELSE titulo END"]
+        valores += [e.tema.strip(), e.tema.strip()]
+    if e.pilar is not None:
+        campos.append("pilar = ?")
+        valores.append(e.pilar)
+    if e.limpar_agenda:
+        campos.append("publicar_em = NULL")
+    elif e.publicar_em:
+        campos.append("publicar_em = ?")
+        valores.append(e.publicar_em[:16])
+    if campos:
+        campos.append("alterado_em = ?")
+        valores += [banco.agora(), eid]
+        with banco.conectar() as con:
+            con.execute(f"UPDATE episodio SET {', '.join(campos)} WHERE id = ?", valores)
+    return detalhe_episodio(eid)
+
+
+@rota.delete("/episodios/{eid}")
+def remover_episodio(eid: int, confirmar: str = "") -> dict:
+    """Tira o episódio da lista. Os vídeos no disco continuam (use a Galeria)."""
+    if confirmar != "sim":
+        raise HTTPException(400, "Envie confirmar=sim para remover.")
+    _episodio(eid)
+    with banco.conectar() as con:
+        con.execute("DELETE FROM direcao_fala WHERE episodio_id = ?", (eid,))
+        con.execute("DELETE FROM episodio_roteiro WHERE episodio_id = ?", (eid,))
+        con.execute("DELETE FROM episodio WHERE id = ?", (eid,))
+    registro.anotar(f"Episódio {eid} removido da lista (arquivos mantidos).", "aviso")
+    return {"ok": True}
+
+
+@rota.post("/episodios/{eid}/publicar")
+async def publicar_episodio(eid: int, p: PedidoPublicar) -> dict:
+    if p.formato not in ("short", "longo"):
+        raise HTTPException(400, "Formato precisa ser short ou longo.")
+    if p.privacidade not in ("private", "unlisted", "public"):
+        raise HTTPException(400, "Privacidade inválida.")
+    _episodio(eid)
+    pasta = _pasta_do_episodio(eid)
+    if not pasta or not (pasta / "saida" / f"{p.formato}.mp4").exists():
+        raise HTTPException(400, f"Este episódio ainda não tem o vídeo {p.formato}.")
+
+    async def enviar() -> dict:
+        import publicar as modulo   # publicar.py, na raiz do projeto
+        r = await asyncio.to_thread(modulo.publicar, pasta, p.formato, p.privacidade)
+        with banco.conectar() as con:
+            con.execute("UPDATE episodio SET youtube_id = ?, status = 'publicado', alterado_em = ?"
+                        " WHERE id = ?", (r["video_id"], banco.agora(), eid))
+        return r
+
+    return tarefas.rodar(f"publicar-{eid}-{p.formato}",
+                         f"Publicar {p.formato} do episódio {eid}", enviar)
+
+
+# --------------------------------------------------------------------------- #
+# Agenda
+# --------------------------------------------------------------------------- #
+
+@rota.get("/agenda")
+def agenda() -> dict:
+    cfg = config.carregar()["canal"]
+    with banco.conectar() as con:
+        eps = banco.dics(con.execute(
+            "SELECT id, titulo, pilar, status, publicar_em, youtube_id FROM episodio"
+            " WHERE publicar_em IS NOT NULL ORDER BY publicar_em").fetchall())
+        sem_data = banco.dics(con.execute(
+            "SELECT id, titulo, pilar, status FROM episodio"
+            " WHERE publicar_em IS NULL AND status = 'pronto' ORDER BY alterado_em DESC").fetchall())
+    return {"agendados": eps, "prontos_sem_data": sem_data, "canal": cfg}
+
+
+# --------------------------------------------------------------------------- #
+# Ideias, radar e roteiros prontos
+# --------------------------------------------------------------------------- #
+
+class PedidoIdeias(BaseModel):
+    pilar: str = "Escola"
+    quantos: int = 6
+
+
+class CanalVigiado(BaseModel):
+    channel_id: str
+    nome: str = ""
+
+
+@rota.post("/ideias/sugerir")
+async def sugerir_ideias(p: PedidoIdeias) -> dict:
+    from .servicos import producao, roteirista
+    try:
+        temas = await roteirista.sugerir_temas(
+            producao._elenco(), pilar=p.pilar, quantos=max(1, min(p.quantos, 12)),
+            anteriores=producao._anteriores())
+    except Exception as erro:
+        raise HTTPException(502, f"A IA não respondeu: {str(erro)[:200]}")
+    registro.anotar(f"IA sugeriu {len(temas)} tema(s) para o pilar {p.pilar}.", "info", "ideias")
+    return {"temas": temas, "pilar": p.pilar}
+
+
+@rota.get("/radar")
+def ver_radar() -> dict:
+    from .servicos import radar
+    pasta_rank = config.RADAR / "ranking"
+    pasta_ideias = config.RADAR / "ideias"
+    ultimo_rank = sorted(pasta_rank.glob("*.json"))[-1].stem if pasta_rank.exists() and \
+        list(pasta_rank.glob("*.json")) else ""
+    ideias_arq = sorted(pasta_ideias.glob("*.json")) if pasta_ideias.exists() else []
+    return {
+        "ranking": radar.ultimo_ranking()[:30],
+        "data": ultimo_rank,
+        "canais": radar.canais(),
+        "ideias": _ler_json(ideias_arq[-1], []) if ideias_arq else [],
+        "coleta": tarefas.estado("radar"),
+        "ytdlp": bool(shutil.which("yt-dlp")),
+    }
+
+
+@rota.post("/radar/coletar")
+async def coletar_radar() -> dict:
+    from .servicos import radar
+    return tarefas.rodar("radar", "Radar de virais", lambda: radar.coletar())
+
+
+@rota.post("/radar/temas")
+async def temas_radar() -> dict:
+    from .servicos import producao, radar
+    try:
+        temas = await radar.temas_do_radar(producao._elenco(), 6)
+    except Exception as erro:
+        raise HTTPException(502, f"A IA não respondeu: {str(erro)[:200]}")
+    if not temas:
+        raise HTTPException(400, "Rode o radar primeiro: ainda não há ranking.")
+    return {"temas": temas}
+
+
+@rota.post("/radar/canais")
+def vigiar_canal(c: CanalVigiado) -> dict:
+    from .servicos import radar
+    lista = radar.canais()
+    if not any(x.get("channel_id") == c.channel_id for x in lista):
+        lista.append({"channel_id": c.channel_id.strip(), "nome": c.nome.strip(),
+                      "achado_em": datetime.now().isoformat(timespec="seconds")})
+        radar.salvar_canais(lista)
+    return {"canais": lista}
+
+
+@rota.delete("/radar/canais/{cid}")
+def esquecer_canal(cid: str) -> dict:
+    from .servicos import radar
+    lista = [x for x in radar.canais() if x.get("channel_id") != cid]
+    radar.salvar_canais(lista)
+    return {"canais": lista}
+
+
+@rota.get("/roteiros")
+def roteiros_prontos() -> list[dict]:
+    saida = []
+    for arq in sorted(ROTEIROS.glob("*.json")) if ROTEIROS.exists() else []:
+        r = _ler_json(arq, {}) or {}
+        saida.append({"nome": arq.stem, "titulo": r.get("titulo", arq.stem),
+                      "pilar": r.get("pilar", ""), "cenas": len(r.get("cenas", [])),
+                      "longo": len(r.get("cenas", [])) >= 10})
+    return saida
+
+
+@rota.post("/roteiros/{nome}/usar")
+def usar_roteiro(nome: str) -> dict:
+    """Cria um episódio com este roteiro já escrito, pronto para a Direção."""
+    arq = (ROTEIROS / f"{nome}.json").resolve()
+    if not str(arq).startswith(str(ROTEIROS.resolve())) or not arq.exists():
+        raise HTTPException(404, "Roteiro não encontrado.")
+    r = _ler_json(arq, {}) or {}
+    if not r.get("cenas"):
+        raise HTTPException(400, "Este arquivo não tem cenas.")
+    elenco = sorted({p["nome"] if isinstance(p, dict) else p
+                     for c in r["cenas"] for p in c.get("personagens", [])})
+    ts = banco.agora()
+    with banco.conectar() as con:
+        cur = con.execute(
+            "INSERT INTO episodio (titulo, tema, pilar, passo, status, elenco, origem, criado_em, alterado_em)"
+            " VALUES (?,?,?,?,?,?,?,?,?)",
+            (r.get("titulo", nome), r.get("titulo", nome), r.get("pilar", "Escola"), 2,
+             "rascunho", json.dumps(elenco, ensure_ascii=False), f"roteiro:{nome}", ts, ts))
+        eid = cur.lastrowid
+    direcao.gravar_roteiro(eid, r)
+    registro.anotar(f"Episódio {eid} criado a partir do roteiro {nome}.", "info")
+    return {"id": eid}
+
+
+# --------------------------------------------------------------------------- #
+# Cenários
+# --------------------------------------------------------------------------- #
+
+class PedidoCenario(BaseModel):
+    tipo: str
+    hora: str = "dia"
+
+
+@rota.get("/cenarios")
+def listar_cenarios() -> dict:
+    from .servicos import imagem_ia
+    itens = []
+    if config.CENARIOS.exists():
+        for p in sorted(config.CENARIOS.glob("*.png")):
+            itens.append({"nome": p.stem, "url": f"/api/arquivo/cenarios/{p.name}",
+                          "vertical": p.stem.endswith("-v")})
+    return {"cenarios": itens, "tipos": list(imagem_ia.CENARIOS), "horas": list(imagem_ia.HORAS)}
+
+
+@rota.post("/cenarios")
+async def gerar_cenario(p: PedidoCenario) -> dict:
+    from .servicos import imagem_ia
+    if p.tipo not in imagem_ia.CENARIOS or p.hora not in imagem_ia.HORAS:
+        raise HTTPException(400, "Cenário ou hora desconhecidos.")
+
+    async def desenhar() -> dict:
+        feitos = []
+        for proporcao, sufixo in (("16:9", "h"), ("9:16", "v")):
+            destino = config.CENARIOS / f"{p.tipo}-{p.hora}-{sufixo}.png"
+            await asyncio.to_thread(imagem_ia.cenario, p.tipo, p.hora, destino, proporcao, True)
+            feitos.append(destino.name)
+        return {"feitos": feitos}
+
+    return tarefas.rodar(f"cenario-{p.tipo}-{p.hora}", f"Cenário {p.tipo} ({p.hora})", desenhar)
+
+
+@rota.get("/tarefas/{chave}")
+def ver_tarefa(chave: str) -> dict:
+    return tarefas.estado(chave)
+
+
+# --------------------------------------------------------------------------- #
+# Personagem: edição
+# --------------------------------------------------------------------------- #
+
+class EdicaoPersonagem(BaseModel):
+    papel: str | None = None
+    descricao: str | None = None
+    nunca_faz: str | None = None
+    bordoes: str | None = None
+    prompt_arte: str | None = None
+    cor: str | None = None
+    voz_sexo: str | None = None
+    voz_idade: str | None = None
+    mascote: bool | None = None
+
+
+@rota.patch("/personagens/{pid}")
+def editar_personagem(pid: int, e: EdicaoPersonagem) -> dict:
+    dados = {k: v for k, v in e.model_dump().items() if v is not None}
+    if "mascote" in dados:
+        dados["mascote"] = int(dados["mascote"])
+    with banco.conectar() as con:
+        if con.execute("SELECT id FROM personagem WHERE id = ?", (pid,)).fetchone() is None:
+            raise HTTPException(404, "Personagem não encontrado.")
+        if dados:
+            sets = ", ".join(f"{k} = ?" for k in dados)
+            con.execute(f"UPDATE personagem SET {sets} WHERE id = ?", [*dados.values(), pid])
+        linha = con.execute("SELECT * FROM personagem WHERE id = ?", (pid,)).fetchone()
+    return banco.dic(linha) or {}
