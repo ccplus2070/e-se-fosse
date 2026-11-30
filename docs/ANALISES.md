@@ -142,3 +142,11 @@ legenda que o estúdio sugere e publica. Publicar direto só depois da auditoria
   fica com as outras chaves e se renova sozinho.
 - Rotas: `GET /api/tiktok/estado`, `GET /api/tiktok/conectar`, `GET /api/tiktok/retorno`,
   `POST /api/tiktok/enviar/{id}`, `GET /api/tiktok/legenda/{id}`. O agente não envia ao TikTok.
+
+### Números do TikTok
+
+A aba TikTok mostra seguidores, curtidas e vídeos do perfil e, por vídeo público: views,
+× normal do perfil (mediana), curtidas, comentários, compartilhamentos e engajamento
+(`GET /api/tiktok/estatisticas`, escopos `user.info.stats` e `video.list`). A API do TikTok
+entrega só a **contagem** de comentários, não o texto: os pedidos do público continuam vindo
+do YouTube. Depois de adicionar escopos no app, é preciso **Conectar TikTok de novo**.

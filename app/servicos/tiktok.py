@@ -30,7 +30,7 @@ AUTORIZAR = "https://www.tiktok.com/v2/auth/authorize/"
 TOKEN = "https://open.tiktokapis.com/v2/oauth/token/"
 API = "https://open.tiktokapis.com/v2"
 RETORNO = "https://ccplus2070.github.io/taesefosse-site/retorno.html"
-ESCOPOS = "user.info.basic,video.upload"
+ESCOPOS = "user.info.basic,video.upload,user.info.stats,video.list"
 _estados: dict[str, float] = {}       # state do OAuth -> quando foi criado (10 min)
 
 
@@ -165,3 +165,46 @@ def enviar_rascunho(eid: int, cliente: httpx.Client | None = None) -> dict[str, 
                      dados={"publish_id": dados.get("publish_id")})
     return {"publish_id": dados.get("publish_id"), "legenda": legenda(eid),
             "proximo_passo": "Abra o TikTok › caixa de entrada (notificação), edite, cole a legenda e publique."}
+
+
+CAMPOS_VIDEO = "id,title,video_description,create_time,duration,view_count,like_count,comment_count,share_count,share_url"
+
+
+def estatisticas(cliente: httpx.Client | None = None, maximo: int = 60) -> dict[str, Any]:
+    """Números do perfil e de cada vídeo público (escopos user.info.stats e video.list).
+
+    O texto dos comentários não vem: a API do TikTok só entrega a contagem."""
+    tok = _token() or {}
+    escopos = set((tok.get("scope") or "").split(","))
+    faltam = [e for e in ("user.info.stats", "video.list") if e not in escopos]
+    if faltam:
+        raise ErroEstudio(409, "TIKTOK_SEM_ESCOPO", "O login do TikTok não tem permissão de ler as estatísticas.",
+                          "Clique em Conectar TikTok de novo (agora ele pede também " + ", ".join(faltam) + ").")
+    c = cliente or httpx.Client(timeout=30)
+    acesso = _acesso(c)
+    cab = {"Authorization": f"Bearer {acesso}"}
+    perfil = c.get(f"{API}/user/info/", headers=cab, params={
+        "fields": "display_name,follower_count,following_count,likes_count,video_count"}).json()
+    usuario = perfil.get("data", {}).get("user", {})
+    videos: list[dict[str, Any]] = []
+    cursor = None
+    while len(videos) < maximo:
+        corpo: dict[str, Any] = {"max_count": 20}
+        if cursor:
+            corpo["cursor"] = cursor
+        r = c.post(f"{API}/video/list/", headers={**cab, "Content-Type": "application/json"},
+                   params={"fields": CAMPOS_VIDEO}, json=corpo).json()
+        dados = r.get("data", {})
+        videos += dados.get("videos", []) or []
+        if not dados.get("has_more"):
+            break
+        cursor = dados.get("cursor")
+    for v in videos:
+        vistas = v.get("view_count") or 0
+        v["engajamento_pct"] = round(100 * ((v.get("like_count") or 0) + (v.get("comment_count") or 0)
+                                            + (v.get("share_count") or 0)) / vistas, 1) if vistas else None
+    views = sorted((v.get("view_count") or 0) for v in videos)
+    normal = views[len(views) // 2] if views else 0
+    for v in videos:
+        v["multiplicador"] = round((v.get("view_count") or 0) / normal, 2) if normal else None
+    return {"perfil": usuario, "videos": videos, "normal_views": normal}

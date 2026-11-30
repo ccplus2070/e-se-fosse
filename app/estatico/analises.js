@@ -25,10 +25,11 @@ async function telaTiktok(ctx) {
   const { ic, tela } = ctx;
   tela.innerHTML = `
     <header class="cabeca">
-      <div><h1>Análises · TikTok</h1><p>Envio dos Shorts como rascunho para o app do TikTok. Os números do TikTok entram aqui quando o app tiver o escopo <code>video.list</code>.</p></div>
+      <div><h1>Análises · TikTok</h1><p>Envio dos Shorts como rascunho e os números de cada vídeo publicado no TikTok.</p></div>
     </header>
     ${htmlAbas(ic)}
-    <section class="cartao secao" id="an-tiktok"><p class="carregando">Lendo…</p></section>`;
+    <section class="cartao secao" id="an-tiktok"><p class="carregando">Lendo…</p></section>
+    <div id="an-tiktok-numeros"></div>`;
   tela.onclick = async (ev) => {
     const el = ev.target.closest('[data-an]');
     if (!el) return;
@@ -38,6 +39,7 @@ async function telaTiktok(ctx) {
     } catch (e) { ctx.avisar(e.message, 'erro'); }
   };
   await secaoTiktok(ctx);
+  await secaoTiktokNumeros(ctx);
 }
 
 export async function telaAnalises(ctx) {
@@ -386,4 +388,40 @@ export async function acaoTiktok(ctx, el) {
     return;
   }
   await secaoTiktok(ctx);
+}
+
+// ---------------------------------------------------------------- estatísticas do TikTok
+async function secaoTiktokNumeros(ctx) {
+  const { api, esc, ic, alerta, vazio } = ctx;
+  const caixa = document.getElementById('an-tiktok-numeros');
+  if (!caixa) return;
+  let d;
+  try {
+    d = await api('/tiktok/estatisticas');
+  } catch (e) {
+    caixa.innerHTML = alerta('info', 'info', `<b>Números do TikTok:</b> ${esc(e.message)}`
+      + ' <button class="btn p" data-an="tt-conectar" style="margin-left:8px">Conectar de novo</button>');
+    return;
+  }
+  const p = d.perfil || {};
+  const data = (s) => (s ? new Date(s * 1000).toLocaleDateString('pt-BR') : '—');
+  caixa.innerHTML = `
+    <section class="grade grade-4 secao">
+      <div class="cartao kpi"><span class="kpi-rotulo">${ic('pessoas')}Seguidores</span><span class="kpi-valor">${num(p.follower_count)}</span></div>
+      <div class="cartao kpi"><span class="kpi-rotulo">${ic('check')}Curtidas no perfil</span><span class="kpi-valor">${num(p.likes_count)}</span></div>
+      <div class="cartao kpi"><span class="kpi-rotulo">${ic('filme')}Vídeos públicos</span><span class="kpi-valor">${num(p.video_count)}</span></div>
+      <div class="cartao kpi"><span class="kpi-rotulo">${ic('pulso')}Normal do perfil</span><span class="kpi-valor">${num(d.normal_views)}<small> views</small></span><span class="kpi-nota">mediana dos vídeos</span></div>
+    </section>
+    <section class="cartao secao">
+      <div class="cartao-topo"><div><h2>Vídeos no TikTok</h2><p>A API do TikTok entrega a <b>contagem</b> de comentários, não o texto. As ideias do público vêm dos comentários do YouTube.</p></div></div>
+      ${d.videos.length ? `<div class="tabela-caixa"><table><thead><tr><th>Vídeo</th><th class="num">Postado</th><th class="num">Views</th><th class="num">× normal</th>
+        <th class="num">Curtidas</th><th class="num">Coment.</th><th class="num">Compart.</th><th class="num">Engajamento</th></tr></thead>
+        <tbody>${d.videos.map((v) => `<tr>
+          <td>${v.share_url ? `<a href="${esc(v.share_url)}" target="_blank" rel="noopener">${esc(v.title || v.video_description || v.id)}</a>` : esc(v.title || v.id)}</td>
+          <td class="num">${data(v.create_time)}</td><td class="num">${num(v.view_count)}</td>
+          <td class="num">${v.multiplicador == null ? '—' : `<span class="tag ${v.multiplicador >= 3 ? 'verde' : v.multiplicador < 0.5 ? 'vermelha' : ''}">${v.multiplicador}×</span>`}</td>
+          <td class="num">${num(v.like_count)}</td><td class="num">${num(v.comment_count)}</td><td class="num">${num(v.share_count)}</td>
+          <td class="num">${v.engajamento_pct == null ? '—' : `${v.engajamento_pct}%`}</td></tr>`).join('')}</tbody></table></div>`
+        : vazio('filme', 'Nenhum vídeo público ainda', 'Os rascunhos não contam: os números aparecem quando o vídeo for publicado no app.')}
+    </section>`;
 }

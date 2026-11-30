@@ -89,3 +89,35 @@ def test_retorno_sem_estado_mostra_pagina(chaves):
     with TestClient(app, base_url="http://127.0.0.1:8810") as c:
         r = c.get("/api/tiktok/retorno?code=x&state=nao-existe")
     assert r.status_code == 200 and "não conectado" in r.text
+
+
+def _cliente_numeros():
+    def responder(req: httpx.Request) -> httpx.Response:
+        if req.url.path.endswith("/user/info/"):
+            return httpx.Response(200, json={"data": {"user": {"display_name": "Tá", "follower_count": 120,
+                                                               "likes_count": 900, "video_count": 3}}})
+        if req.url.path.endswith("/video/list/"):
+            return httpx.Response(200, json={"data": {"has_more": False, "videos": [
+                {"id": "1", "title": "A", "view_count": 1000, "like_count": 80, "comment_count": 10, "share_count": 10},
+                {"id": "2", "title": "B", "view_count": 9000, "like_count": 900, "comment_count": 50, "share_count": 50},
+                {"id": "3", "title": "C", "view_count": 2000, "like_count": 100, "comment_count": 0, "share_count": 0}]}})
+        return httpx.Response(404)
+    return httpx.Client(transport=httpx.MockTransport(responder))
+
+
+def test_estatisticas(chaves):
+    config.guardar_segredo("tiktok_token", json.dumps({"access_token": "AT", "refresh_token": "RT", "expires_in": 86400,
+                                                        "obtido_em": int(time.time()),
+                                                        "scope": "user.info.basic,video.upload,user.info.stats,video.list"}))
+    d = tiktok.estatisticas(_cliente_numeros())
+    assert d["perfil"]["follower_count"] == 120 and d["normal_views"] == 2000
+    b = next(v for v in d["videos"] if v["id"] == "2")
+    assert b["multiplicador"] == 4.5 and b["engajamento_pct"] == 11.1
+
+
+def test_estatisticas_sem_escopo_pede_reconectar(chaves):
+    config.guardar_segredo("tiktok_token", json.dumps({"access_token": "AT", "refresh_token": "RT", "expires_in": 86400,
+                                                        "obtido_em": int(time.time()), "scope": "user.info.basic,video.upload"}))
+    with pytest.raises(ErroEstudio) as e:
+        tiktok.estatisticas(_cliente_numeros())
+    assert e.value.codigo == "TIKTOK_SEM_ESCOPO"
