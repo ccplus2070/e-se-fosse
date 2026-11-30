@@ -242,3 +242,8 @@ Testes: `python -m pip install -r requirements-dev.txt` e `python -m pytest -q t
   próprio YouTube); sem auditoria do Google, público/agendado = 422.
   `selfDeclaredMadeForKids` sempre `false`. Tela: "Aprovar publicação" na aba
   Publicar. Também: acentos do `piloto.py` corrigidos.
+- **PR 7 — gastos, ajustes, radar e métricas:** `GET /api/agente/gastos`
+  (por dia, teto em US$, limite de imagens, bloqueado hoje); `PATCH
+  /api/agente/ajustes` só com a lista branca (o resto é do Julio); radar pela API
+  (coletar como tarefa, temas já filtrados por marca e compra); métricas do
+  YouTube por entrada manual, com agregados por episódio e pilar.

@@ -991,3 +991,131 @@ async def enviar_publicacao(eid: int, pid: int, idempotency_key: str | None = He
 def cancelar_publicacao(eid: int, pid: int) -> dict[str, Any]:
     from .servicos import publicacao
     return {"ok": True, "pedido": publicacao.cancelar(eid, pid)}
+
+
+# --------------------------------------------------------------------------- #
+# Gastos, ajustes (lista branca), radar e métricas
+# --------------------------------------------------------------------------- #
+
+class Metricas(BaseModel):
+    fonte: str = "manual"
+    itens: list[dict[str, Any]]
+
+
+class PedidoTemas(BaseModel):
+    quantos: int = 5
+
+
+@rota.get("/gastos", response_model=Resposta, operation_id="agente_gastos", responses=ERROS,
+          summary="Gasto do dia, teto, por dia e por episódio")
+def ver_gastos(dias: int = Query(7, ge=1, le=90)) -> dict[str, Any]:
+    """Toda imagem paga passa pelo teto em US$ e pelo limite de imagens antes
+    de gastar: o que bater primeiro bloqueia o dia."""
+    from datetime import date, timedelta
+
+    from .servicos import gastos, imagem_ia
+    cfg = config.carregar()["imagem"]
+    imagem_ia.gasto_total()       # migra o contador antigo, se ainda houver
+    lanc = gastos.lancamentos()
+    por_dia = []
+    for i in range(dias - 1, -1, -1):
+        d = (date.today() - timedelta(days=i)).isoformat()
+        do_dia = [l for l in lanc if str(l.get("quando", "")).startswith(d)]
+        por_dia.append({"data": d, "usd": round(sum(l["custo_usd"] for l in do_dia), 4),
+                        "imagens": sum(int(l.get("quantidade", 1)) for l in do_dia)})
+    r = gastos.resumo()
+    limite = int(cfg.get("limite_diario_gemini") or 0)
+    hoje_img = por_dia[-1]["imagens"]
+    teto = r["teto_dia_usd"]
+    return {"ok": True, **r, "por_dia": por_dia, "limite_imagens": limite, "imagens_hoje": hoje_img,
+            "bloqueado_hoje": bool((teto > 0 and r["hoje_usd"] >= teto) or (limite and hoje_img >= limite))}
+
+
+@rota.get("/ajustes", response_model=Resposta, operation_id="agente_ajustes", responses=ERROS,
+          summary="Ler os ajustes (chaves só como true/false)")
+def ver_ajustes() -> dict[str, Any]:
+    from .servicos import ajustes_agente
+    cfg = config.carregar()
+    cfg["_segredos"] = {n: config.tem_segredo(n)
+                        for n in ("gemini", "elevenlabs", "anthropic", "voicestudio", "youtube")}
+    return {"ok": True, "ajustes": cfg, "agente_pode_mudar": list(ajustes_agente.PERMITIDAS)}
+
+
+@rota.patch("/ajustes", response_model=Resposta, operation_id="agente_ajustar", responses=ERROS,
+            summary="Mudar ajustes da lista branca")
+def ajustar(mudancas: dict[str, Any], pedido: Request) -> dict[str, Any]:
+    """Chaves com ponto: {"canal.horario_short": "08:00", "desenhista.tentativas": 4}.
+    Fora da lista = 403 AJUSTE_SO_JULIO; fora da faixa = 400."""
+    from .servicos import ajustes_agente
+    por = {"agente": "grokbot", "humano": "julio", "painel": "julio"}.get(papel(pedido), "agente")
+    return {"ok": True, **ajustes_agente.aplicar(mudancas, por)}
+
+
+@rota.get("/radar", response_model=Resposta, operation_id="agente_radar", responses=ERROS,
+          summary="Ranking dos virais e idade da última coleta")
+def ver_radar() -> dict[str, Any]:
+    from datetime import date
+
+    from .painel_api import ver_radar as radar_painel
+    r = radar_painel()
+    idade = (date.today() - date.fromisoformat(r["data"])).days if r.get("data") else None
+    return {"ok": True, **r, "idade_dias": idade}
+
+
+@rota.post("/radar/coletar", status_code=202, response_model=Resposta,
+           operation_id="agente_radar_coletar", responses=ERROS, summary="Rodar o radar (tarefa leve)")
+async def coletar_radar(idempotency_key: str | None = Header(None)):
+    from .servicos import radar, tarefas
+
+    def avisar(resultado):
+        eventos.publicar("radar.coletado", f"Radar: {resultado.get('videos', 0)} vídeos de canais vigiados, "
+                         f"{resultado.get('descobertos', 0)} descobertos.", dados={
+                             k: resultado.get(k) for k in ("vigiados", "videos", "descobertos")})
+
+    async def fazer():
+        t = tarefas.rodar("radar", "Radar de virais", lambda: radar.coletar(), ao_terminar=avisar)
+        return 202, {"ok": True, "tarefa": t}
+    return await idempotente(idempotency_key, "radar_coletar", {}, fazer)
+
+
+@rota.post("/radar/temas", response_model=Resposta, operation_id="agente_radar_temas",
+           responses=ERROS, summary="Transformar os virais em temas nossos (já filtrados)")
+async def temas_radar(p: PedidoTemas) -> dict[str, Any]:
+    """Cada tema já passou pelo filtro de marca (regra 2) e de compra (regra 3)."""
+    import re as _re
+
+    from .servicos import conformidade, marcas, producao, radar
+    ranking = {v.get("titulo"): v for v in radar.ultimo_ranking()}
+    if not ranking:
+        raise ErroEstudio(400, "SEM_RANKING", "Ainda não há ranking do radar.",
+                          "Rode POST /api/agente/radar/coletar primeiro.")
+    try:
+        temas = await radar.temas_do_radar(producao._elenco(), max(1, min(p.quantos, 10)))
+    except Exception as erro:
+        raise ErroEstudio(502, "IA_NAO_RESPONDEU", f"A IA não respondeu: {str(erro)[:160]}",
+                          "Tente de novo; se repetir, confira o provedor de roteiro.") from erro
+    aprovados, descartados = [], []
+    for t in temas:
+        texto = f"{t.get('tema', '')} {t.get('formato', '')}"
+        if marcas.achar(texto) or any(_re.search(pd, texto, _re.IGNORECASE) for pd, _ in conformidade.DINHEIRO):
+            descartados.append({**t, "motivo": "marca ou pedido de compra"})
+            continue
+        fonte = ranking.get(t.get("origem")) or {}
+        aprovados.append({**t, "fonte": {"video_id": fonte.get("video_id"), "canal": fonte.get("canal")},
+                          "pontuacao": fonte.get("outlier")})
+    return {"ok": True, "temas": aprovados, "descartados": descartados}
+
+
+@rota.post("/metricas", response_model=Resposta, operation_id="agente_registrar_metricas",
+           responses=ERROS, summary="Registrar métricas do YouTube (upsert por vídeo e dia)")
+def registrar_metricas(m: Metricas) -> dict[str, Any]:
+    from .servicos import metricas
+    return {"ok": True, "gravados": metricas.registrar(m.itens, m.fonte)}
+
+
+@rota.get("/metricas", response_model=Resposta, operation_id="agente_metricas", responses=ERROS,
+          summary="Série, agregados por episódio e por pilar, top 5")
+def ver_metricas(episodio_id: int | None = Query(None), desde: str = Query(""),
+                 ate: str = Query("")) -> dict[str, Any]:
+    from .servicos import metricas
+    return {"ok": True, **metricas.consultar(episodio_id, desde, ate)}

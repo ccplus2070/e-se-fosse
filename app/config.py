@@ -122,6 +122,11 @@ PADRAO: dict[str, Any] = {
         # uma lista de problemas em português.
         "verificador_visual": "",
     },
+    # Radar de virais: termos de busca (vazio = os padrão de radar.py). Os
+    # canais vigiados ficam em dados/radar/canais.json.
+    "radar": {
+        "termos": [],
+    },
     # DECISÃO DO JULIO: quem aprova cada etapa ("julio_ou_agente" | "julio").
     # Etapa "julio" exige o token humano (X-Estudio-Aprovacao).
     "aprovacoes": {

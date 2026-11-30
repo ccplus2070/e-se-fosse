@@ -160,7 +160,8 @@ async def coletar(termos: list[str] | None = None, descobrir: bool = True) -> di
 
     descobertos: list[dict[str, Any]] = []
     if descobrir:
-        for termo in (termos or TERMOS_PADRAO):
+        # termos: os do pedido > os de Ajustes (radar.termos) > os padrão
+        for termo in (termos or config.carregar().get("radar", {}).get("termos") or TERMOS_PADRAO):
             descobertos.extend(buscar_por_termo(termo))
         # canal novo com vídeo forte entra na lista de vigiados
         conhecidos = {c.get("channel_id") for c in vigiados}
