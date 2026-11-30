@@ -2492,8 +2492,9 @@ function tocadorArte(caixa, info, estado) {
   let cabecaAtual = '';
   let olhosHtml = '';
   let piscarHtml = null;
+  let bocaHtml = '';
   // mesmo ritmo do vídeo (render.piscando): cada personagem pisca no seu tempo
-  const deslocaPisca = ([...info.nome].reduce((t, c) => t + c.charCodeAt(0), 0) % 10) * 0.37;
+  const deslocaPisca = ([...info.nome].reduce((t, c) => t + c.codePointAt(0), 0) % 10) * 0.37;
   const regrasRosto = (VETOR.catalogo.animacao || {}).rosto;
   const inicio = performance.now();
   let rodando = true;
@@ -2524,16 +2525,18 @@ function tocadorArte(caixa, info, estado) {
     }
     const bocas = ['A', 'E', 'M', 'O', 'E', 'A', 'X', 'E'];
     const boca = estado.falando ? bocas[Math.floor(s * 11) % bocas.length] : 'X';
-    const chave = a.cabeca_por[`${estado.expressao}|${boca}`] || a.cabeca_por['neutro|X'];
+    const chaveBoca = `${estado.expressao}|${boca}`;
+    const chave = a.cabeca_por[chaveBoca] || a.cabeca_por['neutro|X'];
     if (chave !== cabecaAtual) {
       cabecaAtual = chave;
       alvoCabeca.innerHTML = a.cabecas[chave] || '';
       alvoCabecaArrasto.innerHTML = alvoCabeca.innerHTML;   // o arrasto leva a mesma cabeça
       olhosHtml = '';                    // a cabeça nova vem sem as pupilas deslocadas
       piscarHtml = null;
+      bocaHtml = '';
     }
     // piscando, o olho fechado é pintado por cima da arte e a pupila sai de cena
-    const piscando = (s + deslocaPisca) % 3.7 < 0.13;
+    const piscando = ((agora - inicio) / 1000 + deslocaPisca) % 3.7 < 0.13;
     const olhar = rostoDe(pose, regrasRosto).olhar;
     const html = piscando ? '' : olhosArte((a.olhos || {})[chave], olhar, regrasRosto);
     const fechado = piscando ? ((a.piscar || {})[chave] || '') : '';
@@ -2544,6 +2547,14 @@ function tocadorArte(caixa, info, estado) {
       if (alvoOlhos) alvoOlhos.innerHTML = html;
       const alvoPiscar = alvoCabeca.querySelector('[data-piscar]');
       if (alvoPiscar) alvoPiscar.innerHTML = fechado;
+      alvoCabecaArrasto.innerHTML = alvoCabeca.innerHTML;
+    }
+    const desenhoBoca = estado.falando ? a.bocas?.[chaveBoca] || '' : '';
+    if (desenhoBoca !== bocaHtml) {
+      bocaHtml = desenhoBoca;
+      const alvoBoca = alvoCabeca.querySelector('[data-boca-arte]');
+      if (alvoBoca) alvoBoca.innerHTML = desenhoBoca;
+      alvoCabecaArrasto.innerHTML = alvoCabeca.innerHTML;
     }
     requestAnimationFrame(quadro);
   };

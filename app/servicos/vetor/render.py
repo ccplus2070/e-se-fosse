@@ -49,7 +49,7 @@ def _braco_alternativo(nome: str, movimento: str, segundos: float, objeto: str |
         return None
     from ..produtor import apelido
     return movimento_arte.peca_no_tempo(
-        movimento_arte.carregar(apelido(nome), movimento), movimento, segundos)
+        movimento_arte.para_render(apelido(nome), movimento), movimento, segundos)
 
 
 def svg(nome: str, movimento: str = "parado", segundos: float = 0.0, expressao: str = "neutro",
@@ -72,8 +72,8 @@ def svg(nome: str, movimento: str = "parado", segundos: float = 0.0, expressao: 
                 soltura = (movimentos.pose(movimento, gesto["duracao"] * marco),
                            min(1.0, (progresso - marco) / (1 - marco)))
         braco = _braco_alternativo(nome, movimentos.nome_do_movimento(movimento), segundos, objeto)
-        return boneco_arte.svg(boneco, pose, expressao, boca, objetos.carregar(objeto), efeito,
-                               soltura, braco, piscando)
+        return boneco_arte.svg(boneco, pose, expressao, boca, objetos.carregar(objeto), efeito, soltura, braco,
+                              piscando=piscando)
     s = personagens.spec(nome)
     if s is None:
         raise KeyError(f"{nome} não tem versão vetorial")
@@ -218,7 +218,7 @@ def info(nome: str) -> dict[str, Any]:
         arte = boneco_arte.info(boneco)
         arte["bracos_por_movimento"] = {}
         for movimento in movimento_arte.POSES:
-            dados = movimento_arte.carregar(boneco["slug"], movimento)
+            dados = movimento_arte.para_render(boneco["slug"], movimento)
             if dados:
                 arte["bracos_por_movimento"][movimento] = {
                     "fim": dados["fim"],

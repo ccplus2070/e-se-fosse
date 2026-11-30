@@ -49,6 +49,12 @@ def carregar(slug: str, movimento: str) -> dict | None:
     return None
 
 
+def para_render(slug: str, movimento: str) -> dict | None:
+    """A geração produz candidatos. Só uma variante aprovada substitui a manga original."""
+    dados = carregar(slug, movimento)
+    return dados if dados and dados.get("aprovada") is True else None
+
+
 def listar() -> list[dict]:
     with banco.conectar() as con:
         linhas = con.execute("SELECT personagem, movimento FROM movimento_arte ORDER BY personagem, movimento")
@@ -109,7 +115,7 @@ def _gerar(slug: str, movimento: str, episodio_id: int | None) -> bool:
                 pecas[descricao] = {**_vetorizar_braco(imagem_ia.tirar_fundo(imagem)),
                                     "provedor": fornecedor.get("provedor")}
             quadros.append({"t": tempo, "peca": pecas[descricao]})
-        definicao = {"versao": 1, "quadros": quadros, "fim": 0.86}
+        definicao = {"versao": 1, "quadros": quadros, "fim": 0.86, "aprovada": False}
         with banco.conectar() as con:
             inseriu = con.execute(
                 "INSERT OR IGNORE INTO movimento_arte (personagem, movimento, definicao_json) VALUES (?, ?, ?)",

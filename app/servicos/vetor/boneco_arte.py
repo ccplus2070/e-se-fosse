@@ -19,7 +19,7 @@ import re
 from pathlib import Path
 from typing import Any
 
-from . import arte, movimentos, olhos as olhos_arte
+from . import arte, boca_arte, movimentos, olhos as olhos_arte
 
 ALTURA_ESQUELETO = 575       # altura do personagem no esqueleto simplificado (unidades dos movimentos)
 # mesmo lugar na área de desenho que o boneco simplificado (a montagem posiciona pela imagem inteira):
@@ -68,12 +68,11 @@ def _montar(slug: str, pasta: Path) -> dict[str, Any] | None:
         per = json.loads((pasta / "pernas.json").read_text("utf-8")) if (pasta / "pernas.json").exists() else None
         cabecas = {k: {**it, "svg": _miolo((pasta / "cabecas" / f"{k}.svg").read_text("utf-8"))}
                    for k, it in cab["itens"].items()}
-        # onde estão os olhos de cada cabeça: a pupila é a única camada da arte
-        # que dá para animar (o resto do traço é um desenho só)
+        # Cada expressão conserva o desenho original e recebe camadas de olhos e boca.
         for c in cabecas.values():
-            c["olhos"] = olhos_arte.achar(
-                f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {c["w"]} {c["h"]}">{c["svg"]}</svg>',
-                float(c["w"]), float(c["h"]))
+            fonte = f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {c["w"]} {c["h"]}">{c["svg"]}</svg>'
+            c["olhos"] = olhos_arte.achar(fonte, float(c["w"]), float(c["h"]))
+            c["boca"] = boca_arte.achar(fonte, float(c["w"]), float(c["h"]), c["olhos"])
         bracos = {l: {**d, "svg": _miolo((pasta / "bracos" / f"braco_{l}.svg").read_text("utf-8"))}
                   for l, d in bra["lados"].items()}
         pernas = None
@@ -123,14 +122,16 @@ def angulo_braco(lado: str, r: float) -> float:
 
 
 def cabeca_para(boneco: dict[str, Any], expressao: str, boca: str | None) -> str:
-    """Qual cabeça desenhar: a da expressão; falando (boca aberta) alterna as cabeças de fala."""
+    """Preserva a expressão quando a cabeça tem uma boca separada."""
     exp = boneco["expressoes"]
-    if boca in BOCA_ABERTA and boneco["falas"] and expressao in ("neutro", "falando", "", None):
-        return boneco["falas"][sorted(BOCA_ABERTA).index(boca) % len(boneco["falas"])]
+    chave = next(iter(boneco["cabecas"]))
     for nome in (expressao, PARECIDA.get(expressao or ""), "neutro"):
         if nome and nome in exp and exp[nome] in boneco["cabecas"]:
-            return exp[nome]
-    return next(iter(boneco["cabecas"]))
+            chave = exp[nome]
+            break
+    if not boneco["cabecas"][chave].get("boca") and boca in BOCA_ABERTA and boneco["falas"]:
+        return boneco["falas"][sorted(BOCA_ABERTA).index(boca) % len(boneco["falas"])]
+    return chave
 
 
 def _giro(p: dict[str, float], px: float, py: float, k: float) -> str:
@@ -180,12 +181,14 @@ def info(boneco: dict[str, Any]) -> dict[str, Any]:
     tronco += '<g data-osso="cabeca"><g data-cabeca></g></g>'
     corpo = f'<g data-osso="raiz">{pernas}<g data-osso="tronco">{tronco}</g></g>'
     cabecas = {k: f'<g transform="translate({c["x"]},{c["y"] - c.get("dy", 0)})">{c["svg"]}'
-                  f'<g data-piscar=""></g><g data-olhos-arte=""></g></g>'
+                  f'<g data-piscar=""></g><g data-olhos-arte=""></g><g data-boca-arte=""></g></g>'
                for k, c in boneco["cabecas"].items()}
     cabeca_por = {f"{e}|{b}": cabeca_para(boneco, e, b if b != "X" else None)
                   for e in EXPRESSOES_PAINEL for b in ("A", "E", "O", "M", "X")}
+    bocas = {f"{e}|{b}": boca_arte.desenhar(boneco["cabecas"][cabeca_por[f"{e}|{b}"]].get("boca"), b, e)
+             for e in EXPRESSOES_PAINEL for b in ("A", "E", "O", "M", "X")}
     return {"corpo": corpo, "pivos": pivos, "escala": boneco["escala"], "viewbox": list(boneco["viewbox"]),
-            "cabecas": cabecas, "cabeca_por": cabeca_por, "chao": boneco["chao"],
+            "cabecas": cabecas, "cabeca_por": cabeca_por, "bocas": bocas, "chao": boneco["chao"],
             "olhos": {k: c.get("olhos") for k, c in boneco["cabecas"].items()},
             # olho fechado pronto por cabeça: o painel só troca qual mostrar
             "piscar": {k: piscar_na_cabeca(c, _pele(boneco)) for k, c in boneco["cabecas"].items()},
@@ -248,6 +251,9 @@ def piscar_na_cabeca(cabeca: dict[str, Any], pele: str) -> str:
         return ""
     partes = []
     for o in achados:
+        if o.get("palpebra"):
+            partes.append(o["palpebra"])
+            continue
         r, x, y = float(o["r"]), float(o["x"]), float(o["y"])
         raio = max(0.0, r - 0.3)                 # para antes do traço do contorno
         larg = max(1.0, 0.30 * r)
@@ -325,11 +331,11 @@ def svg(boneco: dict[str, Any], pose: dict[str, dict[str, float]], expressao: st
     c = boneco["cabecas"][cabeca_para(boneco, expressao, boca)]
     px, py = boneco["pescoco"]
     olhar = movimentos.rosto(pose)["olhar"]
-    # piscando, o olho fecha por cima do desenho; a pupila deslocada sai de cena
     camada_olhos = (piscar_na_cabeca(c, _pele(boneco)) if piscando
                     else olhar_na_cabeca(c, olhar))
+    labio = boca_arte.desenhar(c.get("boca"), boca, expressao)
     tronco += g("cabeca", px, py, f'<g transform="translate({c["x"]},{c["y"] - c.get("dy", 0)})">'
-                                  f'{c["svg"]}{camada_olhos}</g>')
+                                  f'{c["svg"]}{camada_olhos}{labio}</g>')
     camada_efeito = ""
     if efeito:
         from . import efeitos
