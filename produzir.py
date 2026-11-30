@@ -3,6 +3,7 @@
     python produzir.py                 todos os roteiros
     python produzir.py ep01            só esse
     python produzir.py ep01 --rascunho resolução menor, mais rápido
+    python produzir.py ep01 --sem-conferir  pula a conferência das regras (evite)
 """
 from __future__ import annotations
 
@@ -12,8 +13,10 @@ import sys
 import time
 from pathlib import Path
 
+import copy
+
 from app import banco, config
-from app.servicos import produtor
+from app.servicos import produtor, roteirista
 
 RAIZ = Path(__file__).parent
 ROTEIROS = RAIZ / "roteiros"
@@ -40,7 +43,20 @@ async def principal() -> None:
     for arquivo in arquivos:
         roteiro = json.loads(arquivo.read_text("utf-8"))
         pasta = config.EPISODIOS / arquivo.stem
-        print(f"\n=== {roteiro['titulo']}")
+        print(f"\n=== {roteiro.get('titulo', arquivo.stem)}")
+        # Roteiro escrito à mão também passa pela conferência (marca, pedido de
+        # inscrição ou dinheiro, 60% de falas de personagem). Antes, só o que a
+        # IA escrevia era conferido. A conferência roda numa cópia: aqui ela só
+        # barra, não reescreve o seu arquivo.
+        nomes = set(personagens) | {"Narrador"} | {
+            str(p.get("nome", "")) for p in roteiro.get("novos_personagens") or []}
+        for cena in roteiro.get("cenas", []):
+            nomes |= {f.get("personagem", "") for f in cena.get("falas", [])}
+        rel = roteirista.conferir(copy.deepcopy(roteiro), nomes)
+        if not rel["ok"] and "--sem-conferir" not in sys.argv:
+            print(f"  RECUSADO: {'; '.join(rel['erros'])}\n"
+                  f"  Corrija {arquivo.name} (ou rode com --sem-conferir, por sua conta).")
+            continue
         inicio = time.time()
         try:
             feito = await produtor.produzir(roteiro, pasta, personagens, rascunho=rascunho)

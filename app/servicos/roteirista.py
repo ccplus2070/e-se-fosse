@@ -19,10 +19,12 @@ from pathlib import Path
 from typing import Any
 
 from .. import config
+from . import marcas
 
 CENARIOS_VALIDOS = ["sala-de-aula", "corredor-escola", "recreio", "rua", "casa", "quarto", "praca"]
 EMOCOES = ["neutro", "feliz", "panico", "surpresa", "triste", "bravo", "empolgado"]
 CAMERAS = ["close", "medio", "aberto"]
+MAX_PALAVRAS_FALA = 14
 
 
 class ErroRoteiro(RuntimeError):
@@ -72,7 +74,7 @@ Responda SOMENTE com um JSON válido, sem comentário e sem texto fora do JSON:
               "emocao": "panico", "duracao": 0.9},
   "cenas": [
     {"id": 1,
-     "cenario": "<um de: %(cenarios)s>",
+     "cenario": "<um de: {CENARIOS}, ou o id de um cenário novo declarado em novos_cenarios>",
      "hora": "dia|tarde|roxo|noite",
      "camera": "close|medio|aberto",
      "descricao_visual": "o que acontece na cena, uma frase em português",
@@ -84,7 +86,9 @@ Responda SOMENTE com um JSON válido, sem comentário e sem texto fora do JSON:
      "personagens": [{"nome": "<nome>", "emocao": "<um de: %(emocoes)s>"}],
      "falas": [{"personagem": "<nome>", "texto": "fala curta",
                 "emocao": "<emoção>",
-                "acao_visual": "o que o corpo faz, em INGLÊS: eating a banana"}],
+                "acao_visual": "o que o corpo faz, em INGLÊS: eating a banana",
+                "objeto": "<opcional: id do objeto na mão: {OBJETOS} ou um de novos_objetos>",
+                "efeito": "<opcional: {EFEITOS}>"}],
      "resolvidos": 0,
      "palavra_chave": "ATÉ 3 PALAVRAS (opcional)",
      "onomatopeia": "PUF! (opcional)",
@@ -101,6 +105,15 @@ Responda SOMENTE com um JSON válido, sem comentário e sem texto fora do JSON:
      "nunca_faz": "<limite do personagem>",
      "bordoes": "<fala típica>",
      "prompt_arte": "<aparência em INGLÊS, para desenhar>"}
+  ],
+  "novos_cenarios": [
+    {"id": "<id-curto-sem-acento>", "nome": "<nome em português>",
+     "descricao": "<o lugar em INGLÊS, 4 a 6 objetos grandes, sem pessoas>"}
+  ],
+  "novos_objetos": [
+    {"id": "<id-curto-sem-acento>", "nome": "<nome em português>",
+     "descricao": "<o objeto em INGLÊS, uma frase: a yellow banana>",
+     "tamanho": "pequeno|medio|grande"}
   ]
 }
 
@@ -119,8 +132,26 @@ em cada fala. O desenho de cada fala junta os dois. Regras do "arte":
 
 Se a história precisar de alguém que NÃO está no elenco, declare em "novos_personagens"
 (no máximo 2 por episódio) e use o nome normalmente nas cenas. O painel cadastra,
-desenha e dá voz automaticamente. Se não precisar, deixe a lista vazia.
-""" % {"cenarios": "|".join(CENARIOS_VALIDOS), "emocoes": "|".join(EMOCOES)}
+desenha, vetoriza no traço do canal e dá voz automaticamente. Se não precisar, deixe a lista vazia.
+
+Se a história se passa num LUGAR que não está na lista de cenários, declare em
+"novos_cenarios" (no máximo 2 por episódio) e use o id dele no "cenario" das cenas. O estúdio
+desenha uma vez e guarda na biblioteca para os próximos episódios. Prefira um cenário que já
+existe quando ele servir. Se não precisar, deixe a lista vazia.
+
+OBJETO NA MÃO: quando o personagem usa um objeto (come uma banana, lê um livro, segura a
+varinha), ponha o id em "objeto" na fala; ele segura o objeto a cena inteira. Objeto que não
+está na lista vai em "novos_objetos" (no máximo 3 por episódio): o estúdio desenha uma vez e
+guarda. EFEITO ANIMADO: quando algo acontece de forma visível (explode, sai fumaça, fica
+tonto, sua de nervoso, se apaixona, leva choque, cai na água, brilha), ponha em "efeito" na
+fala. Use com moderação: no máximo um efeito por cena.
+""" % {"emocoes": "|".join(EMOCOES)}
+
+
+def cenarios_validos() -> list[str]:
+    """Os de fábrica + os que as histórias já criaram (biblioteca em cenarios.py)."""
+    from . import cenarios
+    return cenarios.ids()
 
 
 # Sátira é permitida, mas tem limite. Estas regras mantêm a paródia do lado seguro:
@@ -178,7 +209,16 @@ def montar_prompt(tema: str, personagens: list[dict[str, Any]], *,
         f"{REGRAS}\n{extra}\n"
         f"ELENCO DISPONÍVEL (use só estes nomes):\n{_ficha_elenco(personagens)}\n"
         f"{historico}\n\n"
-        f"PILAR: {pilar}\nTEMA: {pedido}\n\n{forma}\n\n{ESTRUTURA}")
+        f"PILAR: {pilar}\nTEMA: {pedido}\n\n{forma}\n\n"
+        + _estrutura())
+
+
+def _estrutura() -> str:
+    """O formato do JSON com as bibliotecas de hoje (cenários, objetos e efeitos que já existem)."""
+    from .vetor import efeitos, objetos
+    return (ESTRUTURA.replace("{CENARIOS}", "|".join(cenarios_validos()))
+            .replace("{OBJETOS}", "|".join(sorted(objetos.catalogo())) or "(nenhum ainda)")
+            .replace("{EFEITOS}", "|".join(efeitos.EFEITOS)))
 
 
 # --------------------------------------------------------------------------- #
@@ -257,10 +297,9 @@ async def _pela_api(prompt: str, modelo: str) -> dict:
 # Conferência: o painel não aceita roteiro fora das regras
 # --------------------------------------------------------------------------- #
 
+# As marcas vêm de marcas.py (a mesma lista do tema e da arte). Antes eram só
+# três aqui e vinte em producao.py: "Pokémon" no roteiro passava.
 PROIBIDO = [
-    (r"\broblox\b", "cita marca registrada"),
-    (r"\bminecraft\b", "cita marca registrada"),
-    (r"\bfortnite\b", "cita marca registrada"),
     (r"inscrev", "pede inscrição no meio do vídeo"),
     (r"\bme d[áa] (dinheiro|grana|pix|robux)", "pede dinheiro"),
     (r"\bcompr[ae]\b.*\bagora\b", "incentiva compra"),
@@ -294,12 +333,47 @@ def conferir(roteiro: dict, nomes_validos: set[str]) -> dict[str, Any]:
     for padrao, motivo in PROIBIDO:
         if re.search(padrao, texto_todo):
             erros.append(motivo)
+    citadas = marcas.achar(texto_todo)
+    if citadas and not config.carregar()["roteiro"].get("permitir_marcas", False):
+        erros.append(f"cita marca registrada ({', '.join(citadas)}): troque pelo clichê "
+                     f"(ex.: {marcas.MARCAS[citadas[0]]})")
 
     falas_personagem = falas_narrador = sem_acao = 0
     tem_mascote = False
+    # cenário novo que a história declarou vale como os da biblioteca (com o id já limpo)
+    from . import cenarios
+    declarados = roteiro.get("novos_cenarios") or []
+    novos_cen = cenarios.novos_do_roteiro(roteiro)
+    roteiro["novos_cenarios"] = novos_cen
+    ids_novos = {c["id"] for c in novos_cen}
+    validos = set(cenarios_validos()) | ids_novos
+    traduz = {str(c.get("id") or ""): cenarios.normalizar_id(str(c.get("id") or c.get("nome") or ""))
+              for c in declarados if isinstance(c, dict)}
+    # objetos e efeitos: da biblioteca ou declarados agora; o resto sai (com aviso)
+    from .vetor import efeitos, objetos
+    novos_obj = objetos.novos_do_roteiro(roteiro)
+    roteiro["novos_objetos"] = novos_obj
+    objetos_validos = set(objetos.catalogo()) | {o["id"] for o in novos_obj}
     for i, cena in enumerate(roteiro["cenas"], 1):
         cena.setdefault("id", i)
-        if cena.get("cenario") not in CENARIOS_VALIDOS:
+        for fala in cena.get("falas", []):
+            if fala.get("objeto"):
+                oid = objetos.normalizar_id(str(fala["objeto"]))
+                if oid in objetos_validos:
+                    fala["objeto"] = oid
+                else:
+                    avisos.append(f"cena {cena['id']}: objeto '{fala['objeto']}' não declarado, tirado")
+                    fala.pop("objeto")
+            if fala.get("efeito"):
+                ef = efeitos.nome_do_efeito(fala["efeito"])
+                if ef:
+                    fala["efeito"] = ef
+                else:
+                    avisos.append(f"cena {cena['id']}: efeito '{fala['efeito']}' não existe, tirado")
+                    fala.pop("efeito")
+        if cena.get("cenario") in traduz and traduz[cena["cenario"]] in ids_novos:
+            cena["cenario"] = traduz[cena["cenario"]]
+        if cena.get("cenario") not in validos:
             avisos.append(f"cena {cena['id']}: cenário trocado para sala-de-aula")
             cena["cenario"] = "sala-de-aula"
         if cena.get("camera") not in CAMERAS:
@@ -324,8 +398,9 @@ def conferir(roteiro: dict, nomes_validos: set[str]) -> dict[str, Any]:
                 avisos.append(f"cena {cena['id']}: fala de '{nome}' removida")
                 continue
             texto = " ".join(str(fala.get("texto", "")).split())
-            if len(texto.split()) > 16:
-                texto = " ".join(texto.split()[:16]) + "…"
+            # 14 palavras é a regra (é legenda na tela); antes cortava em 16.
+            if len(texto.split()) > MAX_PALAVRAS_FALA:
+                texto = " ".join(texto.split()[:MAX_PALAVRAS_FALA]) + "…"
                 avisos.append(f"cena {cena['id']}: fala encurtada")
             if not texto:
                 continue
@@ -347,6 +422,9 @@ def conferir(roteiro: dict, nomes_validos: set[str]) -> dict[str, Any]:
                      "emocao": fala.get("emocao", "neutro")}
             if acao:
                 limpa["acao_visual"] = acao
+            for extra in ("objeto", "efeito"):          # já conferidos acima (biblioteca)
+                if fala.get(extra):
+                    limpa[extra] = fala[extra]
             falas.append(limpa)
             # quem fala precisa estar em cena
             if nome not in [p["nome"] for p in cena["personagens"]]:
@@ -372,8 +450,12 @@ def conferir(roteiro: dict, nomes_validos: set[str]) -> dict[str, Any]:
         avisos.append(f"{sem_acao} fala(s) sem acao_visual: o diretor vai deduzir")
 
     total = falas_personagem + falas_narrador
-    if total and falas_personagem / total < 0.6:
-        avisos.append(f"narrador fala demais ({falas_narrador} de {total})")
+    minimo = float(config.carregar()["roteiro"].get("min_falas_personagem", 0.6))
+    if total and falas_personagem / total < minimo:
+        # Era só aviso, então roteiro com narrador demais passava e o vídeo
+        # virava "narrado". Agora é erro: a IA recebe o motivo e reescreve.
+        erros.append(f"narrador fala demais ({falas_narrador} de {total}); "
+                     f"pelo menos {int(minimo * 100)}% das falas são de personagens")
     if not tem_mascote and roteiro.get("mascote"):
         avisos.append("a mascote não aparece em nenhuma fala")
     if not any(c.get("piada") for c in roteiro["cenas"]):

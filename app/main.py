@@ -5,27 +5,49 @@ import json
 from pathlib import Path
 from typing import Any
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request
 from fastapi import Header
 from fastapi.responses import (FileResponse, HTMLResponse, JSONResponse,
                                StreamingResponse)
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import banco, config
+from . import banco, config, seguranca
+from .erros import ErroEstudio
 from .servicos import biblioteca_som, direcao, elenco_audio, galeria, voz
 
 ESTATICO = Path(__file__).parent / "estatico"
 
 app = FastAPI(title="Estúdio E Se Fosse", docs_url="/api/docs")
 
+# Rede e tokens: ver app/seguranca.py (só nome local; token quando definido;
+# o agente nunca apaga nem mexe em chave).
+app.middleware("http")(seguranca.middleware)
+
+
+@app.exception_handler(ErroEstudio)
+def _erro_estudio(_pedido, exc: ErroEstudio) -> JSONResponse:
+    return JSONResponse(exc.corpo(), status_code=exc.status)
+
 
 @app.on_event("startup")
 def _iniciar() -> None:
     from .servicos import registro
+    seguranca.conferir_inicio()      # ESTUDIO_LAN sem token: não sobe
     registro.ligar()
     config.garantir_pastas()
     banco.iniciar()
+    from .servicos import eventos
+    from .servicos.fila import fila
+    eventos.limpar()
+    eventos.publicar("servidor.ligou", "Estúdio ligado.", "bom", dados={"boot_id": eventos.BOOT_ID})
+    fila.recuperar()      # o que estava rodando quando o servidor caiu vira "interrompido"
+    migrado = config.migrar()
+    if migrado:
+        texto = (f"Ajustes migrados para a versão {migrado['para']} "
+                 f"(backup: {migrado['backup']}): {', '.join(migrado['mudou']) or 'nada mudou'}")
+        registro.anotar(texto, "aviso", "ajustes")
+        eventos.publicar("ajustes.migrados", texto, "aviso", dados=migrado)
 
 
 # --------------------------------------------------------------------------- #
@@ -121,6 +143,13 @@ def listar_personagens() -> list[dict]:
         linha["tem_voz"] = (config.VOZES / f"{voz._apelido(linha['nome'])}.wav").exists()
         linha["episodios"] = aparicoes.get(linha["nome"], 0)
         linha.update(_galeria_personagem(linha["nome"]))
+        if linha.get("arte_tipo") == "vetor":       # quem é vetor aparece como vai para o vídeo
+            from urllib.parse import quote
+
+            from .servicos.vetor.render import boneco_da_arte
+            if boneco_da_arte(linha["nome"]) is not None:
+                linha["retrato_imagem"] = linha.get("retrato")
+                linha["retrato"] = f"/api/vetor/svg/{quote(linha['nome'])}?expressao=feliz&justo=true"
         saida.append(linha)
     return saida
 
@@ -214,17 +243,8 @@ def listar_episodios() -> list[dict]:
 
 @app.post("/api/episodios")
 def criar_episodio(e: NovoEpisodio) -> dict:
-    ts = banco.agora()
-    with banco.conectar() as con:
-        cur = con.execute(
-            "INSERT INTO episodio (titulo, tema, pilar, passo, status, elenco, origem, criado_em, alterado_em)"
-            " VALUES (?,?,?,?,?,?,?,?,?)",
-            (e.tema, e.tema, e.pilar, 2, "rascunho",
-             json.dumps(e.elenco, ensure_ascii=False), e.origem, ts, ts))
-        novo = con.execute("SELECT * FROM episodio WHERE id = ?", (cur.lastrowid,)).fetchone()
-    ep = banco.dic(novo) or {}
-    ep["elenco"] = json.loads(ep["elenco"] or "[]")
-    (config.EPISODIOS / str(ep["id"])).mkdir(parents=True, exist_ok=True)
+    from .servicos import episodios
+    ep, _avisos = episodios.criar(e.tema, e.pilar, e.elenco, e.origem)
     return ep
 
 
@@ -236,26 +256,34 @@ class PedidoProducao(BaseModel):
 @app.post("/api/episodios/{eid}/produzir")
 async def produzir_episodio(eid: int, p: PedidoProducao) -> dict:
     """Põe o episódio na fila e devolve o trabalho para acompanhar."""
-    from .servicos import producao
-    from .servicos.fila import fila
+    from .servicos import trabalhos
+    if not p.rascunho:
+        await trabalhos.conferir_final(eid)
+    t, ja = trabalhos.pedir_producao(eid, p.rascunho, p.longo)
+    return {"ja_na_fila": True, **t.como_dict()} if ja else t.como_dict()
 
-    with banco.conectar() as con:
-        linha = con.execute("SELECT * FROM episodio WHERE id = ?", (eid,)).fetchone()
-    if linha is None:
-        raise HTTPException(404, "Episódio não encontrado.")
-    ep = dict(linha)
 
-    for t in fila.ativos():
-        if t["episodio_id"] == eid:
-            return {"ja_na_fila": True, **t}
+class Decisao(BaseModel):
+    nota: str = ""
 
-    trabalho = fila.novo(ep["titulo"] or ep["tema"], episodio_id=eid)
 
-    async def tarefa(t):
-        return await producao.produzir_episodio(t, eid, rascunho=p.rascunho, longo=p.longo)
+@app.get("/api/episodios/{eid}/checkpoints")
+def ver_checkpoints(eid: int) -> dict:
+    from .servicos import checkpoints
+    _episodio_ou_404(eid)
+    return {"checkpoints": checkpoints.listar(eid)}
 
-    fila.enfileirar(trabalho, tarefa)
-    return trabalho.como_dict()
+
+@app.post("/api/episodios/{eid}/checkpoints/{etapa}/{acao}")
+def decidir_checkpoint(eid: int, etapa: str, acao: str, d: Decisao, request: Request) -> dict:
+    """Aprovar/reprovar pela tela. Etapas "só Julio" pedem o token humano
+    quando o estúdio tem tokens; sem tokens (uso local), o painel é o Julio."""
+    from .servicos import checkpoints
+    _episodio_ou_404(eid)
+    if acao not in ("aprovar", "reprovar"):
+        raise HTTPException(400, "Use aprovar ou reprovar.")
+    return checkpoints.decidir(eid, etapa, acao == "aprovar",
+                               getattr(request.state, "papel", "painel"), d.nota)
 
 
 @app.get("/api/trabalhos")
@@ -305,25 +333,51 @@ def corrigir_direcao(eid: int, corpo: CorrecaoDirecao) -> dict:
 @app.post("/api/episodios/{eid}/roteiro")
 async def escrever_roteiro(eid: int) -> dict:
     """Escreve o roteiro agora, sem produzir, para você revisar a direção."""
-    from .servicos import producao, roteirista
+    from .servicos import episodios
+    _episodio_ou_404(eid)
+    return await episodios.escrever_roteiro(eid)
+
+
+class PedidoDesenho(BaseModel):
+    rascunho: bool = True
+    refazer: bool = False
+
+
+def _roteiro_e_pasta(eid: int) -> tuple[dict, Path]:
+    from .servicos import produtor
 
     ep = _episodio_ou_404(eid)
-    tema, _aviso = producao.limpar_tema(ep["tema"] or ep["titulo"])
-    personagens = producao._elenco()
-    roteiro = await roteirista.escrever(
-        tema, personagens, pilar=ep["pilar"] or "Escola", cenas=5,
-        tipo="short", anteriores=producao._anteriores())
-    roteiro.pop("_revisao", None)
+    roteiro = direcao.ler_roteiro(eid)
+    if not roteiro:
+        try:
+            roteiro = json.loads(ep.get("roteiro") or "{}")
+        except json.JSONDecodeError:
+            roteiro = {}
     if not roteiro.get("cenas"):
-        raise HTTPException(502, "A IA não devolveu um roteiro válido. Tente de novo.")
-    direcao.gravar_roteiro(eid, roteiro)
-    direcao.gravar_ajustes(eid, [])       # cenas novas: correções antigas não valem
-    with banco.conectar() as con:
-        con.execute("UPDATE episodio SET passo = MAX(passo, 2), alterado_em = ?"
-                    " WHERE id = ?", (banco.agora(), eid))
-    mapa = direcao.retrato(eid)
-    mapa["novos_personagens"] = [p.get("nome") for p in roteiro.get("novos_personagens") or []]
-    return mapa
+        raise HTTPException(400, "Este episódio ainda não tem roteiro. Escreva o roteiro "
+                                 "(Episódios › Direção) antes de chamar o Desenhista.")
+    pasta = config.EPISODIOS / f"ep{eid:03d}-{produtor.apelido(roteiro.get('titulo', ''))[:40]}"
+    return roteiro, pasta
+
+
+@app.post("/api/episodios/{eid}/desenhar")
+async def chamar_desenhista(eid: int, p: PedidoDesenho) -> dict:
+    """Põe o Desenhista na fila: folhas do elenco e 1 desenho por
+    personagem por cena, no ComfyUI, com autoconferência e redesenho."""
+    from .servicos import trabalhos
+    return trabalhos.pedir_desenhista(eid, p.rascunho, p.refazer).como_dict()
+
+
+@app.get("/api/episodios/{eid}/desenhos")
+def ver_desenhos(eid: int) -> dict:
+    """NOVO. O laudo do Desenhista: o que passou, o que reprovou e o que
+    ficou pendente para o Diretor de arte olhar."""
+    _roteiro, pasta = _roteiro_e_pasta(eid)
+    alvo = pasta / "desenhos" / "laudo-desenhista.json"
+    if not alvo.exists():
+        raise HTTPException(404, "O Desenhista ainda não rodou neste episódio. "
+                                 "Use POST /api/episodios/{id}/desenhar.")
+    return json.loads(alvo.read_text("utf-8"))
 
 
 def _episodio_ou_404(eid: int) -> dict:
@@ -422,23 +476,47 @@ def servir_arquivo(caminho: str, range: str | None = Header(default=None)):
     return _servir(caminho, range)
 
 
+# /api/arquivo entrega SÓ mídia. Lista do que pode sair (não do que não pode):
+# antes, dados/youtube-token.json, o banco e os backups de Ajustes saíam para
+# qualquer um que alcançasse o painel. .json só dos laudos e roteiros dentro
+# destas pastas; arquivo começado por "." e "youtube-*" nunca.
+_MIDIA = {".mp4": "video/mp4", ".webm": "video/webm", ".png": "image/png",
+          ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".wav": "audio/wav", ".mp3": "audio/mpeg"}
+_JSON_PERMITIDO_EM = {"episodios", "personagens", "radar"}
+
+
+def _pode_servir(alvo: Path, base: Path) -> bool:
+    if not alvo.is_relative_to(base) or not alvo.is_file():
+        return False
+    partes = alvo.relative_to(base).parts
+    nome = alvo.name.lower()
+    if any(p.startswith(".") for p in partes) or nome.startswith("youtube-"):
+        return False
+    if alvo.suffix.lower() in _MIDIA:
+        return True
+    if alvo.suffix.lower() == ".svg":                # só os vetores que o próprio estúdio gera
+        return len(partes) > 1 and partes[0] == "vetores"
+    return alvo.suffix.lower() == ".json" and len(partes) > 1 and partes[0] in _JSON_PERMITIDO_EM
+
+
 def _servir(caminho: str, intervalo: str | None = None):
     """Serve o arquivo. Vídeo precisa de 'Range' para o navegador poder
     avançar, pausar e tocar o áudio sem engasgar."""
     base = config.DADOS.resolve()
     alvo = (config.DADOS / caminho).resolve()
-    if not str(alvo).startswith(str(base)) or not alvo.exists() or not alvo.is_file():
+    # is_relative_to e não startswith: "dados-velhos/" começa com "dados".
+    if not _pode_servir(alvo, base):
         raise HTTPException(404, "Arquivo não encontrado.")
 
-    tipos = {".mp4": "video/mp4", ".webm": "video/webm", ".png": "image/png",
-             ".jpg": "image/jpeg", ".wav": "audio/wav", ".mp3": "audio/mpeg"}
+    tipos = {**_MIDIA, ".json": "application/json", ".svg": "image/svg+xml"}
     tipo = tipos.get(alvo.suffix.lower(), "application/octet-stream")
     tamanho = alvo.stat().st_size
 
     if not intervalo or not intervalo.startswith("bytes="):
-        return FileResponse(alvo, media_type=tipo,
-                            headers={"accept-ranges": "bytes",
-                                     "cache-control": "no-cache"})
+        cabecalhos = {"accept-ranges": "bytes", "cache-control": "no-cache"}
+        if tipo == "image/svg+xml":       # SVG aberto direto no navegador não roda script
+            cabecalhos["content-security-policy"] = "default-src 'none'; style-src 'unsafe-inline'"
+        return FileResponse(alvo, media_type=tipo, headers=cabecalhos)
 
     try:
         pedaco = intervalo.split("=", 1)[1].split(",")[0]
@@ -498,6 +576,13 @@ async def ver_diagnostico() -> dict:
     """O que está funcionando de verdade, testado agora."""
     from .servicos import diagnostico
     return await diagnostico.tudo()
+
+
+@app.get("/api/gastos")
+def ver_gastos() -> dict:
+    """O que o registrar_gasto contou: hoje, teto, total e por episódio."""
+    from .servicos import gastos
+    return gastos.resumo()
 
 
 @app.get("/api/ajustes/testar-voz")
@@ -567,14 +652,102 @@ def servir_css():
                         headers={"cache-control": "no-store"})
 
 
+from .agente_api import rota as _rota_agente  # noqa: E402
 from .painel_api import rota as _rota_painel  # noqa: E402
 
 app.include_router(_rota_painel)
+app.include_router(_rota_agente)
+
+
+def _openapi_com_tokens():
+    """OpenAPI com os headers do estúdio declarados (tokens e idempotência)."""
+    if app.openapi_schema:
+        return app.openapi_schema
+    from fastapi.openapi.utils import get_openapi
+    esquema = get_openapi(title=app.title, version="3.1.0", routes=app.routes)
+    esquema.setdefault("components", {})["securitySchemes"] = {
+        "EstudioToken": {"type": "apiKey", "in": "header", "name": "X-Estudio-Token",
+                         "description": "Token do agente (ESTUDIO_TOKEN). Obrigatório em /api/agente/* "
+                                        "quando o estúdio tem token."},
+        "EstudioAprovacao": {"type": "apiKey", "in": "header", "name": "X-Estudio-Aprovacao",
+                             "description": "Token humano (ESTUDIO_TOKEN_HUMANO): só o Julio. "
+                                            "O Grok Bot nunca usa."},
+    }
+    for caminho, ops in esquema.get("paths", {}).items():
+        if caminho.startswith("/api/agente"):
+            for op in ops.values():
+                op["security"] = [{"EstudioToken": []}, {"EstudioToken": [], "EstudioAprovacao": []}]
+    app.openapi_schema = esquema
+    return esquema
+
+
+app.openapi = _openapi_com_tokens
 
 if ESTATICO.exists():
     app.mount("/", StaticFiles(directory=ESTATICO, html=True), name="estatico")
 
 
+# --------------------------------------------------------------------------- #
+# Erros → envelope (app/erros.py). Na tela antiga, "detail" continua lá.
+# --------------------------------------------------------------------------- #
+from fastapi.exception_handlers import (http_exception_handler,  # noqa: E402
+                                        request_validation_exception_handler)
+from fastapi.exceptions import RequestValidationError  # noqa: E402
+from starlette.exceptions import HTTPException as _HTTPBase  # noqa: E402
+
+from . import erros as _erros  # noqa: E402
+from .servicos import gastos as _gastos, imagem_ia as _imagem_ia, trava as _trava  # noqa: E402
+
+_CODIGO_HTTP = {400: "ENTRADA_INVALIDA", 401: "TOKEN_AUSENTE", 403: "PROIBIDO",
+                404: "NAO_ENCONTRADO", 409: "CONFLITO", 422: "REGRA_DO_CANAL",
+                423: "OCUPADO", 429: "TETO_GASTO_ATINGIDO", 502: "PROVEDOR_FALHOU",
+                503: "PROVEDOR_FORA"}
+
+
+@app.exception_handler(_HTTPBase)
+async def _erro_http(pedido, exc: _HTTPBase):
+    if pedido.url.path.startswith("/api/agente"):
+        return _erros.resposta(exc.status_code, _CODIGO_HTTP.get(exc.status_code, "ERRO"),
+                               str(exc.detail), "")
+    return await http_exception_handler(pedido, exc)
+
+
+@app.exception_handler(RequestValidationError)
+async def _erro_validacao(pedido, exc: RequestValidationError):
+    if pedido.url.path.startswith("/api/agente"):
+        problemas = [f"{'.'.join(str(p) for p in e.get('loc', [])[1:])}: {e.get('msg')}"
+                     for e in exc.errors()]
+        return _erros.resposta(400, "ENTRADA_INVALIDA", "Pedido inválido: " + "; ".join(problemas),
+                               "Confira os campos no OpenAPI (docs/openapi-agente.json).",
+                               detalhes={"problemas": problemas})
+    return await request_validation_exception_handler(pedido, exc)
+
+
 @app.exception_handler(voz.ErroVoz)
-def _erro_voz(_req, exc: voz.ErroVoz) -> JSONResponse:  # pragma: no cover
-    return JSONResponse({"erro": str(exc)}, status_code=503)
+def _erro_voz(_req, exc: voz.ErroVoz) -> JSONResponse:
+    return _erros.resposta(503, "VOZ_FORA", str(exc),
+                           "Confira o provedor de voz em Ajustes; o Edge TTS é a reserva.")
+
+
+@app.exception_handler(_imagem_ia.ErroLicencaImagem)
+def _erro_licenca(_req, exc) -> JSONResponse:
+    return _erros.resposta(422, "REGRA_19", str(exc), "Instale o modelo indicado na mensagem.",
+                           regra=19)
+
+
+@app.exception_handler(_imagem_ia.ErroImagem)
+def _erro_imagem(_req, exc) -> JSONResponse:
+    return _erros.resposta(503, "IMAGEM_FORA", str(exc),
+                           "Ligue o ComfyUI (grátis) ou confira a chave do Gemini.")
+
+
+@app.exception_handler(_gastos.TetoDeGastoAtingido)
+def _erro_teto(_req, exc) -> JSONResponse:
+    return _erros.resposta(429, "TETO_GASTO_ATINGIDO", str(exc),
+                           "Ligue o ComfyUI (grátis). Só o Julio aumenta o teto.", regra=19)
+
+
+@app.exception_handler(_trava.OcupadoErro)
+def _erro_ocupado(_req, exc) -> JSONResponse:
+    return _erros.resposta(423, "OCUPADO", str(exc),
+                           "Espere o evento trabalho.pronto e tente de novo.")

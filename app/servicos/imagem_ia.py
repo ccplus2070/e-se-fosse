@@ -9,14 +9,32 @@ Tudo com fundo branco liso, que o estúdio recorta para PNG transparente.
 """
 from __future__ import annotations
 
+import contextvars
 import io
+import re
+import threading
 import time
 from pathlib import Path
-from typing import Any
+from typing import Any, Iterable
 
 from PIL import Image
 
 from .. import config
+from . import comfyui, gastos, marcas
+
+# O render final só aceita checkpoint local de licença comercial. Quem produz
+# marca aqui se é rascunho; asyncio.to_thread leva o valor para a thread.
+# O padrão é o mais rígido (final), para nada escapar sem querer.
+RENDER_FINAL: contextvars.ContextVar[bool] = contextvars.ContextVar("render_final", default=True)
+
+# De onde veio a última imagem desta thread (o Desenhista anota no laudo).
+_ultima = threading.local()
+
+TAMANHOS = {"1:1": (1024, 1024), "16:9": (1344, 768), "9:16": (768, 1344)}
+
+
+def ultima_origem() -> dict[str, Any]:
+    return dict(getattr(_ultima, "origem", {}) or {})
 
 MODELO_PADRAO = "gemini-3-pro-image"
 
@@ -39,6 +57,19 @@ ESTILO = (
     "NEVER left white, blank or uncolored. Shoes, hair and clothes are filled too. "
     "The only white parts allowed are the eyeballs and the background."
 )
+# Objeto (prop) no traço do canal. O ESTILO descreve PERSONAGEM (cabeça redonda, olhos grandes)
+# e o FLUX transformava a maçã num personagem-maçã; aqui só o traço, e nada de rosto nem corpo.
+ESTILO_OBJETO = (
+    "Flat digital vector doodle cartoon in a naive hand-drawn look. "
+    "Thick black outline of even weight, clean and steady lines without wobble. "
+    "Flat solid colors, absolutely no shading, no gradient, no highlight, every part filled with color. "
+    "Very simple shapes, minimal detail, slightly awkward on purpose, amateur doodle charm. "
+    "Clean digital artwork: no paper texture, no grain, no drop shadow, no frame. "
+    "It is an INANIMATE OBJECT: no face, no eyes, no mouth, no arms, no legs, no hands, "
+    "not a character, not a mascot, no person, no animal."
+)
+FUNDO_OBJETO = ("Isolated on a plain pure white background (#FFFFFF), the whole object visible and "
+                "centered, no shadow, no text, no letters anywhere in the image.")
 FUNDO_LIMPO = (
     "Isolated on a plain pure white background (#FFFFFF), full body, centered, no shadow. "
     "Absolutely no text, no letters, no words, no speech bubbles, no captions anywhere in the image."
@@ -49,53 +80,28 @@ class ErroImagem(RuntimeError):
     pass
 
 
-# Preço aproximado por imagem, para o painel mostrar quanto já gastou.
-# Confira no billing do Google: estes números são estimativa.
-PRECO_USD = {"gemini-3-pro-image": 0.134, "gemini-3.1-flash-image": 0.067,
-             "gemini-2.5-flash-image": 0.067}
-CONTADOR = Path(__file__).resolve().parent.parent.parent / "dados" / "gasto_imagens.json"
-
-
-def registrar_gasto(modelo: str, quantas: int = 1) -> dict[str, Any]:
-    """Anota cada imagem gerada, para você saber quanto está custando."""
-    import json as _json
-    from datetime import date
-
-    try:
-        dados = _json.loads(CONTADOR.read_text("utf-8")) if CONTADOR.exists() else {}
-    except Exception:
-        dados = {}
-    hoje = date.today().isoformat()
-    dia = dados.setdefault(hoje, {})
-    dia[modelo] = dia.get(modelo, 0) + quantas
-    try:
-        CONTADOR.parent.mkdir(parents=True, exist_ok=True)
-        CONTADOR.write_text(_json.dumps(dados, ensure_ascii=False, indent=2), "utf-8")
-    except Exception:
-        pass
-    return dados
+class ErroLicencaImagem(ErroImagem):
+    """Checkpoint sem licença comercial no render final. Não tem reserva:
+    quem chama deve parar e mostrar a mensagem (ela diz o que instalar)."""
 
 
 def gasto_total() -> dict[str, Any]:
-    """Quanto já foi gerado e o custo estimado."""
-    import json as _json
+    """Quanto já foi gasto em imagem paga, no formato que o painel usa.
+
+    Fonte única: gastos.py (em US$, com teto). O contador antigo da v3
+    (dados/gasto_imagens.json, por quantidade) é migrado uma vez.
+    """
     from datetime import date
 
-    try:
-        dados = _json.loads(CONTADOR.read_text("utf-8")) if CONTADOR.exists() else {}
-    except Exception:
-        dados = {}
-    total = 0
-    usd = 0.0
-    hoje_n = 0
+    gastos.migrar_contador_antigo()
     hoje = date.today().isoformat()
-    for dia, modelos in dados.items():
-        for modelo, n in modelos.items():
-            total += n
-            usd += n * PRECO_USD.get(modelo, 0.1)
-            if dia == hoje:
-                hoje_n += n
-    return {"imagens": total, "hoje": hoje_n, "usd": round(usd, 2),
+    imagens = [l for l in gastos.lancamentos() if str(l.get("servico", "")).startswith("gemini")]
+    total = sum(int(l.get("quantidade", 1)) for l in imagens)
+    hoje_n = sum(int(l.get("quantidade", 1)) for l in imagens
+                 if str(l.get("quando", "")).startswith(hoje))
+    usd = round(sum(float(l.get("custo_usd", 0)) for l in imagens), 2)
+    return {"imagens": total, "hoje": hoje_n, "usd": usd,
+            "hoje_usd": gastos.total_do_dia(), "teto_usd": gastos.teto_do_dia(),
             "detalhe": f"{total} imagens · ~US$ {usd:.2f} · {hoje_n} hoje"}
 
 
@@ -122,14 +128,70 @@ def _conferir_limite() -> None:
                          f"(mude em Ajustes → Produção)")
 
 
+def limpar_prompt_arte(texto: str, nomes: Iterable[str] = (), proprio: str = "") -> str:
+    """Tira do prompt de imagem os nomes do elenco e as marcas registradas.
+
+    Por quê: nome próprio no prompt faz o modelo "lembrar" de alguém famoso
+    com o mesmo nome (ou escrever o nome na imagem), e o traço deixa de ser
+    o nosso. Marca no prompt traz logo e arte oficial. O personagem é
+    descrito pela aparência, nunca pelo nome.
+    """
+    saida = marcas.trocar(texto or "", por="a generic")
+    for nome in sorted({n for n in nomes if n} | ({proprio} if proprio else set()),
+                       key=len, reverse=True):
+        troca = "the character" if nome == proprio else "another character"
+        saida = re.sub(rf"(?<![\wÀ-ÿ]){re.escape(nome)}(?![\wÀ-ÿ])", troca,
+                       saida, flags=re.IGNORECASE)
+    return " ".join(saida.split())
+
+
 def _gerar(partes: list[Any], proporcao: str = "1:1", modelo: str | None = None,
-           tentativas: int = 3) -> Image.Image:
-    """Desenha pelo Gemini. É pago: cada imagem entra no contador de gasto."""
+           tentativas: int = 3, episodio_id: int | None = None,
+           detalhe: str = "", semente: int | None = None) -> Image.Image:
+    """Gera uma imagem: ComfyUI local primeiro (grátis), Gemini só de reserva.
+
+    A reserva paga passa SEMPRE pelo teto diário e pelo registrar_gasto. Erro
+    de LICENÇA não cai no Gemini: é instalação errada, e pagar cada imagem
+    esconderia o problema.
+    """
+    cfg = config.carregar()["imagem"]
+    falha_local = ""
+    if cfg.get("provedor", "comfyui") == "comfyui":
+        referencia = next((p for p in partes if isinstance(p, Image.Image)), None)
+        texto = " ".join(p for p in partes if isinstance(p, str))
+        largura, altura = TAMANHOS.get(proporcao, TAMANHOS["1:1"])
+        try:
+            img = comfyui.gerar(texto, referencia=referencia, largura=largura, altura=altura,
+                                final=RENDER_FINAL.get(), semente=semente)
+            _ultima.origem = {"provedor": "comfyui", "custo_usd": 0.0}
+            return img.convert("RGBA")
+        except comfyui.ErroLicenca as erro:
+            raise ErroLicencaImagem(str(erro)) from erro
+        except comfyui.ErroComfy as erro:
+            falha_local = str(erro)
+            if not cfg.get("gemini_reserva", cfg.get("cair_para_gemini", True)):
+                raise ErroImagem(f"ComfyUI falhou e a reserva paga (Gemini) está desligada "
+                                 f"em Ajustes › Produção: {erro}") from erro
+            print(f"    aviso: ComfyUI falhou ({falha_local[:70]}); "
+                  f"usando o Gemini (pago) como reserva")
+    img = _gerar_gemini(partes, proporcao, modelo, tentativas, episodio_id, detalhe)
+    _ultima.origem = {"provedor": "gemini", "custo_usd": gastos.custo_estimado(
+        modelo or cfg.get("modelo", MODELO_PADRAO)),
+        "aviso": f"ComfyUI falhou, usei o Gemini pago: {falha_local[:120]}" if falha_local else ""}
+    return img
+
+
+def _gerar_gemini(partes: list[Any], proporcao: str = "1:1", modelo: str | None = None,
+                  tentativas: int = 3, episodio_id: int | None = None,
+                  detalhe: str = "") -> Image.Image:
+    """Gera uma imagem paga. Passa SEMPRE pelo teto e pelo registrar_gasto."""
     from google.genai import types
 
     _conferir_limite()
     cliente = _cliente()
     modelo = modelo or config.carregar()["imagem"].get("modelo", MODELO_PADRAO)
+    custo = gastos.custo_estimado(modelo)
+    gastos.conferir_teto(custo)
     ultimo = ""
     for n in range(tentativas):
         try:
@@ -145,7 +207,8 @@ def _gerar(partes: list[Any], proporcao: str = "1:1", modelo: str | None = None,
                 continue
             for p in (r.candidates[0].content.parts or []):
                 if p.inline_data:
-                    registrar_gasto(modelo)
+                    gastos.registrar_gasto("gemini-imagem", modelo, custo,
+                                           episodio_id=episodio_id, detalhe=detalhe)
                     return Image.open(io.BytesIO(p.inline_data.data)).convert("RGBA")
             ultimo = "o modelo não devolveu imagem"
         except Exception as erro:
@@ -195,16 +258,36 @@ def tirar_fundo(img: Image.Image, tolerancia: int = 28) -> Image.Image:
     return img
 
 
+# O estúdio corta o desenho em peças (cabeça, braço + manga, roupa, pernas) para animar no
+# traço do canal: o corte acha a axila pelo vão entre o braço e o corpo.
+BRACOS_SOLTOS = ("Arms hanging down relaxed at the sides, slightly away from the body, with a small "
+                 "clear gap between each arm and the torso; legs slightly apart.")
+# Kit de quem vai virar vetor: a cabeça de cada expressão é recortada sobre o MESMO corpo,
+# então o corpo fica parado (mão no rosto estraga o recorte). O corpo mexe pelo esqueleto.
+KIT_VETOR = {
+    "neutro": f"standing still, front view, calm friendly face. {BRACOS_SOLTOS}",
+    "falando": f"standing still, front view, talking, mouth open mid-word. {BRACOS_SOLTOS}",
+    "feliz": f"standing still, front view, huge happy open smile. {BRACOS_SOLTOS}",
+    "panico": f"standing still, front view, panicking face, mouth wide open, sweat drops. {BRACOS_SOLTOS}",
+    "surpresa": f"standing still, front view, surprised face, eyes wide, eyebrows up. {BRACOS_SOLTOS}",
+    "triste": f"standing still, front view, sad face, mouth curved down, teary eyes. {BRACOS_SOLTOS}",
+    "bravo": f"standing still, front view, angry face, frowning hard, gritted teeth. {BRACOS_SOLTOS}",
+    "empolgado": f"standing still, front view, super excited face, sparkling eyes, huge grin. {BRACOS_SOLTOS}",
+}
+
+
 def folha_referencia(personagem: dict[str, Any], destino: Path,
                      forcar: bool = False) -> Path:
     """Gera a folha do personagem: é a referência de todas as outras imagens."""
     if destino.exists() and not forcar:
         return destino
-    descricao = personagem.get("prompt_arte") or personagem.get("descricao", "")
+    descricao = limpar_prompt_arte(
+        personagem.get("prompt_arte") or personagem.get("descricao", ""),
+        proprio=str(personagem.get("nome", "")))
     prompt = (f"{ESTILO} Character: {descricao}. "
-              f"Standing straight, neutral friendly expression, arms relaxed at the sides. "
-              f"{FUNDO_LIMPO}")
-    img = _gerar([prompt])
+              f"Standing straight, full body, front view facing the viewer, neutral friendly "
+              f"expression. {BRACOS_SOLTOS} {FUNDO_LIMPO}")
+    img = _gerar([prompt], detalhe=f"folha {personagem.get('nome', '')}")
     destino.parent.mkdir(parents=True, exist_ok=True)
     img.save(destino)
     return destino
@@ -220,7 +303,7 @@ MESMO = ("Use the attached image as the exact character reference. Keep the iden
 NO_CHAO = "Both feet firmly on the ground, standing upright, not jumping, not floating."
 
 POSES = {
-    "neutro": f"standing relaxed, calm friendly face. {NO_CHAO}",
+    "neutro": f"standing relaxed, front view, calm friendly face. {BRACOS_SOLTOS} {NO_CHAO}",
     "feliz": f"both arms raised in celebration, huge open smile. {NO_CHAO}",
     "panico": f"panicking, hands on the cheeks, mouth wide open, sweat drops. {NO_CHAO}",
     "surpresa": f"surprised, leaning back a little, eyes wide, eyebrows up. {NO_CHAO}",
@@ -244,8 +327,9 @@ MODELO_KIT = "gemini-3.1-flash-image"
 
 def kit_personagem(personagem: dict[str, Any], pasta: Path,
                    poses=("neutro", "feliz", "panico", "surpresa", "falando"),
-                   bocas=("A", "C", "D"), forcar: bool = False) -> dict[str, Any]:
-    """Gera a folha e as variações, todas a partir da folha."""
+                   bocas=("A", "C", "D"), forcar: bool = False,
+                   textos: dict[str, str] | None = None) -> dict[str, Any]:
+    """Gera a folha e as variações, todas a partir da folha. `textos` troca o texto de uma pose."""
     pasta.mkdir(parents=True, exist_ok=True)
     ref = folha_referencia(personagem, pasta / "referencia.png", forcar)
     base = Image.open(ref)
@@ -257,7 +341,8 @@ def kit_personagem(personagem: dict[str, Any], pasta: Path,
             alvo = pasta / f"{pose}-{boca}.png"
             if alvo.exists() and not forcar:
                 continue
-            prompt = (f"{MESMO}New pose: {POSES.get(pose, POSES['neutro'])}, "
+            texto_pose = (textos or {}).get(pose) or POSES.get(pose, POSES["neutro"])
+            prompt = (f"{MESMO}New pose: {texto_pose}, "
                       f"{BOCAS_PROMPT.get(boca, BOCAS_PROMPT['A'])}. {FUNDO_LIMPO}")
             try:
                 img = tirar_fundo(_desenhar([base, prompt], referencia=base))
@@ -337,35 +422,28 @@ def sequencia_personagem(personagem: dict[str, Any], pasta: Path, nome_seq: str,
 
 def _desenhar(partes: list[Any], referencia: Image.Image | None = None,
               proporcao: str = "1:1") -> Image.Image:
-    """Desenha pelo provedor escolhido. ComfyUI é grátis; Gemini é a reserva.
+    """Desenha pelo provedor escolhido (nome antigo, mantido para quem chama).
 
-    Se o ComfyUI estiver desligado ou falhar, cai no Gemini (pago), a não ser
-    que a reserva esteja desligada em Ajustes. Sem reserva, levanta ErroImagem
-    e a produção usa a pose do kit naquela fala, sem gastar nada.
+    O _gerar já faz tudo: ComfyUI primeiro, Gemini só de reserva (se ligada
+    em Ajustes), com teto em US$ e limite de imagens por dia.
     """
-    cfg = config.carregar()["imagem"]
-    if cfg.get("provedor") == "comfyui" and referencia is not None:
-        from .comfyui import ErroComfy, gerar as gerar_comfy, no_ar
-        if no_ar():
-            prompt = next((p for p in partes if isinstance(p, str)), "")
-            try:
-                return gerar_comfy(prompt, referencia=referencia)
-            except ErroComfy as erro:
-                motivo = f"ComfyUI falhou ({str(erro)[:70]})"
-        else:
-            motivo = "ComfyUI desligado"
-        if not cfg.get("gemini_reserva", True):
-            raise ErroImagem(f"{motivo}; reserva paga desligada, a fala usa a pose")
-        print(f"    aviso: {motivo}; usando o Gemini (pago) como reserva")
+    partes = list(partes)
+    if referencia is not None and not any(isinstance(p, Image.Image) for p in partes):
+        partes.insert(0, referencia)
     return _gerar(partes, proporcao=proporcao, modelo=MODELO_KIT)
 
 
 def momento_da_cena(personagem: dict[str, Any], pasta: Path, chave: str,
-                    acao: str, forcar: bool = False) -> Path | None:
+                    acao: str, forcar: bool = False, *, nomes: Iterable[str] = (),
+                    objetos: Iterable[str] = (),
+                    episodio_id: int | None = None) -> Path | None:
     """Desenha o personagem fazendo EXATAMENTE o que a cena diz.
 
     É isso que faz a imagem bater com a fala: se o roteiro diz "encantei essa
     caneta", o personagem aparece segurando uma caneta, não numa pose genérica.
+
+    objetos: o que pode aparecer, nomeado. Com instrução vaga ("mostre os
+    objetos citados") o Gemini inventa adereços; com a lista fechada, não.
     """
     pasta.mkdir(parents=True, exist_ok=True)
     alvo = pasta / f"momento-{chave}.png"
@@ -377,19 +455,27 @@ def momento_da_cena(personagem: dict[str, Any], pasta: Path, chave: str,
             ref = folha_referencia(personagem, ref)
         except ErroImagem:
             return None
+    acao = limpar_prompt_arte(acao, nomes, proprio=str(personagem.get("nome", "")))
+    lista = [limpar_prompt_arte(o, nomes) for o in objetos if str(o).strip()][:6]
+    if lista:
+        quais = (f"Only these objects may appear, and nothing else: {', '.join(lista)}. "
+                 f"No other props.")
+    else:
+        quais = "No props or objects unless the action names them explicitly. "
     prompt = (
         f"{MESMO}"
         f"Redraw this exact character doing the following, and follow it to the letter: "
         f"{acao}\n"
         f"- If the description gives the character extra body parts or things growing "
         f"from the body, DRAW THEM. Three arms means three arms.\n"
-        f"- Draw every object named, in the hands or attached to the body.\n"
+        f"- {quais}\n"
         f"- ONLY this one character. Do not add any other person, child, adult or "
         f"animal to the image.\n"
         f"{NO_CHAO} {FUNDO_LIMPO}")
     base = Image.open(ref)
     try:
-        tirar_fundo(_desenhar([base, prompt], referencia=base)).save(alvo)
+        tirar_fundo(_gerar([base, prompt], modelo=MODELO_KIT,
+                           episodio_id=episodio_id, detalhe=f"momento {chave}")).save(alvo)
     except ErroImagem:
         return None
     return alvo
@@ -414,6 +500,12 @@ HORAS = {"dia": "bright sunny daylight, blue sky",
          "noite": "night, dark blue sky with stars"}
 
 
+def _descricao_cenario(tipo: str) -> str:
+    """De fábrica ou criado por uma história (biblioteca em cenarios.py)."""
+    from . import cenarios
+    return cenarios.descricao(tipo)
+
+
 def cenario(tipo: str, hora: str, destino: Path, proporcao: str = "16:9",
             forcar: bool = False) -> Path:
     """Cenário sem personagem, cheio de detalhes, para reaproveitar."""
@@ -421,7 +513,7 @@ def cenario(tipo: str, hora: str, destino: Path, proporcao: str = "16:9",
         return destino
     prompt = (
         f"{ESTILO} Background only, absolutely no people and no animals: "
-        f"{CENARIOS.get(tipo, CENARIOS['rua'])}. {HORAS.get(hora, HORAS['dia'])}.\n"
+        f"{_descricao_cenario(tipo)}. {HORAS.get(hora, HORAS['dia'])}.\n"
         "COMPOSITION (must follow):\n"
         "- The artwork fills the ENTIRE frame, edge to edge. Full bleed, no border, no frame.\n"
         "- NO white areas, NO blank space: every wall, ceiling, sky and floor is filled with a "

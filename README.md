@@ -16,6 +16,19 @@ Na junção, o desenho de cada fala usa os dois: o `arte` da cena diz **como** o
 personagem está, e o `acao_visual` da fala diz **o que** ele faz. O banco e o
 config da v1 ficaram em `dados/estudio-v1.db` e `dados/config-v1.json`.
 
+## Como rodar neste PC (Docker Desktop) — modo atual
+
+Painel e ComfyUI em containers no próprio Windows (RTX 5070), código do GitHub, dados em `dados/`:
+
+```powershell
+git pull
+docker compose --profile gpu up -d --build     # painel em http://127.0.0.1:8810 + ComfyUI
+```
+
+Instalação, arquitetura, atualização e problemas comuns em
+[docs/DOCKER-WINDOWS.md](docs/DOCKER-WINDOWS.md). Sem Docker, `.\rodar-local.ps1` ainda funciona
+(nunca os dois ao mesmo tempo: mesma porta).
+
 ## Como rodar (Docker no notebook Linux)
 
 Tudo roda em containers no notebook da rede; o Windows não instala nada
@@ -36,10 +49,11 @@ ssh. Para o desenho grátis: driver NVIDIA + `nvidia-container-toolkit`.
 
 Cada envio vira uma versão no Git do notebook (`git log` lá).
 
-**Desenho:** ComfyUI (grátis) primeiro, Gemini (pago) só de reserva e com limite
-diário (Ajustes → Produção). Com `"gpu": true` em `implantar.config`, sobe o
-container `comfyui`; baixe o modelo uma vez:
-`docker compose exec estudio python baixar_qwen.py`.
+**Desenho:** ComfyUI (grátis, FLUX.2 klein 4B) é o **prioritário**; Gemini (pago) só de
+reserva e com limite diário (Ajustes → Produção). Neste PC ele roda no Docker Desktop:
+`.\comfyui.ps1 ligar` · `.\comfyui.ps1 modelo` (1ª vez) · `.\comfyui.ps1 desligar`.
+No notebook, `"gpu": true` em `implantar.config` sobe o container `comfyui`.
+Tudo em [docs/COMFYUI.md](docs/COMFYUI.md).
 
 **Chaves:** Ajustes → Chaves grava em `segredos/chaves.json` no notebook (fora do Git).
 
@@ -104,11 +118,17 @@ fala — “Mel sai correndo pela sala” não faz a professora correr ao dizer
 pelos dois últimos degraus; e o diretor não grava mais o prompt deduzido no
 roteiro, para o palpite não congelar.
 
-Cada fala do falante vira um desenho próprio
-(`momento-e<episódio>-<cena>-f<fala>.png`), reaproveitado nas próximas produções.
-O id do episódio no nome evita que o episódio 2 herde o desenho do episódio 1.
-São **uma imagem por fala**, então o custo de arte sobe; para desligar, use
-`"dirigir_por_fala": false` em `config.json`.
+**Regra 18: uma imagem por personagem por cena.** Na etapa "Desenhos de cada
+cena" o **Desenhista** (`app/servicos/desenhista.py`) desenha no ComfyUI o fundo
+de cada cena e um desenho por personagem por cena
+(`dados/episodios/<ep>/desenhos/cena-XX-<personagem>.png`), confere e redesenha.
+A montagem usa esse MESMO desenho na cena inteira, mesmo que o personagem fale 3
+vezes; o movimento vem da animação e da câmera. A boca entra depois como camada
+por cima (`imagem.camada_boca`, para o Rhubarb), sem trocar o desenho.
+
+O jeito antigo da v2 (um desenho novo por fala, `momento-e<ep>-<cena>-f<fala>.png`)
+só volta com `"voltar_desenho_por_fala": true` em Ajustes › imagem. A chave antiga
+`dirigir_por_fala` é ignorada de propósito.
 
 ### Revisar a direção antes de produzir (painel)
 
@@ -181,3 +201,76 @@ dados/
 ```
 
 Chaves de API ficam no cofre do Windows (serviço `e-se-fosse`), nunca em arquivo.
+
+## Grok Bot (integração em andamento, branch `grokbot`)
+
+Plano em `IMPLEMENTACOES-GROKBOT.md`; mitigações explicadas em `docs/MITIGACOES.md`.
+Testes: `python -m pip install -r requirements-dev.txt` e `python -m pytest -q testes`.
+
+- **PR 0 — mitigações:** Edge TTS como voz padrão e reserva; ComfyUI primeiro e
+  Gemini só de reserva, com teto em US$ (`imagem.teto_usd_dia`) **e** limite de
+  imagens por dia (o que bater primeiro), num contador único (`dados/gastos.jsonl`;
+  o antigo `gasto_imagens.json` migra sozinho); trava de licença do FLUX (9B e
+  [dev] fora do render final) nos dois fluxos (`imagem.fluxo_klein`: `v3` testado
+  ou `oficial`); Desenhista com 1 imagem por personagem por cena, juntando o `arte`
+  do roteiro com a ação mais forte; lista única de marcas; trava entre processos;
+  painel só em 127.0.0.1; `config.migrar()` aplica as decisões ao `config.json`
+  gravado, com backup.
+- **PR 1 — rede e segurança:** no notebook o painel escuta só no 127.0.0.1 e o
+  `iniciar.ps1` abre o túnel ssh sozinho (`-Fechar` fecha). Tokens por variável:
+  `ESTUDIO_TOKEN` (agente e painel, `X-Estudio-Token`) e `ESTUDIO_TOKEN_HUMANO`
+  (só o Julio, `X-Estudio-Aprovacao`); o agente nunca apaga, nunca grava chave e
+  nunca muda Ajustes pela rota do painel. `ESTUDIO_LAN=1` só sobe com token.
+  `/api/arquivo` entrega só mídia (e `.json` de episódios, personagens e radar):
+  token do YouTube, banco, backups de Ajustes e chaves nunca saem.
+- **PR 2 — base da API do agente:** `app/agente_api.py` em `/api/agente`, com
+  envelope único de erro (`codigo`, `mensagem`, `como_resolver`); `GET versao`;
+  `GET eventos?desde=&tipos=` sobre a tabela `evento` (persistente, 30 dias),
+  alimentada pela fila, pelas tarefas, pela criação de episódio e pelo ligar do
+  servidor; idempotência por `Idempotency-Key` (24 h); banco no esquema 4.
+- **PR 3 — fila persistente e resumo:** cada trabalho fica na tabela `trabalho`
+  com os parâmetros; ao ligar, o que estava rodando vira `interrompido` (com
+  evento) e `POST /api/agente/trabalhos/{id}/repetir` refaz igual. Trava de
+  outro processo responde 423. `GET /api/agente/resumo` responde "como está o
+  estúdio?" numa chamada (saúde, fila, 7 dias, pipeline, gasto, alertas), sem
+  esperar o diagnóstico, que fica em cache de 60 s (`?fresco=true` testa agora).
+- **PR 4 — conformidade e roteiro:** `servicos/conformidade.py` dá um parecer
+  regra por regra (ok, aviso, erro, manual, não se aplica; só erro reprova), sem
+  mexer no roteiro. API: criar episódio (marca vira clichê, dinheiro = 422 regra 3,
+  elenco e pilar conferidos, `Idempotency-Key`), escrever roteiro como tarefa
+  (evento `episodio.roteiro_escrito`), enviar roteiro pronto (reprovado não grava;
+  salvar reabre o checkpoint) e conferir um roteiro sem gravar.
+- **PR 5 — checkpoints, Desenhista, pacote e laudo:** etapas roteiro, arte, prévia
+  e publicação, com quem aprova em `aprovacoes` (padrão: roteiro e arte = Julio
+  ou Grok Bot; prévia e publicação = só o Julio). Roteiro só aprova sem erro de
+  conformidade; arte, com laudo sem reprovação. Render final recusa com 409 sem
+  roteiro e arte aprovados, e com 422 se voz ou modelo de imagem forem não
+  comerciais. Desenhista pela API (todas as cenas ou só algumas), laudo único
+  (`…/laudo`), conformidade do pacote (regras 1–3, 10, 13–19 e duração) e
+  galeria com sha256. Na tela: cartão "Aprovações" no Resumo do episódio.
+- **PR 6 — agenda e publicação:** `servicos/agenda.py` é a lógica única de
+  horários (painel, produção, `piloto.py` e API). Publicação em três passos:
+  pedido (o agente pode; confere o pacote e as travas sem abrir o OAuth),
+  aprovação (só o Julio, presa ao sha256 do vídeo; outro render invalida) e envio
+  (só pedido aprovado). `publicar_em` sobe privado com `publishAt` (agendamento do
+  próprio YouTube); sem auditoria do Google, público/agendado = 422.
+  `selfDeclaredMadeForKids` sempre `false`. Tela: "Aprovar publicação" na aba
+  Publicar. Também: acentos do `piloto.py` corrigidos.
+- **PR 7 — gastos, ajustes, radar e métricas:** `GET /api/agente/gastos`
+  (por dia, teto em US$, limite de imagens, bloqueado hoje); `PATCH
+  /api/agente/ajustes` só com a lista branca (o resto é do Julio); radar pela API
+  (coletar como tarefa, temas já filtrados por marca e compra); métricas do
+  YouTube por entrada manual, com agregados por episódio e pilar.
+- **PR 8 — CLI e documentação:** `.\estudio.ps1 <comando>` (PowerShell puro, modo
+  local ou notebook com túnel, `-Json` para o Grok Bot); `docs/GROKBOT.md` diz o que
+  o Grok Bot pode e não pode; `docs/openapi-agente.json` é o contrato
+  (`python exportar_openapi.py` regenera); checklist em `docs/ACEITACAO-GROKBOT.md`.
+
+## Desenho vetorial (branch `vetor`)
+
+Cada personagem é **imagem** (IA, como antes) ou **vetor** (esqueleto comum animado
+por código: aponta, cai, come, pula; pisca e mexe a boca; custo zero). Troque em
+Elenco › personagem › "Como é desenhado". A tela **Banco de imagens** mostra tudo o
+que já foi desenhado, com o tipo, a origem e a licença, e anima os vetores no
+navegador com os mesmos quadros-chave do vídeo. Próxima etapa: personagem novo pelo
+Gemini, vetorizado sobre o mesmo esqueleto.

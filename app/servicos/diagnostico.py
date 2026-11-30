@@ -5,6 +5,7 @@ testado e devolve um estado: ok, aviso ou falta.
 """
 from __future__ import annotations
 
+import asyncio
 import shutil
 import subprocess
 from pathlib import Path
@@ -50,7 +51,8 @@ async def _voz() -> list[dict[str, Any]]:
         if r.status_code == 200:
             d = r.json()
             ativo = d.get("active", "")
-            nao_comercial = any(x in ativo for x in ("omnivoice", "f5", "xtts"))
+            from .voz import nao_comercial as _nao_comercial
+            nao_comercial = _nao_comercial(ativo)
             itens.append(_item(
                 "VoiceStudio", "aviso" if nao_comercial else "ok",
                 (f"no ar, mas o motor {ativo} é NÃO COMERCIAL: troque em Settings › Models"
@@ -99,12 +101,14 @@ def _imagem() -> list[dict[str, Any]]:
             itens.append(_item("Gemini", "aviso", str(erro)[:140],
                                id="gemini", usavel=False))
 
+    # O ComfyUI é o caminho principal: o diagnóstico já diz qual modelo vai
+    # entrar no render final e se a licença dele é comercial.
     url = config.carregar()["imagem"].get("comfyui_url", "")
     try:
-        from .comfyui import caminho_disponivel
-        c = caminho_disponivel()
-        itens.append(_item("ComfyUI local (grátis)", "ok" if c["ok"] else "falta",
-                           c["detalhe"], id="comfyui", usavel=c["ok"]))
+        from . import comfyui
+        caminho = comfyui.caminho_disponivel(final=True)
+        itens.append(_item("ComfyUI local (grátis)", "ok" if caminho["ok"] else "falta",
+                           caminho["detalhe"], id="comfyui", usavel=caminho["ok"]))
     except Exception as erro:
         itens.append(_item("ComfyUI local (grátis)", "falta",
                            f"não está rodando em {url} ({str(erro)[:60]})",
@@ -199,8 +203,17 @@ def _producao() -> list[dict[str, Any]]:
 
 def _youtube() -> list[dict[str, Any]]:
     cfg = config.carregar()["youtube"]
-    conectado = bool(cfg.get("conectado")) and config.tem_segredo("youtube")
-    return [_item(
+    # O publicar.py guarda o OAuth em dados/youtube-token.json, não no cofre:
+    # olhar só o cofre dizia "não conectado" mesmo com o upload funcionando.
+    tem_token = (config.DADOS / "youtube-token.json").exists()
+    conectado = (bool(cfg.get("conectado")) and config.tem_segredo("youtube")) or tem_token
+    auditado = bool(cfg.get("auditoria_aprovada"))
+    extra = [] if not conectado else [_item(
+        "Auditoria da API", "ok" if auditado else "aviso",
+        "aprovada: upload público liberado" if auditado else
+        "pendente: todo upload fica PRIVADO até o Google aprovar (o publicar.py "
+        "recusa --publico até lá)", id="auditoria", usavel=auditado)]
+    return extra + [_item(
         "Upload automático", "ok" if conectado else "falta",
         "canal conectado" if conectado else
         "não conectado. Precisa de um projeto no Google Cloud com a YouTube Data API "
@@ -208,17 +221,47 @@ def _youtube() -> list[dict[str, Any]]:
         id="youtube", usavel=conectado)]
 
 
+# Custos e trava
+# --------------------------------------------------------------------------- #
+
+def _custos() -> list[dict[str, Any]]:
+    from . import gastos, trava
+
+    r = gastos.resumo()
+    teto = r["teto_dia_usd"]
+    perto = teto > 0 and r["hoje_usd"] >= 0.8 * teto
+    itens = [_item(
+        "Gasto com imagem hoje", "aviso" if perto or teto <= 0 else "ok",
+        (f"US$ {r['hoje_usd']:.2f} de US$ {teto:.2f} (estimado)" if teto > 0 else
+         f"US$ {r['hoje_usd']:.2f} hoje, SEM teto: defina imagem.teto_usd_dia em Ajustes"),
+        id="gastos", usavel=True, total_usd=r["total_usd"])]
+    ocupado = trava.quem_esta_usando()
+    itens.append(_item(
+        "Trabalho pesado", "aviso" if ocupado else "ok",
+        (f"ocupado: {ocupado.get('descricao', '?')} desde {ocupado.get('desde', '?')}"
+         if ocupado else "livre: pode produzir"),
+        id="trava", usavel=not ocupado))
+    return itens
+
+
 # --------------------------------------------------------------------------- #
 
 async def tudo() -> dict[str, Any]:
     cfg = config.carregar()
+    # _imagem, _roteiro e _producao fazem rede e subprocess SÍNCRONOS (Gemini,
+    # ComfyUI, ffmpeg -version). Rodando direto aqui, o painel inteiro
+    # congelava por até ~30 s a cada abertura de Ajustes; em thread, não.
+    imagem, roteiro, producao, custos = await asyncio.gather(
+        asyncio.to_thread(_imagem), asyncio.to_thread(_roteiro),
+        asyncio.to_thread(_producao), asyncio.to_thread(_custos))
     grupos = {
         "voz": {"titulo": "Voz", "escolhido": cfg["voz"]["provedor"], "itens": await _voz()},
         "imagem": {"titulo": "Desenho", "escolhido": cfg["imagem"]["provedor"],
-                   "itens": _imagem()},
+                   "itens": imagem},
         "roteiro": {"titulo": "Roteiro", "escolhido": cfg["roteiro"]["provedor"],
-                    "itens": _roteiro()},
-        "producao": {"titulo": "Produção", "escolhido": "", "itens": _producao()},
+                    "itens": roteiro},
+        "producao": {"titulo": "Produção", "escolhido": "", "itens": producao},
+        "custos": {"titulo": "Custos", "escolhido": "", "itens": custos},
         "youtube": {"titulo": "YouTube", "escolhido": "", "itens": _youtube()},
     }
     problemas = sum(1 for g in grupos.values() for i in g["itens"]

@@ -2,6 +2,10 @@
 
 Cada trabalho tem etapas. O painel pergunta "como está?" e recebe o passo atual,
 o que já terminou, quanto falta e o registro do que aconteceu.
+
+Persistente: cada trabalho vive também na tabela `trabalho` (estado, etapas,
+parâmetros, erro). Ao ligar, o que estava rodando ou na fila vira
+"interrompido" e pode ser repetido com os mesmos parâmetros (trabalhos.py).
 """
 from __future__ import annotations
 
@@ -13,13 +17,14 @@ from datetime import datetime, timezone
 from typing import Any, Callable
 
 from .. import banco
-from . import registro
+from . import eventos, registro
 
 ETAPAS_EPISODIO = [
     ("tema", "Tema"),
     ("roteiro", "Roteiro"),
     ("personagens", "Personagens novos"),
     ("arte", "Desenhos do elenco"),
+    ("cenarios", "Cenários, objetos e expressões"),
     ("momentos", "Desenhos de cada cena"),
     ("vozes", "Vozes"),
     ("som", "Som e trilha"),
@@ -40,11 +45,15 @@ class Trabalho:
     titulo: str
     episodio_id: int | None = None
     etapas: list[dict[str, Any]] = field(default_factory=list)
-    estado: str = "na_fila"      # na_fila | rodando | pronto | falhou | cancelado
+    # na_fila | rodando | pronto | falhou | cancelado | interrompido
+    estado: str = "na_fila"
     criado_em: str = field(default_factory=agora)
     terminou_em: str | None = None
     erro: str = ""
     resultado: dict[str, Any] = field(default_factory=dict)
+    tipo: str = "producao"
+    parametros: dict[str, Any] = field(default_factory=dict)
+    posicao: int | None = None   # lugar na fila (1 = o próximo)
 
     @property
     def progresso(self) -> float:
@@ -71,7 +80,22 @@ class Trabalho:
             "etapa_atual": self.etapa_atual, "etapas": self.etapas,
             "criado_em": self.criado_em, "terminou_em": self.terminou_em,
             "erro": self.erro, "resultado": self.resultado,
+            "tipo": self.tipo, "parametros": self.parametros, "posicao": self.posicao,
         }
+
+
+def _do_banco(linha: dict[str, Any]) -> Trabalho:
+    def ler(texto: str | None, padrao: Any) -> Any:
+        try:
+            return json.loads(texto) if texto else padrao
+        except json.JSONDecodeError:
+            return padrao
+    return Trabalho(id=linha["id"], titulo=linha.get("titulo") or "",
+                    episodio_id=linha.get("episodio_id"), etapas=ler(linha.get("etapas_json"), []),
+                    estado=linha.get("estado") or "interrompido", criado_em=linha.get("criado_em") or "",
+                    terminou_em=linha.get("terminou_em"), erro=linha.get("erro") or "",
+                    resultado=ler(linha.get("resultado_json"), {}), tipo=linha.get("tipo") or "producao",
+                    parametros=ler(linha.get("parametros_json"), {}))
 
 
 class Fila:
@@ -79,36 +103,120 @@ class Fila:
 
     def __init__(self) -> None:
         self._trabalhos: dict[int, Trabalho] = {}
-        self._proximo = 1
+        self._proximo = 1                       # só se o banco falhar
         self._rodando: asyncio.Task | None = None
         self._espera: list[tuple[Trabalho, Callable]] = []
+        self._salvo_em: dict[int, float] = {}
+
+    # ---------------------------------------------------------------- banco
+    def _gravar(self, sql: str, valores: tuple) -> Any:
+        try:
+            with banco.conectar() as con:
+                return con.execute(sql, valores)
+        except Exception as erro:
+            if "no such" in str(erro):          # banco novo, sem as tabelas ainda
+                banco.iniciar()
+                with banco.conectar() as con:
+                    return con.execute(sql, valores)
+            raise
+
+    def _salvar(self, t: Trabalho) -> None:
+        """Grava o estado do trabalho. Falha de banco nunca derruba a produção."""
+        import time
+        self._salvo_em[t.id] = time.time()
+        try:
+            self._gravar(
+                "UPDATE trabalho SET estado=?, progresso=?, detalhe=?, titulo=?, etapas_json=?, "
+                "parametros_json=?, erro=?, resultado_json=?, terminou_em=?, alterado_em=? "
+                "WHERE id=?",
+                (t.estado, t.progresso, t.etapa_atual, t.titulo,
+                 json.dumps(t.etapas, ensure_ascii=False, default=str),
+                 json.dumps(t.parametros, ensure_ascii=False, default=str), t.erro,
+                 json.dumps(t.resultado, ensure_ascii=False, default=str), t.terminou_em,
+                 agora(), t.id))
+        except Exception:
+            traceback.print_exc()
+
+    def recuperar(self, historico: int = 50) -> list[int]:
+        """Ao ligar: o que estava rodando ou na fila virou "interrompido" (o
+        processo morreu no meio). Traz os últimos trabalhos para a lista."""
+        try:
+            with banco.conectar() as con:
+                presos = banco.dics(con.execute(
+                    "SELECT * FROM trabalho WHERE estado IN ('rodando','na_fila')").fetchall())
+                con.execute("UPDATE trabalho SET estado='interrompido', terminou_em=?, "
+                            "erro=CASE WHEN erro='' THEN 'o servidor reiniciou no meio' ELSE erro END "
+                            "WHERE estado IN ('rodando','na_fila')", (agora(),))
+                ultimos = banco.dics(con.execute(
+                    "SELECT * FROM trabalho ORDER BY id DESC LIMIT ?", (historico,)).fetchall())
+        except Exception:
+            return []
+        for linha in ultimos:
+            if linha["id"] not in self._trabalhos:
+                self._trabalhos[linha["id"]] = _do_banco(linha)
+        for linha in presos:
+            t = self._trabalhos.get(linha["id"]) or _do_banco(linha)
+            t.estado = "interrompido"
+            self._evento(t, "trabalho.interrompido",
+                         f"“{t.titulo}” foi interrompido: o servidor reiniciou no meio.", "aviso",
+                         dados={"pode_repetir": True})
+        return [l["id"] for l in presos]
 
     # ---------------------------------------------------------------- criar
-    def novo(self, titulo: str, etapas=ETAPAS_EPISODIO,
-             episodio_id: int | None = None) -> Trabalho:
-        t = Trabalho(
-            id=self._proximo, titulo=titulo, episodio_id=episodio_id,
-            etapas=[{"chave": c, "nome": n, "estado": "na_fila", "fracao": 0.0,
+    def novo(self, titulo: str, etapas=ETAPAS_EPISODIO, episodio_id: int | None = None,
+             tipo: str = "producao", parametros: dict[str, Any] | None = None) -> Trabalho:
+        etapas_l = [{"chave": c, "nome": n, "estado": "na_fila", "fracao": 0.0,
                      "detalhe": "", "inicio": None, "fim": None, "segundos": None}
-                    for c, n in etapas])
+                    for c, n in etapas]
+        ts = agora()
+        try:
+            cur = self._gravar(
+                "INSERT INTO trabalho (episodio_id, tipo, estado, progresso, detalhe, criado_em, "
+                "alterado_em, titulo, etapas_json, parametros_json) VALUES (?,?,?,?,?,?,?,?,?,?)",
+                (episodio_id, tipo, "na_fila", 0, "", ts, ts, titulo,
+                 json.dumps(etapas_l, ensure_ascii=False),
+                 json.dumps(parametros or {}, ensure_ascii=False, default=str)))
+            tid = int(cur.lastrowid)
+        except Exception:
+            traceback.print_exc()
+            tid = max([self._proximo, *self._trabalhos.keys()]) + 1
+        self._proximo = tid + 1
+        t = Trabalho(id=tid, titulo=titulo, episodio_id=episodio_id, etapas=etapas_l,
+                     criado_em=ts, tipo=tipo, parametros=dict(parametros or {}))
         self._trabalhos[t.id] = t
-        self._proximo += 1
         return t
 
     # ------------------------------------------------------------- consulta
+    def _posicoes(self) -> None:
+        esperando = [t for t, _ in self._espera]
+        for t in self._trabalhos.values():
+            t.posicao = (esperando.index(t) + 1) if t in esperando else None
+
     def ver(self, tid: int) -> Trabalho | None:
+        self._posicoes()
         return self._trabalhos.get(tid)
 
     def listar(self, limite: int = 20) -> list[dict[str, Any]]:
+        self._posicoes()
         itens = sorted(self._trabalhos.values(), key=lambda t: t.id, reverse=True)
         return [t.como_dict() for t in itens[:limite]]
 
     def ativos(self) -> list[dict[str, Any]]:
+        self._posicoes()
         return [t.como_dict() for t in self._trabalhos.values()
                 if t.estado in ("na_fila", "rodando")]
 
+    # --------------------------------------------------------------- eventos
+    def _evento(self, t: Trabalho, tipo: str, texto: str, nivel: str = "info",
+                dados: dict[str, Any] | None = None) -> None:
+        """Toda mudança de estado passa aqui: grava no banco e vira evento."""
+        self._salvar(t)
+        eventos.publicar(tipo, texto, nivel, trabalho_id=t.id, episodio_id=t.episodio_id,
+                         dados=dados)
+
     # --------------------------------------------------------------- etapas
     def comecar(self, t: Trabalho, chave: str, detalhe: str = "") -> None:
+        primeira = all(e["estado"] == "na_fila" for e in t.etapas)
         t.estado = "rodando"
         for e in t.etapas:
             if e["chave"] == chave:
@@ -118,13 +226,18 @@ class Fila:
                 e["fracao"] = 0.0
                 registro.anotar(f"{e['nome']}: começou{' · ' + detalhe if detalhe else ''}",
                                 "info", f"#{t.id}")
+                self._evento(t, "trabalho.comecou" if primeira else "trabalho.etapa",
+                             f"{e['nome']}: começou", dados={"etapa": chave, "estado": "rodando"})
 
     def andar(self, t: Trabalho, chave: str, fracao: float, detalhe: str = "") -> None:
+        import time
         for e in t.etapas:
             if e["chave"] == chave:
                 e["fracao"] = max(0.0, min(1.0, fracao))
                 if detalhe:
                     e["detalhe"] = detalhe
+        if time.time() - self._salvo_em.get(t.id, 0) > 2:
+            self._salvar(t)
 
     def terminar(self, t: Trabalho, chave: str, detalhe: str = "") -> None:
         for e in t.etapas:
@@ -141,6 +254,8 @@ class Fila:
                 registro.anotar(f"{e['nome']}: pronto{tempo}"
                                 f"{' · ' + e['detalhe'] if e['detalhe'] else ''}",
                                 "bom", f"#{t.id}")
+                self._evento(t, "trabalho.etapa", f"{e['nome']}: pronto{tempo}",
+                             dados={"etapa": chave, "estado": "pronto", "segundos": e["segundos"]})
 
     def pular(self, t: Trabalho, chave: str, motivo: str) -> None:
         for e in t.etapas:
@@ -150,12 +265,16 @@ class Fila:
                 e["detalhe"] = motivo
                 e["fim"] = agora()
                 registro.anotar(f"{e['nome']}: pulado · {motivo}", "aviso", f"#{t.id}")
+                self._evento(t, "trabalho.etapa", f"{e['nome']}: pulado · {motivo}",
+                             dados={"etapa": chave, "estado": "pulado"})
 
     def falhar(self, t: Trabalho, erro: str) -> None:
         t.estado = "falhou"
         t.erro = erro[:500]
         t.terminou_em = agora()
         registro.anotar(f"“{t.titulo}” falhou: {erro[:300]}", "erro", f"#{t.id}")
+        self._evento(t, "trabalho.falhou", f"“{t.titulo}” falhou: {erro[:200]}", "erro",
+                     dados={"erro": erro[:500]})
         for e in t.etapas:
             if e["estado"] == "rodando":
                 e["estado"] = "falhou"
@@ -167,6 +286,9 @@ class Fila:
         t.resultado = resultado
         t.terminou_em = agora()
         registro.anotar(f"“{t.titulo}” ficou pronto.", "bom", f"#{t.id}")
+        self._evento(t, "trabalho.pronto", f"“{t.titulo}” ficou pronto.", "bom",
+                     dados={k: v for k, v in (resultado or {}).items()
+                            if k in ("pasta", "duracao", "publicar_em")})
 
     # --------------------------------------------------------------- rodar
     async def rodar(self, t: Trabalho, tarefa: Callable) -> None:
@@ -178,6 +300,7 @@ class Fila:
             t.estado = "cancelado"
             t.terminou_em = agora()
             registro.anotar(f"“{t.titulo}” foi cancelado.", "aviso", f"#{t.id}")
+            self._evento(t, "trabalho.cancelado", f"“{t.titulo}” foi cancelado.", "aviso")
             raise
         except Exception as erro:
             self.falhar(t, f"{type(erro).__name__}: {erro}")
@@ -187,6 +310,7 @@ class Fila:
         """Um trabalho pesado por vez: eles disputam a mesma placa de vídeo."""
         self._espera.append((t, tarefa))
         registro.anotar(f"“{t.titulo}” entrou na fila.", "info", f"#{t.id}")
+        self._evento(t, "trabalho.na_fila", f"“{t.titulo}” entrou na fila.")
         self._puxar()
 
     def _puxar(self) -> None:
@@ -214,6 +338,7 @@ class Fila:
         if t.estado == "na_fila":
             t.estado = "cancelado"
             t.terminou_em = agora()
+            self._evento(t, "trabalho.cancelado", f"“{t.titulo}” saiu da fila.", "aviso")
             return True
         return False
 

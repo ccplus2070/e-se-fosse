@@ -9,16 +9,18 @@ from __future__ import annotations
 import asyncio
 import json
 import platform
+import re
 import shutil
 import time
 from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel
 
 from . import banco, config
+from .erros import ErroEstudio
 from .servicos import direcao, galeria, registro, tarefas
 
 rota = APIRouter(prefix="/api")
@@ -302,11 +304,20 @@ def remover_episodio(eid: int, confirmar: str = "") -> dict:
 
 
 @rota.post("/episodios/{eid}/publicar")
-async def publicar_episodio(eid: int, p: PedidoPublicar) -> dict:
+async def publicar_episodio(eid: int, p: PedidoPublicar, request: Request) -> dict:
+    """Envio direto pela tela. Privado é livre (o Julio publica pelo Studio);
+    público ou não listado exige a aprovação gravada pelo pedido de publicação
+    (o publicar.py confere o hash). O agente não usa esta rota: só pedidos."""
     if p.formato not in ("short", "longo"):
         raise HTTPException(400, "Formato precisa ser short ou longo.")
     if p.privacidade not in ("private", "unlisted", "public"):
         raise HTTPException(400, "Privacidade inválida.")
+    papel = getattr(request.state, "papel", "painel")
+    if papel == "agente" and not (p.privacidade == "private" and
+                                  config.carregar()["publicacao"].get("agente_pode_subir_privado")):
+        raise ErroEstudio(403, "PUBLICAR_POR_PEDIDO",
+                          "O agente só publica por pedido aprovado pelo Julio.",
+                          "Use POST /api/agente/episodios/{id}/publicacao/pedidos.")
     _episodio(eid)
     pasta = _pasta_do_episodio(eid)
     if not pasta or not (pasta / "saida" / f"{p.formato}.mp4").exists():
@@ -321,7 +332,53 @@ async def publicar_episodio(eid: int, p: PedidoPublicar) -> dict:
         return r
 
     return tarefas.rodar(f"publicar-{eid}-{p.formato}",
-                         f"Publicar {p.formato} do episódio {eid}", enviar)
+                         f"Publicar {p.formato} do episódio {eid}", enviar, episodio_id=eid)
+
+
+# --------------------------------------------------------------------------- #
+# Pedidos de publicação pela tela (o Julio aprova aqui)
+# --------------------------------------------------------------------------- #
+
+class PedidoPublicacao(BaseModel):
+    formato: str = "short"
+    privacidade: str = "private"
+    publicar_em: str | None = None
+
+
+class AprovacaoPublicacao(BaseModel):
+    video_sha256: str = ""
+    nota: str = ""
+
+
+@rota.get("/episodios/{eid}/publicacao")
+def ver_publicacao(eid: int) -> dict:
+    from .servicos import publicacao
+    _episodio(eid)
+    return publicacao.listar(eid)
+
+
+@rota.post("/episodios/{eid}/publicacao/pedidos")
+def pedir_publicacao(eid: int, p: PedidoPublicacao, request: Request) -> dict:
+    from .servicos import publicacao
+    _episodio(eid)
+    return publicacao.pedir(eid, p.formato, p.privacidade, p.publicar_em,
+                            getattr(request.state, "papel", "painel"))
+
+
+@rota.post("/episodios/{eid}/publicacao/pedidos/{pid}/{acao}")
+async def decidir_publicacao(eid: int, pid: int, acao: str, a: AprovacaoPublicacao,
+                             request: Request) -> dict:
+    from .servicos import publicacao
+    papel = getattr(request.state, "papel", "painel")
+    if acao == "aprovar":
+        return publicacao.aprovar(eid, pid, a.video_sha256, papel)
+    if acao == "reprovar":
+        return publicacao.reprovar(eid, pid, a.nota, papel)
+    if acao == "enviar":
+        return publicacao.enviar(eid, pid)
+    if acao == "cancelar":
+        return publicacao.cancelar(eid, pid)
+    raise HTTPException(400, "Ação: aprovar, reprovar, enviar ou cancelar.")
 
 
 # --------------------------------------------------------------------------- #
@@ -469,19 +526,21 @@ class PedidoCenario(BaseModel):
 
 @rota.get("/cenarios")
 def listar_cenarios() -> dict:
-    from .servicos import imagem_ia
+    from .servicos import cenarios, imagem_ia
     itens = []
     if config.CENARIOS.exists():
         for p in sorted(config.CENARIOS.glob("*.png")):
             itens.append({"nome": p.stem, "url": f"/api/arquivo/cenarios/{p.name}",
                           "vertical": p.stem.endswith("-v")})
-    return {"cenarios": itens, "tipos": list(imagem_ia.CENARIOS), "horas": list(imagem_ia.HORAS)}
+    # biblioteca: os de fábrica + os que as histórias criaram (nome, descrição, episódio)
+    return {"cenarios": itens, "tipos": cenarios.ids(), "biblioteca": cenarios.listar(),
+            "horas": list(imagem_ia.HORAS)}
 
 
 @rota.post("/cenarios")
 async def gerar_cenario(p: PedidoCenario) -> dict:
-    from .servicos import imagem_ia
-    if p.tipo not in imagem_ia.CENARIOS or p.hora not in imagem_ia.HORAS:
+    from .servicos import cenarios, imagem_ia
+    if p.tipo not in cenarios.ids() or p.hora not in imagem_ia.HORAS:
         raise HTTPException(400, "Cenário ou hora desconhecidos.")
 
     async def desenhar() -> dict:
@@ -514,18 +573,233 @@ class EdicaoPersonagem(BaseModel):
     voz_sexo: str | None = None
     voz_idade: str | None = None
     mascote: bool | None = None
+    arte_tipo: str | None = None          # "imagem" (IA) | "vetor" (esqueleto animado)
 
 
 @rota.patch("/personagens/{pid}")
-def editar_personagem(pid: int, e: EdicaoPersonagem) -> dict:
+def editar_personagem(pid: int, e: EdicaoPersonagem, request: Request) -> dict:
     dados = {k: v for k, v in e.model_dump().items() if v is not None}
     if "mascote" in dados:
         dados["mascote"] = int(dados["mascote"])
     with banco.conectar() as con:
-        if con.execute("SELECT id FROM personagem WHERE id = ?", (pid,)).fetchone() is None:
+        linha = con.execute("SELECT nome FROM personagem WHERE id = ?", (pid,)).fetchone()
+        if linha is None:
             raise HTTPException(404, "Personagem não encontrado.")
+    if "arte_tipo" in dados:
+        from .servicos.vetor import escolha
+        if getattr(request.state, "papel", "painel") == "agente":
+            raise ErroEstudio(403, "AJUSTE_SO_JULIO", "Trocar o tipo de arte de um personagem é só com o Julio.",
+                              "Peça ao Julio: muda o visual do canal.")
+        if dados["arte_tipo"] not in escolha.TIPOS:
+            raise ErroEstudio(400, "ARTE_TIPO_INVALIDO", f"Tipo '{dados['arte_tipo']}' não existe.",
+                              "Use imagem ou vetor.")
+        if dados["arte_tipo"] == "vetor" and linha["nome"] not in escolha.disponiveis():
+            raise ErroEstudio(409, "SEM_VETOR", f"{linha['nome']} ainda não tem versão vetorial.",
+                              "Vetorize o personagem primeiro (etapa 2) ou mantenha imagem.")
+    with banco.conectar() as con:
         if dados:
             sets = ", ".join(f"{k} = ?" for k in dados)
             con.execute(f"UPDATE personagem SET {sets} WHERE id = ?", [*dados.values(), pid])
         linha = con.execute("SELECT * FROM personagem WHERE id = ?", (pid,)).fetchone()
     return banco.dic(linha) or {}
+
+
+# --------------------------------------------------------------------------- #
+# Desenho vetorial e banco de imagens
+# --------------------------------------------------------------------------- #
+
+@rota.get("/vetor/movimentos")
+def vetor_movimentos() -> dict:
+    """Quadros-chave de todos os movimentos (a prévia animada do painel usa)."""
+    from .servicos.vetor import movimentos
+    return movimentos.catalogo()
+
+
+@rota.get("/vetor/personagens")
+def vetor_personagens() -> dict:
+    from .servicos.vetor import escolha, personagens as vp, render
+    tipos = escolha.tipos()
+    return {"personagens": [{"nome": n, "origem": (vp.spec(n) or {}).get("origem"),
+                             "em_uso": tipos.get(n) == "vetor",
+                             "desenho": "arte original" if render.boneco_da_arte(n) else "simplificado"}
+                            for n in escolha.disponiveis()]}
+
+
+@rota.get("/vetor/personagens/{nome}")
+def vetor_personagem(nome: str) -> dict:
+    """Esqueleto, partes e rostos em SVG: o painel anima no navegador."""
+    from .servicos.vetor import render
+    try:
+        return render.info(nome)
+    except KeyError:
+        raise HTTPException(404, f"{nome} não tem versão vetorial.")
+
+
+@rota.get("/vetor/svg/{nome}")
+def vetor_svg(nome: str, movimento: str = "parado", t: float = 0.0, expressao: str = "neutro",
+              justo: bool = False):
+    """Uma pose em SVG (miniatura do banco de imagens). `justo`: recorte na figura (retrato do Elenco)."""
+    from fastapi.responses import Response
+
+    from .servicos.vetor import render
+    try:
+        texto = render.svg(nome, movimento, t, expressao)
+    except KeyError:
+        raise HTTPException(404, f"{nome} não tem versão vetorial.")
+    boneco = render.boneco_da_arte(nome) if justo else None
+    if boneco is not None:          # a figura ocupa 70% da área, pés a 98%: recorta com folga pequena
+        x, y, lado, _ = boneco["viewbox"]
+        novo = f'viewBox="{x + 0.12 * lado:.1f} {y + 0.23 * lado:.1f} {0.76 * lado:.1f} {0.76 * lado:.1f}"'
+        texto = re.sub(r'viewBox="[^"]*"', novo, texto, count=1)
+    return Response(texto, media_type="image/svg+xml", headers={"cache-control": "no-cache"})
+
+
+@rota.get("/vetor/efeito/{nome}")
+def vetor_efeito(nome: str, p: float = 0.4):
+    """Miniatura de um efeito animado (Banco de imagens)."""
+    from fastapi.responses import Response
+
+    from .servicos.vetor import efeitos
+    if nome not in efeitos.EFEITOS:
+        raise HTTPException(404, "Efeito não existe.")
+    return Response(efeitos.previa_svg(nome, max(0.0, min(1.0, p))), media_type="image/svg+xml",
+                    headers={"cache-control": "no-cache"})
+
+
+@rota.get("/vetor/objetos")
+def vetor_objetos() -> dict:
+    """Biblioteca de objetos (na mão) e de efeitos animados."""
+    from .servicos.vetor import efeitos, objetos
+    return {"objetos": objetos.catalogo(), "prontos": objetos.prontos(),
+            "efeitos": {k: {c: v for c, v in e.items() if c != "desenho"} for k, e in efeitos.EFEITOS.items()}}
+
+
+_vetorizando: set[str] = set()
+
+
+@rota.get("/vetor/arte")
+def vetor_arte() -> dict:
+    """Personagens com arte do canal e quantas cabeças vetoriais cada um já tem."""
+    from .servicos.vetor import arte
+    return {"personagens": arte.personagens(), "vetorizando": sorted(_vetorizando)}
+
+
+@rota.get("/vetor/arte/{slug}/cabecas")
+def vetor_arte_cabecas(slug: str) -> dict:
+    from .servicos.vetor import arte
+    man = arte.carregar(slug) if arte.SLUG_OK.match(slug) else None
+    if not man:
+        raise HTTPException(404, f"{slug}: cabeças ainda não vetorizadas.")
+    return man
+
+
+@rota.post("/vetor/arte/{slug}/cabecas")
+async def vetor_arte_vetorizar(slug: str) -> dict:
+    """Vetoriza a cabeça de cada desenho do personagem (leva de 10 s a 1 min)."""
+    import asyncio
+
+    from .servicos.vetor import arte
+    if slug in _vetorizando:
+        raise HTTPException(409, f"{slug}: já está vetorizando.")
+    _vetorizando.add(slug)
+    try:
+        man = await asyncio.to_thread(arte.vetorizar_cabecas, slug)
+    except FileNotFoundError as erro:
+        raise HTTPException(404, str(erro))
+    except ValueError as erro:
+        raise HTTPException(422, str(erro))
+    finally:
+        _vetorizando.discard(slug)
+    return {"slug": slug, "cabecas": len(man["itens"]), "descartadas": man["descartados"],
+            "expressoes": man["expressoes"]}
+
+
+@rota.post("/vetor/arte/{slug}/bracos")
+async def vetor_arte_bracos(slug: str) -> dict:
+    """Braço + manga de cada lado, a partir do desenho neutro (uns 10 s)."""
+    import asyncio
+
+    from .servicos.vetor import arte
+    chave = f"{slug}:bracos"
+    if chave in _vetorizando:
+        raise HTTPException(409, f"{slug}: já está vetorizando os braços.")
+    _vetorizando.add(chave)
+    try:
+        man = await asyncio.to_thread(arte.vetorizar_bracos, slug)
+    except FileNotFoundError as erro:
+        raise HTTPException(404, str(erro))
+    except ValueError as erro:
+        raise HTTPException(422, str(erro))
+    finally:
+        _vetorizando.discard(chave)
+    return {"slug": slug, "lados": {l: {k: v for k, v in d.items() if k in ("junta", "sem_manga")}
+                                   for l, d in man["lados"].items()}}
+
+
+@rota.post("/vetor/arte/{slug}/roupa")
+async def vetor_arte_roupa(slug: str) -> dict:
+    """A roupa completa sem as mangas (fechada com linha reta; a manga por cima esconde)."""
+    import asyncio
+
+    from .servicos.vetor import arte
+    chave = f"{slug}:roupa"
+    if chave in _vetorizando:
+        raise HTTPException(409, f"{slug}: já está vetorizando a roupa.")
+    _vetorizando.add(chave)
+    try:
+        man = await asyncio.to_thread(arte.vetorizar_roupa, slug)
+    except FileNotFoundError as erro:
+        raise HTTPException(404, str(erro))
+    except ValueError as erro:
+        raise HTTPException(422, str(erro))
+    finally:
+        _vetorizando.discard(chave)
+    return {"slug": slug, "linhas_manga": man["linhas_manga"], "pernas": man.get("pernas", False)}
+
+
+class AxilasMarcadas(BaseModel):
+    e: list[float]
+    d: list[float]
+
+
+@rota.post("/vetor/arte/{slug}/axilas")
+async def vetor_arte_axilas(slug: str, pedido: AxilasMarcadas) -> dict:
+    """Axilas marcadas à mão (manga sem vão): grava e refaz braço + manga, roupa e pernas."""
+    import asyncio
+
+    from .servicos.vetor import arte
+    chave = f"{slug}:roupa"
+    if chave in _vetorizando:
+        raise HTTPException(409, f"{slug}: já está vetorizando.")
+    _vetorizando.add(chave)
+    try:
+        r = await asyncio.to_thread(arte.marcar_axilas, slug, {"e": pedido.e, "d": pedido.d})
+    except FileNotFoundError as erro:
+        raise HTTPException(404, str(erro))
+    except ValueError as erro:
+        raise HTTPException(422, str(erro))
+    finally:
+        _vetorizando.discard(chave)
+    return {"slug": slug, "axilas": r["axilas"], "pernas": r["roupa"].get("pernas", False)}
+
+
+@rota.post("/vetor/arte/{slug}/cabecas/{arquivo}/{acao}")
+def vetor_arte_usar(slug: str, arquivo: str, acao: str) -> dict:
+    """acao = nao-usar (tira da biblioteca, sem apagar) | usar (traz de volta)."""
+    from .servicos.vetor import arte
+    if acao not in ("usar", "nao-usar"):
+        raise HTTPException(404, "Ação desconhecida.")
+    try:
+        man = (arte.usar if acao == "usar" else arte.nao_usar)(slug, arquivo)
+    except FileNotFoundError as erro:
+        raise HTTPException(404, str(erro))
+    except ValueError as erro:
+        raise HTTPException(422, str(erro))
+    return {"slug": slug, "cabecas": len(man["itens"]), "expressoes": man["expressoes"]}
+
+
+@rota.get("/banco-imagens")
+def banco_imagens(tipo: str = "", categoria: str = "", personagem: str = "", episodio: str = "",
+                  busca: str = "") -> dict:
+    from .servicos import banco_imagens as bi
+    return bi.consultar(tipo, categoria, personagem, episodio, busca)

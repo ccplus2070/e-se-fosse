@@ -1,0 +1,4 @@
+-r requirements.txt
+# testes: python -m pytest -q testes
+pytest>=8.0
+httpx>=0.27

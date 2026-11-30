@@ -3,9 +3,11 @@
 __pycache__/
 *.pyc
 *.log
+.pytest_cache/
 
 # Conteúdo gerado: vídeos, vozes, desenhos e banco ficam no servidor (e no backup),
 # não no Git. São centenas de MB e mudam a cada produção.
+# dados/ cobre também: estudio.db, gastos.jsonl, .trabalho-pesado.lock e youtube-*.json
 dados/
 comparacao/
 comfyui/models/
@@ -17,3 +19,4 @@ segredos/
 implantar.config
 youtube-client.json
 youtube-token.json
+*.lock

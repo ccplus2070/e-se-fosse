@@ -15,7 +15,8 @@ except Exception:  # pragma: no cover
     keyring = None
 
 RAIZ = Path(__file__).resolve().parent.parent
-DADOS = RAIZ / "dados"
+# ESTUDIO_DADOS troca a pasta de dados (testes do CLI, outra instalação)
+DADOS = Path(__import__("os").environ.get("ESTUDIO_DADOS") or RAIZ / "dados")
 EPISODIOS = DADOS / "episodios"
 PERSONAGENS = DADOS / "personagens"
 VOZES = DADOS / "vozes"
@@ -39,26 +40,65 @@ PADRAO: dict[str, Any] = {
         "fila_minima_dias": 7,
     },
     "voz": {
+        # "edge"        = vozes prontas da Microsoft. PADRÃO (decisão do Julio,
+        #                 29/11/2026): o VoiceStudio reinicia em laço e o motor
+        #                 padrão dele não é comercial.
         # "voicestudio" = API local compatível com ElevenLabs (grátis)
         # "elevenlabs"  = API oficial (precisa de plano pago para uso comercial)
-        # "edge"        = vozes prontas da Microsoft, só para rascunho
-        "provedor": "voicestudio",
+        "provedor": "edge",
         "base_url": "http://127.0.0.1:3900",
         "modelo": "chatterbox-pt-br",
         "bloquear_nao_comercial": True,
         "modelos_nao_comerciais": ["omnivoice", "f5-tts", "xtts"],
+        # Edge TTS como reserva quando outro provedor cai, inclusive no render
+        # final (decisão do Julio). A troca vale para o episódio inteiro.
+        "cair_para_edge": True,
     },
     "imagem": {
-        # "comfyui" (local, grátis) ou "gemini" (pago por imagem)
+        # "comfyui" (local, grátis) é o PADRÃO; o Gemini (pago) só entra como
+        # reserva quando o ComfyUI falha, e só ele conta para o teto diário.
         "provedor": "comfyui",
+        # Cai no Gemini (pago) quando o ComfyUI falha? A tela usa esta chave;
+        # o código também aceita o nome antigo "cair_para_gemini".
+        "gemini_reserva": True,
         "modelo": "gemini-3-pro-image",
         "comfyui_url": "http://127.0.0.1:8188",
-        # quando o ComfyUI falha ou está desligado, cai no Gemini (pago)?
-        "gemini_reserva": True,
-        # máximo de imagens pagas por dia; 0 = sem limite
+        # Dois limites para o Gemini pago; vale o que bater primeiro (decisão do Julio):
+        # quantidade de imagens por dia (0 = sem limite) e o teto em US$ abaixo.
         "limite_diario_gemini": 40,
-        # uma imagem por fala, mostrando a ação (comer a banana, apontar)
-        "dirigir_por_fala": True,
+        # Regra 18: UMA imagem por personagem por cena, desenhada pelo Desenhista.
+        # O jeito antigo (um desenho novo a cada fala) fazia o personagem
+        # "piscar" e mudar de cara no meio da cena, porque cada desenho da IA
+        # sai um pouco diferente, e multiplicava o custo de arte. Só ligue
+        # isto para comparar com o antigo. É uma chave NOVA de propósito: a
+        # antiga "dirigir_por_fala" ficou gravada como true no config.json de
+        # quem salvou os Ajustes, e voltaria ao jeito antigo sem ninguém pedir.
+        "voltar_desenho_por_fala": False,
+        # Gancho para a boca (Rhubarb, depois): "modulo:funcao" que recebe o
+        # desenho da cena e devolve o MESMO desenho com a boca por cima, do
+        # mesmo tamanho. Nunca troca o desenho inteiro. Vazio = sem boca.
+        "camada_boca": "",
+        # Modelo local recomendado: FLUX.2 [klein] 4B, Apache 2.0 (uso comercial).
+        # Os nomes são os da ComfyUI (models/diffusion_models, text_encoders, vae).
+        "comfyui_modelo": "flux-2-klein-4b-fp8.safetensors",
+        "comfyui_texto": "qwen_3_4b.safetensors",
+        "comfyui_vae": "flux2-vae.safetensors",
+        # Qual fluxo do FLUX.2 [klein] usar com a folha do personagem:
+        # "v3" = o testado pelo Julio (KSampler, 20 passos); "oficial" = o modelo
+        # da ComfyUI (4 passos, mais rápido). Sem folha, sempre o oficial.
+        "fluxo_klein": "v3",
+        # Checkpoints que VOCÊ conferiu como comerciais e quer liberar além da
+        # lista do código. Formato: {"pedaço-do-nome": "licença e link"}.
+        "modelos_comerciais_extra": {},
+        # Teto de gasto em imagem PAGA (Gemini, reserva) por dia (US$). 0 = sem teto.
+        "teto_usd_dia": 10.0,
+        # Preço estimado por imagem; confira na página de preços do Gemini.
+        "custo_usd": {"gemini-3-pro-image": 0.134, "gemini-3.1-flash-image": 0.039},
+        # Modelos locais que NÃO podem entrar: qualidade ruim já medida
+        # (Qwen-Image-Edit Q3_K_M deforma e leva 5 min) ou licença não comercial.
+        "modelos_bloqueados": ["q3_k_m"],
+        # SDXL img2img não muda a pose: só serve para comparar_imagem.py.
+        "permitir_sdxl_img2img": False,
         "estilo": (
             "2D hand-drawn comedy cartoon, thick wobbly black ink outlines, flat vibrant colors, "
             "big round expressive eyes, exaggerated funny expression, simple doodle style, "
@@ -73,10 +113,42 @@ PADRAO: dict[str, Any] = {
         # True mantém nome de obra no tema; o YouTube pode derrubar
         "permitir_marcas": False,
     },
+    "desenhista": {
+        # Quantas vezes o Desenhista redesenha uma imagem reprovada na
+        # autoconferência antes de desistir (e cair na reserva).
+        "tentativas": 3,
+        # Gancho para um modelo de visão conferir enredo, placas em português
+        # e 4 a 6 objetos. Vazio = essas regras ficam para o Diretor de arte.
+        # Formato "modulo:funcao", que recebe (imagem, pedido) e devolve
+        # uma lista de problemas em português.
+        "verificador_visual": "",
+    },
+    # Radar de virais: termos de busca (vazio = os padrão de radar.py). Os
+    # canais vigiados ficam em dados/radar/canais.json.
+    "radar": {
+        "termos": [],
+    },
+    # DECISÃO DO JULIO: quem aprova cada etapa ("julio_ou_agente" | "julio").
+    # Etapa "julio" exige o token humano (X-Estudio-Aprovacao).
+    "aprovacoes": {
+        "roteiro": "julio_ou_agente",
+        "arte": "julio_ou_agente",
+        "previa": "julio",
+        "publicacao": "julio",
+        # render final recusa (409) se roteiro ou arte não estiverem aprovados
+        "exigir_antes_do_final": True,
+    },
+    # DECISÃO DO JULIO: pela API do agente, todo envio passa por pedido aprovado.
+    "publicacao": {
+        "agente_pode_subir_privado": False,
+    },
     "youtube": {
         "conectado": False,
         "canal_id": "",
         "projeto_radar_separado": True,
+        # Enquanto o projeto do Google não passar na auditoria da API, todo
+        # upload fica travado em privado. Mude para True quando o Google aprovar.
+        "auditoria_aprovada": False,
     },
 }
 
@@ -125,6 +197,53 @@ def salvar(novo: dict) -> dict:
     atual = _fundir(carregar(), novo)
     CONFIG_JSON.write_text(json.dumps(atual, ensure_ascii=False, indent=2), "utf-8")
     return atual
+
+
+# Versão do formato do dados/config.json. O arquivo gravado vale POR CIMA dos
+# padrões, então decisões novas não chegam sozinhas a quem já salvou Ajustes:
+# migrar() aplica cada uma uma vez, com backup antes.
+CONFIG_VERSAO = 3
+
+
+def migrar() -> dict[str, Any] | None:
+    """Leva o config.json gravado para a versão atual. Devolve o que mudou
+    (para virar evento) ou None se não havia nada a fazer."""
+    import shutil
+    from datetime import datetime
+
+    if not CONFIG_JSON.exists():
+        return None
+    try:
+        atual = json.loads(CONFIG_JSON.read_text("utf-8")) or {}
+    except (OSError, json.JSONDecodeError):
+        return None
+    versao = int(atual.get("config_versao") or 0)
+    if versao >= CONFIG_VERSAO:
+        return None
+
+    backup = CONFIG_JSON.with_name(f"config.json.bak-{datetime.now():%Y%m%d-%H%M%S}")
+    shutil.copy2(CONFIG_JSON, backup)
+    mudou: dict[str, Any] = {}
+
+    def trocar(secao: str, chave: str, valor: Any, so_se_faltar: bool = False) -> None:
+        grupo = atual.setdefault(secao, {})
+        if so_se_faltar and chave in grupo:
+            return
+        if grupo.get(chave) != valor:
+            mudou[f"{secao}.{chave}"] = {"antes": grupo.get(chave), "depois": valor}
+            grupo[chave] = valor
+
+    # Decisões do Julio (29–30/11/2026)
+    trocar("voz", "provedor", "edge")
+    trocar("voz", "cair_para_edge", True)
+    trocar("imagem", "provedor", "comfyui")
+    trocar("imagem", "teto_usd_dia", 10.0, so_se_faltar=True)
+    if "dirigir_por_fala" in atual.get("imagem", {}):
+        mudou["imagem.dirigir_por_fala"] = {"antes": atual["imagem"].pop("dirigir_por_fala"),
+                                            "depois": "removida (vale voltar_desenho_por_fala)"}
+    atual["config_versao"] = CONFIG_VERSAO
+    CONFIG_JSON.write_text(json.dumps(atual, ensure_ascii=False, indent=2), "utf-8")
+    return {"de": versao, "para": CONFIG_VERSAO, "backup": backup.name, "mudou": mudou}
 
 
 # No Docker não há cofre do Windows: as chaves ficam neste arquivo, fora de

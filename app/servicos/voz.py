@@ -31,7 +31,22 @@ EDGE_PT_BR = {
 }
 
 # Motores cujos pesos não permitem uso comercial: o painel recusa no render final.
-MOTORES_BLOQUEADOS = {"omnivoice", "f5-tts", "f5tts", "xtts", "xtts-v2"}
+MOTORES_BLOQUEADOS = {"omnivoice", "f5-tts", "f5tts", "f5", "xtts", "xtts-v2"}
+
+
+def motores_bloqueados() -> set[str]:
+    """A lista fixa MAIS a de Ajustes (voz.modelos_nao_comerciais).
+
+    Antes a lista de Ajustes era gravada mas ninguém lia: acrescentar um motor
+    lá não bloqueava nada. Agora as duas valem, aqui e no diagnóstico.
+    """
+    extra = {str(m).lower() for m in (_cfg().get("modelos_nao_comerciais") or []) if m}
+    return MOTORES_BLOQUEADOS | extra
+
+
+def nao_comercial(motor: str) -> bool:
+    alvo = (motor or "").lower()
+    return any(b in alvo for b in motores_bloqueados())
 
 
 class ErroVoz(RuntimeError):
@@ -46,8 +61,7 @@ def conferir_licenca(modelo: str) -> None:
     cfg = _cfg()
     if not cfg.get("bloquear_nao_comercial", True):
         return
-    alvo = (modelo or "").lower()
-    if any(b in alvo for b in MOTORES_BLOQUEADOS):
+    if nao_comercial(modelo):
         raise ErroVoz(
             f"O motor '{modelo}' tem licença não comercial e o canal é monetizado. "
             "Troque para Chatterbox pt-BR (MIT) ou Qwen3-TTS (Apache 2.0) em Ajustes."
@@ -131,12 +145,12 @@ async def motor_ativo(base_url: str, chave: str | None) -> dict[str, Any]:
     comerciais = []
     for b in d.get("backends", []):
         nome = (b.get("display_name") or "").lower()
-        if b.get("available") and not any(x in b["id"] for x in MOTORES_BLOQUEADOS):
+        if b.get("available") and not nao_comercial(b["id"]):
             comerciais.append(b["id"])
         elif any(lic in nome for lic in ("apache", "mit", "bsd")) and b.get("supports_cloning"):
             comerciais.append(f"{b['id']} (precisa instalar)")
     return {"ativo": ativo, "modelo": d.get("active_model", ""),
-            "comercial": not any(x in ativo for x in MOTORES_BLOQUEADOS),
+            "comercial": not nao_comercial(ativo),
             "opcoes_comerciais": comerciais[:8]}
 
 
@@ -153,9 +167,56 @@ async def _falar_edge(texto: str, perfil: PerfilVoz, destino: Path) -> Path:
     return destino
 
 
+async def provedor_do_episodio(rascunho: bool) -> dict[str, Any]:
+    """Decide UMA vez, antes da primeira fala, a voz do episódio inteiro.
+
+    Por que antes: o VoiceStudio reinicia em laço. Testando fala por fala, uma
+    fala saía no VoiceStudio e a seguinte no Edge, e o personagem trocava de
+    voz no meio do vídeo. E no render final o motor ativo tem de ser
+    comercial (regra 19); o padrão do VoiceStudio não é.
+    """
+    cfg = _cfg()
+    provedor = cfg.get("provedor", "edge")
+    if provedor == "edge":
+        return {"provedor": "edge", "comercial": True, "motor": "edge-tts", "aviso": ""}
+    if provedor == "elevenlabs":
+        modelo = cfg.get("modelo_elevenlabs", "eleven_multilingual_v2")
+        conferir_licenca(modelo)
+        return {"provedor": "elevenlabs", "comercial": True, "motor": modelo, "aviso": ""}
+
+    try:
+        motor = await asyncio.wait_for(
+            motor_ativo(cfg["base_url"], config.segredo("voicestudio")), timeout=8)
+    except Exception as erro:
+        if not cfg.get("cair_para_edge", True):
+            raise ErroVoz(
+                f"O VoiceStudio não respondeu em {cfg['base_url']}. Abra o VoiceStudio "
+                "e espere ele parar de reiniciar, ou ligue 'voz.cair_para_edge' em Ajustes."
+            ) from erro
+        return {"provedor": "edge", "comercial": True, "motor": "edge-tts",
+                "aviso": "VoiceStudio fora do ar: o episódio inteiro saiu com o Edge TTS, "
+                         "para nenhum personagem trocar de voz no meio."}
+    if not motor["comercial"]:
+        opcoes = ", ".join(motor["opcoes_comerciais"]) or "Chatterbox pt-BR (MIT) ou Qwen3-TTS (Apache 2.0)"
+        if rascunho:
+            return {"provedor": "voicestudio", "comercial": False, "motor": motor["ativo"],
+                    "aviso": f"Rascunho com o motor {motor['ativo']}, NÃO COMERCIAL: "
+                             "o render final vai recusar esse motor."}
+        raise ErroVoz(
+            f"O VoiceStudio está com o motor {motor['ativo']}, de licença NÃO COMERCIAL, "
+            f"e este é o render final de um canal monetizado. Troque em Settings › Models "
+            f"para: {opcoes}. Ou produza como rascunho.")
+    return {"provedor": "voicestudio", "comercial": True, "motor": motor["ativo"], "aviso": ""}
+
+
 async def falar(texto: str, perfil: PerfilVoz, destino: Path,
-                voice_id: str = "", provedor: str | None = None) -> dict[str, Any]:
-    """Gera um arquivo de áudio para uma fala. Devolve o que foi usado."""
+                voice_id: str = "", provedor: str | None = None,
+                cair_para_edge: bool | None = None) -> dict[str, Any]:
+    """Gera um arquivo de áudio para uma fala. Devolve o que foi usado.
+
+    cair_para_edge=False é o que o render final usa: lá a troca de provedor é
+    decidida para o episódio inteiro, nunca para uma fala só.
+    """
     if not (texto or "").strip():
         raise ErroVoz("Fala vazia.")
     cfg = _cfg()
@@ -182,7 +243,8 @@ async def falar(texto: str, perfil: PerfilVoz, destino: Path,
     except ErroVoz as erro:
         # O VoiceStudio não está no ar. Em vez de derrubar a produção no meio,
         # o estúdio cai no Edge TTS e avisa. A voz fica mais simples, mas sai.
-        if not cfg.get("cair_para_edge", True):
+        permitido = cfg.get("cair_para_edge", True) if cair_para_edge is None else cair_para_edge
+        if not permitido:
             raise
         caminho = await _falar_edge(texto, perfil, destino.with_suffix(".mp3"))
         return {"provedor": "edge", "arquivo": str(caminho),

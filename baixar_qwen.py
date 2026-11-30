@@ -17,7 +17,9 @@ COMFY = Path(os.environ.get("COMFYUI_DIR") or Path.home() / "ComfyUI")
 HF = "https://huggingface.co"
 
 # Q4_0 (11.9 GB) encheria os 12 GB da placa sozinho e sobraria nada para o resto.
-# Q3_K_M (9.8 GB) deixa folga e a perda de qualidade é pequena em desenho chapado.
+# Q3_K_M (9.8 GB) deixa folga, MAS no teste deformou o personagem e levou ~5 min
+# por imagem. Por isso o painel bloqueia "q3_k_m" (imagem.modelos_bloqueados) e
+# este script só baixa com --mesmo-assim.
 ALVOS = [
     ("modelo",
      "QuantStack/Qwen-Image-Edit-2509-GGUF",
@@ -86,6 +88,11 @@ def baixar(repo: str, arquivo: str, destino: Path) -> bool:
 
 def main() -> None:
     so_listar = "--listar" in sys.argv
+    if not so_listar and "--mesmo-assim" not in sys.argv:
+        raise SystemExit(
+            "O Qwen-Image-Edit Q3_K_M deformou o personagem e levou ~5 min por imagem no "
+            "teste, e o painel não usa esse modelo (imagem.modelos_bloqueados).\n"
+            "Para baixar mesmo assim (só para testar): python baixar_qwen.py --mesmo-assim")
     print(f"ComfyUI: {COMFY}\n")
     total_falta = 0
     for nome, repo, arquivo, destino in ALVOS:

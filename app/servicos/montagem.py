@@ -263,7 +263,8 @@ def compor_quadro(f: Formato, fundo: Image.Image, atores: list[dict[str, Any]],
             alvo_w, alvo_h = peca.size
         if ator.get("contorno"):
             peca = _com_contorno(peca, 7)
-        pulo = int(abs(math.sin(t * 2.4 + ator.get("fase", 0))) * f.altura * 0.006)
+        # o vetor já respira e pula pelo esqueleto: não soma o balanço genérico
+        pulo = 0 if ator.get("vetor") else int(abs(math.sin(t * 2.4 + ator.get("fase", 0))) * f.altura * 0.006)
         x = int(f.largura * ator.get("x_rel", 0.5) - alvo_w / 2 + tremida)
         y = int(f.altura * ator.get("y_rel", 0.78) - alvo_h - pulo)
         if ator.get("pode_sair"):
@@ -279,11 +280,16 @@ def compor_quadro(f: Formato, fundo: Image.Image, atores: list[dict[str, Any]],
             if y + alvo_h > f.altura:
                 y = f.altura - alvo_h
         quadro.alpha_composite(peca, (max(-alvo_w, x), max(-alvo_h, y)))
-        ocupadas.append((x, y, x + alvo_w, y + int(alvo_h * 0.45)))  # rosto = topo do corpo
+        # Onde o desenho está de verdade dentro da imagem (o vetor tem folga
+        # em volta para pulo e braço): é o que a legenda evita e onde vai a etiqueta.
+        cx0, cy0, cx1, cy1 = ator.get("caixa") or (0.0, 0.0, 1.0, 1.0)
+        bx0, by0 = x + int(alvo_w * cx0), y + int(alvo_h * cy0)
+        bx1, by1 = x + int(alvo_w * cx1), y + int(alvo_h * cy1)
+        ocupadas.append((bx0, by0, bx1, by0 + int((by1 - by0) * 0.45)))  # rosto = topo do corpo
 
         if ator.get("etiqueta"):
             fe = _fonte(max(14, int(f.altura * 0.016)))
-            tx, ty = x + alvo_w // 2, max(16, y - int(f.altura * 0.016))
+            tx, ty = (bx0 + bx1) // 2, max(16, by0 - int(f.altura * 0.016))
             larg = d.textlength(ator["etiqueta"], font=fe) + 20
             d.rounded_rectangle([tx - larg / 2, ty - 14, tx + larg / 2, ty + 14],
                                 radius=8, fill=(26, 26, 26, 220))

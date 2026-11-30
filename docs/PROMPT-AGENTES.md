@@ -15,7 +15,8 @@ o YouTube. Um comando leva do tema ao vídeo pronto e agendado.
 - **Público:** 10 a 16 anos. **Nunca** marcar os vídeos como "feito para crianças"
 - **Idioma:** sempre português do Brasil
 - **Formatos:** Short 9:16 (35 a 60 s) e vídeo longo 16:9 (5 a 6 min)
-- **Onde roda:** Windows, pasta `F:\e-se-fosse`, painel em `http://127.0.0.1:8810`
+- **Onde roda:** Windows (`D:\Youtube\e-se-fosse`, `rodar-local.ps1`) ou Docker no notebook
+  Linux (`implantar.ps1`); painel em `http://127.0.0.1:8810`
 
 O fluxo tem 10 etapas, nesta ordem:
 
@@ -101,7 +102,13 @@ delas custa dinheiro, retenção ou o canal inteiro.
 
 ## 4. Como o agente conversa com o painel
 
-Base: `http://127.0.0.1:8810`. Tudo é JSON. Não há autenticação: é local.
+Base: `http://127.0.0.1:8810` (no modo notebook, pelo túnel ssh: `http://127.0.0.1:18810`
+para o agente). Tudo é JSON. **Quando `ESTUDIO_TOKEN` está definido, há token**:
+header `X-Estudio-Token` em `/api/agente/*` e em toda escrita (com `ESTUDIO_LAN=1`, em
+tudo). O agente nunca apaga, nunca vê chave e não aprova prévia nem publicação.
+
+> **Grok Bot:** use a API do agente (`/api/agente/*`) pelo `estudio.ps1`, descrita em
+> `docs/GROKBOT.md` e no `docs/openapi-agente.json`. As rotas abaixo são as da tela.
 
 ### Produzir um episódio do zero
 
@@ -131,7 +138,7 @@ GET /api/trabalhos/3          # repetir a cada 2 s
 | Lista de episódios | `GET /api/episodios` |
 | Vídeos e capas prontos | `GET /api/galeria` |
 | Arquivar episódio | `POST /api/galeria/{pasta}/arquivar` |
-| Apagar de vez | `DELETE /api/galeria/{pasta}?confirmar=sim` |
+| Apagar de vez (só o Julio) | `DELETE /api/galeria/{pasta}?confirmar=sim` |
 | Elenco com voz e desenhos | `GET /api/personagens` |
 | Cadastrar personagem | `POST /api/personagens` |
 | Desenhar personagem | `POST /api/personagens/{id}/arte` |
@@ -139,9 +146,16 @@ GET /api/trabalhos/3          # repetir a cada 2 s
 | Ouvir uma fala | `POST /api/personagens/{id}/ouvir` |
 | Direção de áudio da cena | `GET /api/episodios/{id}/audio` |
 | Biblioteca de som | `GET /api/som/situacao` |
-| Ler/gravar ajustes | `GET` / `PUT /api/ajustes` |
-| Guardar chave de API | `PUT /api/ajustes/segredo` |
+| Ler/gravar ajustes (gravar: só o Julio) | `GET` / `PUT /api/ajustes` |
+| Guardar chave de API (só o Julio) | `PUT /api/ajustes/segredo` |
 | Baixar vídeo ou capa | `GET /api/arquivo/{caminho}` |
+| Banco de imagens (vetor e imagem) | `GET /api/banco-imagens?tipo=vetor` |
+| Movimentos do esqueleto vetorial | `GET /api/vetor/movimentos` |
+
+**Vetor ou imagem:** cada personagem é desenhado por IA (imagem) ou pelo esqueleto
+vetorial animado (vetor), à escolha do Julio. As regras de imagem (11 a 16) valem
+para os dois; no vetor, a 13 (pés no chão), a 16 (traço) e a 18 (uma imagem por
+personagem por cena) são garantidas pelo código.
 
 **Trabalho pesado é um por vez:** o painel tem fila. Não dispare várias produções
 ao mesmo tempo esperando paralelismo.
@@ -210,7 +224,7 @@ O painel cadastra, desenha e dá voz sozinho.
 ## 6. Onde está o quê
 
 ```
-F:\e-se-fosse\
+D:\Youtube\e-se-fosse\
   app\
     main.py              servidor e rotas
     config.py            ajustes; chaves no cofre do Windows

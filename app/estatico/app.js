@@ -13,20 +13,56 @@ const tela = $('#tela');
 const esc = (t) => String(t ?? '').replace(/[&<>"']/g, (c) =>
   ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
-async function api(caminho, { metodo = 'GET', corpo } = {}) {
-  const r = await fetch(`/api${caminho}`, {
-    method: metodo,
-    headers: corpo ? { 'content-type': 'application/json' } : {},
-    body: corpo ? JSON.stringify(corpo) : undefined,
-  });
+// Token do estúdio (quando ESTUDIO_TOKEN está definido no servidor): pedido
+// uma vez e guardado neste navegador. O token humano (aprovações, apagar,
+// chaves) é pedido na hora e NUNCA guardado.
+const lerTokenSalvo = () => { try { return localStorage.getItem('estudio-token') || ''; } catch { return ''; } };
+const SO_JULIO = new Set(['APAGAR_SO_JULIO', 'SEGREDO_SO_JULIO', 'AJUSTE_SO_JULIO', 'APROVACAO_HUMANA']);
+
+async function api(caminho, { metodo = 'GET', corpo, tokenHumano = '', tentativa = 0, cabecalhos = {} } = {}) {
+  const headers = { ...cabecalhos };
+  if (corpo) headers['content-type'] = 'application/json';
+  const token = lerTokenSalvo();
+  if (token) headers['X-Estudio-Token'] = token;
+  if (tokenHumano) headers['X-Estudio-Aprovacao'] = tokenHumano;
+  const r = await fetch(`/api${caminho}`, { method: metodo, headers, body: corpo ? JSON.stringify(corpo) : undefined });
   const texto = await r.text();
   let dados = null;
   try { dados = texto ? JSON.parse(texto) : null; } catch { dados = { detail: texto }; }
   if (!r.ok) {
-    const d = dados?.detail;
-    throw new Error(typeof d === 'string' ? d : (dados?.erro || `Erro ${r.status}`));
+    const codigo = dados?.erro?.codigo;
+    if (r.status === 401 && codigo === 'TOKEN_AUSENTE' && tentativa < 2) {
+      const novo = await pedirToken('Token do estúdio', 'O estúdio está protegido por token. Digite o ESTUDIO_TOKEN (fica guardado neste navegador).');
+      if (novo) {
+        try { localStorage.setItem('estudio-token', novo); } catch { /* sem armazenamento: vale só agora */ }
+        return api(caminho, { metodo, corpo, tokenHumano, cabecalhos, tentativa: tentativa + 1 });
+      }
+    }
+    if (r.status === 403 && SO_JULIO.has(codigo) && !tokenHumano && tentativa < 2) {
+      const humano = await pedirToken('Confirmação do Julio', `${dados.erro.mensagem}\nDigite o token humano (ESTUDIO_TOKEN_HUMANO). Ele não é guardado.`);
+      if (humano) return api(caminho, { metodo, corpo, tokenHumano: humano, cabecalhos, tentativa: tentativa + 1 });
+    }
+    const d = dados?.detail || dados?.erro?.mensagem;
+    const dica = dados?.erro?.como_resolver ? ` ${dados.erro.como_resolver}` : '';
+    throw new Error(typeof d === 'string' ? d + dica : `Erro ${r.status}`);
   }
   return dados;
+}
+
+function pedirToken(titulo, texto, { senha = true } = {}) {
+  return new Promise((resolver) => {
+    const fundo = $('#modal');
+    fundo.innerHTML = `<form class="modal" role="dialog" aria-modal="true" aria-labelledby="tok-titulo">
+      <h2 id="tok-titulo">${esc(titulo)}</h2><p>${esc(texto)}</p>
+      <div class="campo"><input type="${senha ? 'password' : 'text'}" id="tok-valor" autocomplete="off" aria-label="${senha ? 'Token' : 'Texto'}"></div>
+      <div class="acoes"><button type="button" class="btn fantasma" data-r="0">Cancelar</button>
+        <button type="submit" class="btn primario">Confirmar</button></div></form>`;
+    fundo.hidden = false;
+    const fechar = (v) => { fundo.hidden = true; fundo.innerHTML = ''; resolver(v); };
+    $('form', fundo).onsubmit = (e) => { e.preventDefault(); fechar($('#tok-valor').value.trim() || null); };
+    $('[data-r="0"]', fundo).onclick = () => fechar(null);
+    $('#tok-valor').focus();
+  });
 }
 
 const PILARES = ['Escola', 'Família', 'Jogo', 'Brasil', 'Sátira'];
@@ -268,7 +304,7 @@ const estadoEpisodio = (ep, ativo) => {
 
 const MENU = [
   ['Estúdio', [['', 'Visão geral', 'casa'], ['ideias', 'Ideias', 'lampada'], ['episodios', 'Episódios', 'filme'], ['agenda', 'Agenda', 'calendario']]],
-  ['Acervo', [['galeria', 'Galeria', 'imagem'], ['elenco', 'Elenco', 'pessoas'], ['som', 'Som', 'musica']]],
+  ['Acervo', [['galeria', 'Galeria', 'imagem'], ['banco', 'Banco de imagens', 'arquivo'], ['elenco', 'Elenco', 'pessoas'], ['som', 'Som', 'musica']]],
   ['Sistema', [['monitor', 'Monitor', 'pulso'], ['ajustes', 'Ajustes', 'engrenagem']]],
 ];
 const NOMES_ROTA = Object.fromEntries(MENU.flatMap(([, itens]) => itens.map(([r, n]) => [r, n])));
@@ -850,9 +886,44 @@ function proximoPasso(d) {
     <button class="btn p" data-acao="ir-aba" data-aba="producao">Produzir direto</button></div>`);
 }
 
+const NOME_ETAPA = { roteiro: 'Roteiro', arte: 'Desenhos', previa: 'Prévia (rascunho assistido)', publicacao: 'Publicação' };
+const COR_CP = { aprovado: 'verde', reprovado: 'vermelha', pendente: 'amarela', bloqueado: '' };
+
+async function carregarAprovacoes(eid) {
+  const caixa = $('#ep-aprovacoes');
+  if (!caixa) return;
+  try {
+    const { checkpoints } = await api(`/episodios/${eid}/checkpoints`);
+    caixa.innerHTML = `<div class="cartao-topo"><div><h2>Aprovações</h2>
+        <p>Roteiro e desenhos: você ou o Grok Bot. Prévia e publicação: só você.</p></div></div>
+      <div class="lista">${checkpoints.map((c) => `
+        <div class="lista-item" style="flex-wrap:wrap">
+          <div class="corpo"><strong>${esc(NOME_ETAPA[c.etapa] || c.etapa)}</strong>
+            <span class="dica">${c.estado === 'aprovado' || c.estado === 'reprovado'
+              ? `${esc(c.estado)} por ${esc(c.por || '?')}${c.nota ? ` · “${esc(c.nota)}”` : ''}`
+              : esc(c.motivo || (c.quem_pode === 'julio' ? 'só o Julio aprova' : 'você ou o Grok Bot'))}</span></div>
+          <span class="tag ${COR_CP[c.estado] || ''}">${esc(c.estado)}</span>
+          ${c.estado !== 'aprovado' ? `<button class="btn p" data-acao="cp-decidir" data-etapa="${c.etapa}" data-aprovar="1" ${c.estado === 'bloqueado' ? 'disabled' : ''}>${ic('check', 'p')}Aprovar</button>` : ''}
+          <button class="btn p fantasma" data-acao="cp-decidir" data-etapa="${c.etapa}" data-aprovar="0">Reprovar</button>
+        </div>`).join('')}</div>`;
+  } catch (e) { caixa.innerHTML = alerta('erro', 'alerta', esc(e.message)); }
+}
+ACOES['cp-decidir'] = async (b) => {
+  const aprovar = b.dataset.aprovar === '1';
+  let nota = '';
+  if (!aprovar) {
+    nota = await pedirToken('Reprovar', 'O que precisa ser refeito? (vai para o Grok Bot e fica no histórico)', { senha: false });
+    if (!nota) return;
+  }
+  const r = await ocupado(b, () => api(`/episodios/${GAVETA.id}/checkpoints/${b.dataset.etapa}/${aprovar ? 'aprovar' : 'reprovar'}`, { metodo: 'POST', corpo: { nota } }));
+  if (r) { avisar(`${NOME_ETAPA[r.etapa] || r.etapa}: ${r.estado}.`, aprovar ? 'bom' : ''); carregarAprovacoes(GAVETA.id); }
+};
+
 async function abaResumo(corpo, d) {
+  setTimeout(() => carregarAprovacoes(d.id), 0);
   corpo.innerHTML = `
     ${proximoPasso(d)}
+    <section class="cartao" id="ep-aprovacoes" style="margin-bottom:16px"><p class="carregando">Lendo as aprovações…</p></section>
     <div class="grade grade-2">
       <section class="cartao">
         <h2 style="margin-bottom:14px">Dados do episódio</h2>
@@ -1121,7 +1192,7 @@ function midiaHtml(a, todos = []) {
     ? `<video src="${esc(a.url)}" controls preload="metadata" playsinline${capa ? ` poster="${esc(capa.url)}"` : ''}></video>`
     : `<a href="${esc(a.url)}" target="_blank" rel="noopener"><img src="${esc(a.url)}" alt="${esc(a.rotulo)}" loading="lazy"></a>`;
   return `<figure class="midia ${vertical ? 'vertical' : 'horizontal'}">${conteudo}
-    <figcaption><span>${esc(a.rotulo)}${a.duracao ? ` · ${minSeg(a.duracao)}` : ''} · ${a.mb} MB</span>
+    <figcaption><span>${esc(a.rotulo)}${a.duracao ? ` · ${minSeg(a.duracao)}` : ''} · ${a.mb} MB${a.alterado_em ? ` · ${dataHora(a.alterado_em)}` : ''}</span>
     <a href="${esc(a.url)}" download title="Baixar">${ic('baixar', 'p')}</a></figcaption></figure>`;
 }
 
@@ -1170,8 +1241,68 @@ async function abaPublicar(corpo, d) {
         }).join('')}
         <p class="dica" style="margin:14px 0 0">Na primeira vez: salve a credencial OAuth do Google Cloud como <code>dados/youtube-client.json</code>. O navegador abre para você autorizar.</p>
       </section>
+    </div>
+    <section class="cartao secao" id="ep-pedidos"><p class="carregando">Lendo os pedidos de publicação…</p></section>`;
+  carregarPedidos(d, formatos);
+}
+
+const COR_PEDIDO = { aguardando_aprovacao: 'amarela', aprovado: 'verde', enviando: 'amarela', enviado: 'azul',
+  falhou: 'vermelha', reprovado: 'vermelha', cancelado: '', invalidado: 'laranja' };
+
+async function carregarPedidos(d, formatos) {
+  const caixa = $('#ep-pedidos');
+  if (!caixa) return;
+  let dados;
+  try { dados = await api(`/episodios/${d.id}/publicacao`); } catch (e) { caixa.innerHTML = alerta('erro', 'alerta', esc(e.message)); return; }
+  const pedidos = dados.pedidos || [];
+  caixa.innerHTML = `
+    <div class="cartao-topo"><div><h2>Pedidos de publicação</h2>
+      <p>O Grok Bot (ou você) pede; só você aprova, preso ao vídeo exato: outro render invalida a aprovação.</p></div></div>
+    ${pedidos.length ? `<div class="lista">${pedidos.map((p) => `
+      <div class="lista-item" style="flex-wrap:wrap">
+        <div class="corpo"><strong>#${p.id} · ${p.formato === 'short' ? 'Short' : 'Longo'} · ${esc({ private: 'privado', unlisted: 'não listado', public: 'público' }[p.privacidade] || p.privacidade)}${p.publicar_em ? ` · agendado ${quando(p.publicar_em)}` : ''}</strong>
+          <span class="dica">pedido por ${esc(p.criado_por || '?')} · vídeo ${esc(p.video_sha256.slice(0, 12))}…${p.erro ? ` · <span class="erro-txt">${esc(p.erro)}</span>` : ''}${p.video_id ? ` · YouTube ${esc(p.video_id)}` : ''}</span></div>
+        <span class="tag ${COR_PEDIDO[p.estado] || ''}">${esc(p.estado.replace('_', ' '))}</span>
+        ${p.estado === 'aguardando_aprovacao' ? `
+          <button class="btn p primario" data-acao="pub-aprovar" data-id="${p.id}" data-sha="${esc(p.video_sha256)}" data-titulo="${esc(p.titulo)}">${ic('check', 'p')}Aprovar publicação</button>
+          <button class="btn p fantasma" data-acao="pub-decidir" data-id="${p.id}" data-acao-pub="reprovar">Reprovar</button>` : ''}
+        ${p.estado === 'aprovado' ? `<button class="btn p primario" data-acao="pub-decidir" data-id="${p.id}" data-acao-pub="enviar">${ic('enviar', 'p')}Enviar agora</button>` : ''}
+        ${['aguardando_aprovacao', 'aprovado'].includes(p.estado) ? `<button class="btn p fantasma" data-acao="pub-decidir" data-id="${p.id}" data-acao-pub="cancelar">Cancelar</button>` : ''}
+      </div>`).join('')}</div>` : '<p class="dica">Nenhum pedido ainda.</p>'}
+    <div class="acoes" style="margin-top:14px;flex-wrap:wrap">
+      <select id="ped-formato" style="width:auto">${formatos.map((f) => `<option value="${f}">${f === 'short' ? 'Short' : 'Longo'}</option>`).join('')}</select>
+      <select id="ped-priv" style="width:auto"><option value="private">Privado</option><option value="unlisted">Não listado</option><option value="public">Público</option></select>
+      <input type="datetime-local" id="ped-quando" style="width:auto" title="Opcional: o YouTube publica sozinho nessa hora">
+      <button class="btn p" data-acao="pub-pedir">${ic('mais', 'p')}Pedir publicação</button>
     </div>`;
 }
+ACOES['pub-pedir'] = async (b) => {
+  const corpo = { formato: $('#ped-formato').value, privacidade: $('#ped-priv').value, publicar_em: $('#ped-quando').value || null };
+  if (await ocupado(b, () => api(`/episodios/${GAVETA.id}/publicacao/pedidos`, { metodo: 'POST', corpo }), 'conferindo…')) {
+    avisar('Pedido criado. Assista à prévia e aprove.', 'bom');
+    desenharAbaEpisodio();
+  }
+};
+ACOES['pub-aprovar'] = async (b) => {
+  if (!await perguntar({ titulo: 'Aprovar esta publicação?', texto: `“${b.dataset.titulo}”\nVocê assistiu ao vídeo que está aqui agora? A aprovação vale só para ele (hash ${b.dataset.sha.slice(0, 12)}…).`, sim: 'Assisti e aprovo' })) return;
+  if (await ocupado(b, () => api(`/episodios/${GAVETA.id}/publicacao/pedidos/${b.dataset.id}/aprovar`, { metodo: 'POST', corpo: { video_sha256: b.dataset.sha } }))) {
+    avisar('Publicação aprovada.', 'bom');
+    desenharAbaEpisodio();
+  }
+};
+ACOES['pub-decidir'] = async (b) => {
+  const acao = b.dataset.acaoPub;
+  let nota = '';
+  if (acao === 'reprovar') {
+    nota = await pedirToken('Reprovar publicação', 'O que precisa mudar?', { senha: false });
+    if (!nota) return;
+  }
+  if (await ocupado(b, () => api(`/episodios/${GAVETA.id}/publicacao/pedidos/${b.dataset.id}/${acao}`, { metodo: 'POST', corpo: { nota } }))) {
+    avisar({ reprovar: 'Pedido reprovado.', enviar: 'Envio começou.', cancelar: 'Pedido cancelado.' }[acao], 'bom');
+    GAVETA.dados = await api(`/episodios/${GAVETA.id}`);
+    desenharAbaEpisodio();
+  }
+};
 ACOES['publicar'] = async (b) => {
   const f = b.dataset.formato;
   const priv = $(`#priv-${f}`).value;
@@ -1267,13 +1398,36 @@ ACOES['desagendar'] = async (b) => {
 
 let GALERIA = null;
 
+const ORDENS_GALERIA = {
+  recentes: ['Mais recentes', (a, b) => (b.produzido_em || '').localeCompare(a.produzido_em || '')],
+  antigos: ['Mais antigos', (a, b) => (a.produzido_em || '9').localeCompare(b.produzido_em || '9')],
+  titulo: ['Título (A–Z)', (a, b) => a.titulo.localeCompare(b.titulo, 'pt-BR')],
+  duracao: ['Duração do Short', (a, b) => durShort(b) - durShort(a)],
+};
+const durShort = (g) => g.arquivos.find((x) => x.nome === 'short.mp4')?.duracao || 0;
+function ordemGaleria() {
+  let o = 'recentes';
+  try { o = localStorage.getItem('galeria-ordem') || o; } catch { /* sem armazenamento */ }
+  return ORDENS_GALERIA[o] ? o : 'recentes';
+}
+function dataHora(iso) {
+  const d = dataLocal(iso);
+  return d ? `${dois(d.getDate())}/${dois(d.getMonth() + 1)}/${d.getFullYear()} ${dois(d.getHours())}:${dois(d.getMinutes())}` : '';
+}
+
 async function telaGaleria() {
   GALERIA = await api('/galeria');
-  const { resumo, episodios, arquivados } = GALERIA;
+  const { resumo, arquivados } = GALERIA;
+  const ordem = ordemGaleria();
+  const episodios = [...GALERIA.episodios].sort(ORDENS_GALERIA[ordem][1]);
   tela.innerHTML = `
     <header class="cabeca">
       <div><h1>Galeria</h1><p>Tudo o que já foi produzido: Shorts, vídeos longos, capas e o primeiro quadro, uma pasta por episódio.</p></div>
-      <div class="acoes"><button class="btn" data-acao="recarregar">${ic('girar', 'p')}Atualizar</button></div>
+      <div class="acoes">
+        <label class="dica" for="galeria-ordem">Ordenar</label>
+        <select id="galeria-ordem" style="width:auto">${Object.entries(ORDENS_GALERIA).map(([k, [r]]) =>
+          `<option value="${k}"${k === ordem ? ' selected' : ''}>${r}</option>`).join('')}</select>
+        <button class="btn" data-acao="recarregar">${ic('girar', 'p')}Atualizar</button></div>
     </header>
     <section class="grade grade-4">
       <div class="cartao kpi"><span class="kpi-rotulo">${ic('filme')}Pastas</span><span class="kpi-valor">${resumo.episodios}</span></div>
@@ -1292,6 +1446,7 @@ async function telaGaleria() {
             <span class="selos"><span class="tag ${g.completo ? 'verde' : 'amarela'}">${g.completo ? 'completo' : 'parcial'}</span>
             ${short?.duracao ? `<span class="tag">${minSeg(short.duracao)}</span>` : ''}</span></div>
           <div class="peca-corpo"><strong>${esc(g.titulo)}</strong>
+            ${g.produzido_em ? `<span class="dica" title="Data e hora do vídeo">${ic('relogio', 'p')} ${dataHora(g.produzido_em)}</span>` : ''}
             <span class="dica">${plural(g.cenas, 'cena', 'cenas')} · ${plural(g.falas, 'fala', 'falas')}${g.pilar ? ` · ${esc(g.pilar)}` : ''}</span></div>
         </button>`;
       }).join('')}</div>` : vazio('imagem', 'Nada produzido ainda', 'Os vídeos aparecem aqui quando a primeira produção terminar.')}
@@ -1303,6 +1458,10 @@ async function telaGaleria() {
         <button class="btn p" data-acao="restaurar" data-pasta="${esc(a.pasta)}">Restaurar</button>
         <button class="btn p perigo" data-acao="apagar-pasta" data-pasta="${esc(a.pasta)}" data-arquivado="true">Apagar</button></div>`).join('')}</div>
     </section>` : ''}`;
+  $('#galeria-ordem').onchange = (e) => {
+    try { localStorage.setItem('galeria-ordem', e.target.value); } catch { /* vale só agora */ }
+    telaGaleria();
+  };
 }
 ACOES['recarregar'] = () => recarregarTelaAtual();
 ACOES['abrir-pasta'] = (b) => {
@@ -1379,7 +1538,9 @@ async function desenharElenco() {
   const corpo = $('#elenco-corpo');
   pararRelogios();
   if (ELENCO.aba === 'personagens') {
-    ELENCO.lista = await api('/personagens');
+    const [lista, vet] = await Promise.all([api('/personagens'), api('/vetor/personagens').catch(() => ({ personagens: [] }))]);
+    ELENCO.lista = lista;
+    ELENCO.vetoriais = new Set(vet.personagens.map((v) => v.nome));
     const l = ELENCO.lista;
     const comArte = l.filter((p) => p.retrato).length, comVoz = l.filter((p) => p.tem_voz).length;
     corpo.innerHTML = `
@@ -1399,6 +1560,7 @@ async function desenharElenco() {
               <span class="tag ${p.retrato ? 'verde' : ''}">${p.total} poses</span>
               <span class="tag ${p.tem_voz ? 'verde' : ''}">${p.tem_voz ? 'voz pronta' : 'sem voz'}</span>
               <span class="tag">${p.episodios} ep.</span>
+              <span class="tag ${p.arte_tipo === 'vetor' ? 'roxa' : 'azul'}" title="Como é desenhado nos vídeos">${p.arte_tipo === 'vetor' ? 'vetor' : 'imagem'}</span>
             </div>
           </div>
         </button>`).join('')}
@@ -1410,18 +1572,26 @@ async function desenharElenco() {
   const c = await api('/cenarios');
   const grupos = {};
   for (const x of c.cenarios) (grupos[x.nome.replace(/-[hv]$/, '')] ||= []).push(x);
+  const bib = c.biblioteca || {};
+  const rotuloCenario = (chave) => {          // "biblioteca-magica-noite" → "Biblioteca mágica · noite"
+    const hora = c.horas.find((h) => chave.endsWith(`-${h}`));
+    const id = hora ? chave.slice(0, -(hora.length + 1)) : chave;
+    return { nome: bib[id]?.nome || id, hora: hora || '', historia: bib[id]?.origem === 'historia' };
+  };
   corpo.innerHTML = `
     <div class="grade grade-lado">
       <div>${Object.keys(grupos).length ? `<div class="mosaico">${Object.entries(grupos).map(([nome, itens]) => {
         const h = itens.find((i) => !i.vertical) || itens[0];
+        const r = rotuloCenario(nome);
         return `<a class="peca-cartao" href="${esc(h.url)}" target="_blank" rel="noopener">
-          <div class="peca-imagem"><img src="${esc(h.url)}" alt="${esc(nome)}" loading="lazy"></div>
-          <div class="peca-corpo"><strong>${esc(nome)}</strong><span class="dica">${itens.map((i) => i.vertical ? '9:16' : '16:9').join(' · ')}</span></div></a>`;
+          <div class="peca-imagem"><img src="${esc(h.url)}" alt="${esc(r.nome)}" loading="lazy">
+            ${r.historia ? '<span class="selos"><span class="tag roxa">criado por uma história</span></span>' : ''}</div>
+          <div class="peca-corpo"><strong>${esc(r.nome)}${r.hora ? ` · ${esc(r.hora)}` : ''}</strong><span class="dica">${itens.map((i) => i.vertical ? '9:16' : '16:9').join(' · ')}</span></div></a>`;
       }).join('')}</div>` : vazio('imagem', 'Nenhum cenário ainda')}</div>
       <section class="cartao">
         <h2 style="margin-bottom:6px">Desenhar cenário</h2>
-        <p class="dica" style="margin:0 0 14px">Gera as duas versões (16:9 e 9:16), sem personagem, para reaproveitar. Usa o provedor de desenho.</p>
-        <div class="campo"><label for="cen-tipo">Lugar</label><select id="cen-tipo">${c.tipos.map((t) => `<option>${esc(t)}</option>`).join('')}</select></div>
+        <p class="dica" style="margin:0 0 14px">Gera as duas versões (16:9 e 9:16), sem personagem, para reaproveitar. Usa o provedor de desenho. Lugar novo que uma história pede entra aqui sozinho.</p>
+        <div class="campo"><label for="cen-tipo">Lugar</label><select id="cen-tipo">${c.tipos.map((t) => `<option value="${esc(t)}">${esc(bib[t]?.nome || t)}</option>`).join('')}</select></div>
         <div class="campo"><label for="cen-hora">Hora</label><select id="cen-hora">${c.horas.map((h) => `<option>${esc(h)}</option>`).join('')}</select></div>
         <button class="btn primario" data-acao="gerar-cenario">${ic('varinha', 'p')}Desenhar</button>
         <div id="cen-estado" style="margin-top:12px"></div>
@@ -1480,6 +1650,17 @@ function abrirPersonagem(p, aba = 'perfil') {
           <div class="ator-retrato cartao" style="padding:0;background:color-mix(in srgb, ${esc(p.cor || '#FFC83D')} 28%, var(--superficie-2))">
             ${p.retrato ? `<img src="${esc(p.retrato)}" alt="${esc(p.nome)}">` : `<span class="inicial">${esc(p.nome.charAt(0))}</span>`}</div>
           <section class="cartao">
+            <span class="sobre">Como é desenhado</span>
+            <div class="segmentos" role="group" style="margin-bottom:10px">
+              <button type="button" data-acao="arte-tipo" data-tipo="imagem" aria-pressed="${p.arte_tipo !== 'vetor'}">${ic('imagem', 'p')}Imagem (IA)</button>
+              <button type="button" data-acao="arte-tipo" data-tipo="vetor" aria-pressed="${p.arte_tipo === 'vetor'}" ${ELENCO.vetoriais?.has(p.nome) ? '' : 'disabled title="Ainda não tem versão vetorial"'}>${ic('varinha', 'p')}Vetor</button>
+            </div>
+            <p class="dica" style="margin:0 0 10px">${ELENCO.vetoriais?.has(p.nome)
+              ? 'Vetor: o esqueleto anima o corpo (aponta, cai, come), sem custo de imagem e sempre igual.'
+              : 'Sem versão vetorial ainda: fica como imagem gerada por IA.'}</p>
+            ${ELENCO.vetoriais?.has(p.nome) ? `<button class="btn p" data-acao="abrir-vetor" data-nome="${esc(p.nome)}">${ic('play', 'p')}Ver animação</button>` : ''}
+          </section>
+          <section class="cartao">
             <span class="sobre">Voz escalada</span>
             <div class="acoes">
               <span class="tag">${esc(v.idade)}</span><span class="tag">${esc(v.sexo)}</span><span class="tag">energia ${esc(v.energia)}</span>
@@ -1523,6 +1704,13 @@ async function reabrirPersonagem() {
   if (p) abrirPersonagem(p);
   if (GLOBAL.rota === 'elenco' && ELENCO.aba === 'personagens') desenharElenco();
 }
+ACOES['arte-tipo'] = async (b) => {
+  const tipo = b.dataset.tipo;
+  if (await ocupado(b, () => api(`/personagens/${GAVETA.id}`, { metodo: 'PATCH', corpo: { arte_tipo: tipo } }), '…')) {
+    avisar(tipo === 'vetor' ? 'Agora é vetor: o próximo vídeo anima pelo esqueleto.' : 'Agora é imagem (IA).', 'bom');
+    reabrirPersonagem();
+  }
+};
 ACOES['abrir-personagem'] = (b) => { const p = ELENCO.lista.find((x) => x.id === Number(b.dataset.id)); if (p) abrirPersonagem(p); };
 ACOES['novo-personagem'] = () => abrirPersonagem(null);
 ACOES['criar-personagem'] = async (b) => {
@@ -1859,8 +2047,16 @@ function desenharAjustes() {
   if (AJUSTES.aba === 'producao') {
     corpo.innerHTML = `<section class="cartao" style="max-width:760px">
       <h2 style="margin-bottom:14px">Produção</h2>
-      <div style="margin-bottom:16px">${interruptor('p-fala', 'Um desenho por fala (diretor de cena)', cfg.imagem.dirigir_por_fala !== false)}
-        <p class="dica" style="margin:6px 0 0">Cada fala ganha o desenho da ação (comer a banana, apontar). Desligado, as falas usam as poses do kit: custa bem menos.</p></div>
+      <div style="margin-bottom:16px">${interruptor('p-fala', 'Voltar ao modo antigo: um desenho novo a cada fala', cfg.imagem.voltar_desenho_por_fala === true)}
+        <p class="dica" style="margin:6px 0 0">Desligado (recomendado, regra 18): o Desenhista faz 1 desenho por personagem por cena, juntando a transformação do roteiro com a ação mais forte; as outras ações viram movimento. Ligado, cada fala ganha um desenho próprio: o personagem “pisca” entre falas e o custo de arte multiplica.</p></div>
+      <div class="linha-campos" style="margin-bottom:6px">
+        <div class="campo"><label for="p-teto">Teto de gasto pago por dia (US$)</label>
+          <input type="number" min="0" step="0.5" id="p-teto" value="${Number(cfg.imagem.teto_usd_dia ?? 10)}">
+          <span class="dica">Vale junto com o limite de imagens: o que bater primeiro para o Gemini.</span></div>
+        <div class="campo"><label for="p-fluxo">Fluxo do FLUX.2 [klein]</label>
+          <select id="p-fluxo"><option value="v3"${cfg.imagem.fluxo_klein !== 'oficial' ? ' selected' : ''}>Testado (20 passos)</option>
+            <option value="oficial"${cfg.imagem.fluxo_klein === 'oficial' ? ' selected' : ''}>Oficial da ComfyUI (4 passos, mais rápido)</option></select></div>
+      </div>
       <div class="cartao" style="box-shadow:none;background:var(--superficie-2);margin-bottom:16px">
         <span class="sobre">Desenho grátis primeiro, Gemini só de reserva</span>
         <div style="margin-bottom:12px">${interruptor('p-reserva', 'Usar o Gemini (pago) quando o desenho local falhar', cfg.imagem.gemini_reserva !== false)}
@@ -1884,7 +2080,7 @@ function desenharAjustes() {
   // ---------------------------------------------------------------- diagnóstico
   const lista = (g) => `<section class="cartao"><h2 style="margin-bottom:10px">${esc(g.titulo)}</h2>
     <div class="lista">${g.itens.map((i) => `<div class="lista-item"><div class="corpo"><strong>${esc(i.nome)}</strong><span class="dica" style="white-space:normal">${esc(i.detalhe)}</span></div>${SELO[i.estado] || ''}</div>`).join('')}</div></section>`;
-  corpo.innerHTML = `<div class="grade grade-2" style="align-items:start">${lista(diag.grupos.producao)}${lista(diag.grupos.youtube)}</div>`;
+  corpo.innerHTML = `<div class="grade grade-2" style="align-items:start">${lista(diag.grupos.producao)}${diag.grupos.custos ? lista(diag.grupos.custos) : ''}${lista(diag.grupos.youtube)}</div>`;
 }
 
 ACOES['salvar-ajuste'] = async (b) => {
@@ -1905,7 +2101,8 @@ ACOES['salvar-ajuste'] = async (b) => {
   } else if (g === 'producao') {
     dados = {
       imagem: {
-        dirigir_por_fala: $('#p-fala').checked, estilo: $('#p-estilo').value.trim(), comfyui_url: $('#p-comfy').value.trim(),
+        voltar_desenho_por_fala: $('#p-fala').checked, estilo: $('#p-estilo').value.trim(), comfyui_url: $('#p-comfy').value.trim(),
+        teto_usd_dia: Math.max(0, Number($('#p-teto').value) || 0), fluxo_klein: $('#p-fluxo').value,
         gemini_reserva: $('#p-reserva').checked, limite_diario_gemini: Math.max(0, Number($('#p-limite').value) || 0),
       },
       voz: { base_url: $('#p-voz').value.trim(), modelo: $('#p-modvoz').value.trim() },
@@ -1930,9 +2127,327 @@ ACOES['guardar-chave'] = async (b) => {
 // Roteador
 // =========================================================================
 
+// =========================================================================
+// Desenho vetorial: tocador "animação de site" (mesmos quadros-chave do vídeo)
+// =========================================================================
+
+const VETOR = { catalogo: null, info: {} };
+
+function suavizar(nome, p) {
+  p = Math.max(0, Math.min(1, p));
+  if (nome === 'linear') return p;
+  if (nome === 'in') return p * p * p;
+  if (nome === 'out') return 1 - (1 - p) ** 3;
+  if (nome === 'back') { const c1 = 1.70158, c3 = 2.70158; return 1 + c3 * (p - 1) ** 3 + c1 * (p - 1) ** 2; }
+  if (nome === 'elastic') { if (p === 0 || p === 1) return p; return 2 ** (-10 * p) * Math.sin((p * 10 - 0.75) * (2 * Math.PI) / 3) + 1; }
+  return p < 0.5 ? 4 * p ** 3 : 1 - (-2 * p + 2) ** 3 / 2;
+}
+const PADRAO_POSE = { r: 0, x: 0, y: 0, sx: 1, sy: 1 };
+function valorTrilha(quadros, prop, p) {
+  const com = quadros.filter((q) => prop in q);
+  if (!com.length) return PADRAO_POSE[prop];
+  if (p <= com[0].t) return com[0][prop];
+  for (let i = 0; i < com.length - 1; i++) {
+    const a = com[i], b = com[i + 1];
+    if (a.t <= p && p <= b.t) return a[prop] + (b[prop] - a[prop]) * suavizar(b.ease || 'inOut', (p - a.t) / Math.max(1e-9, b.t - a.t));
+  }
+  return com[com.length - 1][prop];
+}
+function poseVetor(nome, segundos) {
+  const cat = VETOR.catalogo;
+  const chave = cat.apelidos[nome] || nome;
+  const mov = cat.movimentos[chave] || cat.movimentos.fala;
+  const p = mov.loop ? (segundos % mov.duracao) / mov.duracao : Math.min(1, segundos / mov.duracao);
+  const pose = {};
+  for (const [osso, quadros] of Object.entries(mov.trilhas)) {
+    pose[osso] = {};
+    for (const prop of ['r', 'x', 'y', 'sx', 'sy']) pose[osso][prop] = valorTrilha(quadros, prop, p);
+  }
+  return pose;
+}
+
+async function carregarVetor(nome) {
+  if (!VETOR.catalogo) VETOR.catalogo = await api('/vetor/movimentos');
+  if (!VETOR.info[nome]) VETOR.info[nome] = await api(`/vetor/personagens/${encodeURIComponent(nome)}`);
+  return VETOR.info[nome];
+}
+
+// Monta o SVG com um <g> por osso e anima com requestAnimationFrame.
+function tocadorVetor(caixa, info, estado) {
+  const [vx, vy, vw, vh] = info.viewbox;
+  const g = (osso, dentro) => `<g data-osso="${osso}">${dentro}</g>`;
+  const p = info.partes;
+  const braco = (lado) => g(`braco_${lado}_sup`, (p[`braco_${lado}_sup`] || '') + g(`braco_${lado}_inf`, p[`braco_${lado}_inf`] || ''));
+  const cabeca = g('cabeca', '<g data-cabeca></g>');
+  const corpo = g('raiz', g('perna_d', p.perna_d || '') + g('perna_e', p.perna_e || '') +
+    g('tronco', braco('d') + (p.tronco || '') + braco('e') + cabeca));
+  caixa.innerHTML = `<svg viewBox="${vx} ${vy} ${vw} ${vh}" style="width:100%;height:100%" aria-label="${esc(info.nome)} animado">${corpo}</svg>`;
+  const ossos = Object.fromEntries([...caixa.querySelectorAll('[data-osso]')].map((n) => [n.dataset.osso, n]));
+  const alvoCabeca = caixa.querySelector('[data-cabeca]');
+  let rostoAtual = '';
+  const inicio = performance.now();
+  let rodando = true;
+  const quadro = (agora) => {
+    if (!rodando || !caixa.isConnected) return;
+    const s = (agora - inicio) / 1000;
+    const pose = poseVetor(estado.movimento, s);
+    for (const [osso, no] of Object.entries(ossos)) {
+      const [px, py] = info.pivos[osso] || [0, 0];
+      const v = pose[osso] || PADRAO_POSE;
+      no.setAttribute('transform', `translate(${px + (v.x || 0)},${py + (v.y || 0)}) rotate(${v.r || 0}) scale(${v.sx ?? 1},${v.sy ?? 1})`);
+    }
+    const piscando = (s % 3.7) < 0.13;
+    const bocas = ['A', 'E', 'M', 'O', 'E', 'A', 'X', 'E'];
+    const boca = estado.falando ? bocas[Math.floor(s * 11) % bocas.length] : (info.boca_da_expressao[estado.expressao] || 'X');
+    const chaveRosto = `${estado.expressao}|${boca}|${piscando ? 1 : 0}`;
+    if (chaveRosto !== rostoAtual) {
+      rostoAtual = chaveRosto;
+      const rosto = info.rostos[chaveRosto] || info.rostos[`neutro|X|0`] || '';
+      alvoCabeca.innerHTML = (p.cabeca || '').replace('{ROSTO}', rosto).replace('{ROSTO_CAO}', rosto);
+    }
+    requestAnimationFrame(quadro);
+  };
+  requestAnimationFrame(quadro);
+  return () => { rodando = false; };
+}
+
+// Boneco da arte original (peças vetorizadas): mesma conta do vídeo (vetor/boneco_arte.py).
+function tocadorArte(caixa, info, estado) {
+  const a = info.arte, k = a.escala, R = a.regras;
+  const [vx, vy, vw, vh] = a.viewbox;
+  caixa.innerHTML = `<svg viewBox="${vx} ${vy} ${vw} ${vh}" style="width:100%;height:100%" aria-label="${esc(info.nome)} animado">${a.corpo}</svg>`;
+  const ossos = Object.fromEntries([...caixa.querySelectorAll('[data-osso]')].map((n) => [n.dataset.osso, n]));
+  const alvoCabeca = caixa.querySelector('[data-cabeca]');
+  const giroBraco = (lado, r) => {
+    let fora = lado === 'e' ? r : -r;
+    if (fora < -R.braco_max_dentro) fora = -R.braco_max_dentro;
+    else if (fora > R.braco_alto) fora = R.braco_alto + (fora - R.braco_alto) * 0.4;
+    return lado === 'e' ? fora : -fora;
+  };
+  let cabecaAtual = '';
+  const inicio = performance.now();
+  let rodando = true;
+  const quadro = (agora) => {
+    if (!rodando || !caixa.isConnected) return;
+    const s = (agora - inicio) / 1000;
+    const pose = poseVetor(estado.movimento, s);
+    for (const [osso, no] of Object.entries(ossos)) {
+      const [px, py] = a.pivos[osso] || [0, 0];
+      const v = { ...PADRAO_POSE, ...(pose[osso] || {}) };
+      const m = osso.match(/^braco_([ed])_sup$/);
+      if (m) v.r = giroBraco(m[1], v.r + R.antebraco * ((pose[`braco_${m[1]}_inf`] || {}).r || 0));
+      if (osso.startsWith('perna_')) v.r *= R.perna;
+      no.setAttribute('transform', `translate(${px + v.x * k},${py + v.y * k}) rotate(${v.r}) scale(${v.sx},${v.sy}) translate(${-px},${-py})`);
+    }
+    const bocas = ['A', 'E', 'M', 'O', 'E', 'A', 'X', 'E'];
+    const boca = estado.falando ? bocas[Math.floor(s * 11) % bocas.length] : 'X';
+    const chave = a.cabeca_por[`${estado.expressao}|${boca}`] || a.cabeca_por['neutro|X'];
+    if (chave !== cabecaAtual) { cabecaAtual = chave; alvoCabeca.innerHTML = a.cabecas[chave] || ''; }
+    requestAnimationFrame(quadro);
+  };
+  requestAnimationFrame(quadro);
+  return () => { rodando = false; };
+}
+
+const EXPRESSOES = ['neutro', 'feliz', 'panico', 'surpresa', 'bravo', 'triste'];
+
+async function abrirVetor(nome) {
+  clearInterval(GAVETA.relogio);
+  Object.assign(GAVETA, { tipo: 'vetor', id: nome });
+  abrirGaveta(`${topoGaveta(esc(nome), '<span class="tag roxa">vetor</span><span class="dica">peças no esqueleto comum · animação por quadros-chave</span>')}
+    <div class="gaveta-corpo"><p class="carregando">Montando o esqueleto…</p></div>`);
+  let info;
+  try { info = await carregarVetor(nome); } catch (e) { $('#gaveta .gaveta-corpo').innerHTML = alerta('erro', 'alerta', esc(e.message)); return; }
+  const movimentos = Object.keys(VETOR.catalogo.movimentos).sort();
+  const estado = { movimento: 'fala', expressao: 'feliz', falando: true };
+  $('#gaveta .gaveta-corpo').innerHTML = `
+    <div class="grade grade-perfil">
+      <div class="cartao" style="padding:0;aspect-ratio:1;background:linear-gradient(180deg,var(--azul-suave),var(--superficie-2))" id="vetor-palco"></div>
+      <section class="cartao">
+        <h2 style="margin-bottom:12px">Testar movimentos</h2>
+        <div class="campo"><label for="vt-mov">Movimento</label><select id="vt-mov">${movimentos.map((m) => `<option${m === estado.movimento ? ' selected' : ''}>${m}</option>`).join('')}</select></div>
+        <div class="campo"><label for="vt-exp">Expressão</label><select id="vt-exp">${EXPRESSOES.map((x) => `<option${x === estado.expressao ? ' selected' : ''}>${x}</option>`).join('')}</select></div>
+        <div style="margin-bottom:14px">${interruptor('vt-fala', 'Falando (boca mexendo)', true)}</div>
+        <dl class="info-linhas"><dt>Origem</dt><dd>${esc(info.arte ? 'arte original do canal, vetorizada por partes' : info.origem === 'vetorizado' ? 'vetorizado de imagem' : 'desenhado por código')}</dd>
+          <dt>Esqueleto</dt><dd>${esc(info.esqueleto)}</dd><dt>Movimentos</dt><dd>${movimentos.length} (os mesmos para todo personagem)</dd></dl>
+        <p class="dica" style="margin:12px 0 0">É a mesma animação que vai para o vídeo: o roteiro (acao_visual) e o diretor de cena escolhem o movimento de cada fala.</p>
+      </section>
+    </div>`;
+  const parar = (info.arte ? tocadorArte : tocadorVetor)($('#vetor-palco'), info, estado);
+  $('#vt-mov').onchange = (e) => { estado.movimento = e.target.value; };
+  $('#vt-exp').onchange = (e) => { estado.expressao = e.target.value; };
+  $('#vt-fala').onchange = (e) => { estado.falando = e.target.checked; };
+  GAVETA.relogio = null;
+  const fechar = $('#gaveta [data-acao="fechar-gaveta"]');
+  if (fechar) fechar.addEventListener('click', parar, { once: true });
+}
+ACOES['abrir-vetor'] = (b) => abrirVetor(b.dataset.nome);
+
+// =========================================================================
+// Tela: Banco de imagens
+// =========================================================================
+
+const BANCO = { tipo: '', categoria: '', personagem: '', busca: '', dados: null };
+
+async function telaBanco() {
+  BANCO.dados = await api('/banco-imagens');
+  const { resumo, itens } = BANCO.dados;
+  const personagensLista = [...new Set(itens.map((i) => i.personagem).filter(Boolean))].sort();
+  tela.innerHTML = `
+    <header class="cabeca">
+      <div><h1>Banco de imagens</h1><p>Tudo o que o estúdio já desenhou. <b>Vetor</b> é desenho por código, animável e sem custo; <b>imagem</b> é gerada por IA (ComfyUI ou Gemini).</p></div>
+      <div class="acoes"><button class="btn" data-acao="vetorizar-arte">${ic('varinha', 'p')}Vetorizar a arte</button>
+        <button class="btn" data-acao="recarregar">${ic('girar', 'p')}Atualizar</button></div>
+    </header>
+    <section class="grade grade-4">
+      <div class="cartao kpi"><span class="kpi-rotulo">${ic('arquivo')}Itens</span><span class="kpi-valor">${resumo.total}</span></div>
+      <div class="cartao kpi"><span class="kpi-rotulo">${ic('varinha')}Vetor</span><span class="kpi-valor">${resumo.vetor}</span><span class="kpi-nota">animável, custo zero</span></div>
+      <div class="cartao kpi"><span class="kpi-rotulo">${ic('imagem')}Imagem</span><span class="kpi-valor">${resumo.imagem}</span><span class="kpi-nota">gerada por IA</span></div>
+      <div class="cartao kpi"><span class="kpi-rotulo">${ic('pessoas')}Personagens</span><span class="kpi-valor">${personagensLista.length}</span></div>
+    </section>
+    <div class="acoes secao" style="justify-content:space-between;margin-bottom:16px">
+      ${segmentos('banco-tipo', [['', 'Tudo', resumo.total], ['vetor', 'Vetor', resumo.vetor], ['imagem', 'Imagem', resumo.imagem]], BANCO.tipo)}
+      <div class="acoes">
+        <select id="banco-cat" style="width:auto"><option value="">Todas as categorias</option>${Object.entries(resumo.categorias).map(([c, n]) => `<option value="${esc(c)}"${c === BANCO.categoria ? ' selected' : ''}>${esc(c)} (${n})</option>`).join('')}</select>
+        <select id="banco-pers" style="width:auto"><option value="">Todos os personagens</option>${personagensLista.map((p) => `<option${p === BANCO.personagem ? ' selected' : ''}>${esc(p)}</option>`).join('')}</select>
+        <div class="busca" style="width:220px">${ic('busca')}<input type="search" id="banco-busca" placeholder="Buscar" value="${esc(BANCO.busca)}"></div>
+      </div>
+    </div>
+    <div id="banco-grade"></div>`;
+  const desenhar = () => {
+    const t = BANCO.busca.toLowerCase();
+    const lista = itens.filter((i) => (!BANCO.tipo || i.tipo === BANCO.tipo) && (!BANCO.categoria || i.categoria === BANCO.categoria)
+      && (!BANCO.personagem || i.personagem === BANCO.personagem)
+      && (!t || `${i.nome} ${i.personagem || ''} ${i.episodio || ''}`.toLowerCase().includes(t)));
+    $('#banco-grade').innerHTML = lista.length ? `<div class="mosaico">${lista.slice(0, 400).map((i) => `
+      <button class="peca-cartao" data-acao="${i.tipo === 'vetor' && i.animacao ? 'abrir-vetor' : 'abrir-banco'}" data-nome="${esc(i.personagem || i.nome)}" data-id="${esc(i.id)}">
+        <div class="peca-imagem" style="background:var(--superficie-2)"><img src="${esc(i.url)}" alt="" loading="lazy" style="object-fit:contain">
+          <span class="selos"><span class="tag ${i.tipo === 'vetor' ? 'roxa' : 'azul'}">${i.tipo === 'vetor' ? 'vetor' : 'imagem'}</span>
+          ${i.em_uso ? '<span class="tag verde">em uso</span>' : ''}${i.aprovado === false ? '<span class="tag vermelha">reprovado</span>' : ''}</span></div>
+        <div class="peca-corpo"><strong>${esc(i.personagem && i.categoria !== 'personagem vetorial' ? `${i.personagem} · ${i.nome}` : i.nome)}</strong>
+          <span class="dica">${esc(i.categoria)} · ${esc(i.origem)}${i.licenca ? ` · ${esc(i.licenca.split('·')[0].trim())}` : ''}${i.episodio ? ` · ${esc(i.episodio)}` : ''}</span></div>
+      </button>`).join('')}</div>${lista.length > 400 ? `<p class="dica">Mostrando 400 de ${lista.length}. Use os filtros.</p>` : ''}`
+      : vazio('imagem', 'Nada com esse filtro');
+  };
+  ligarSegmentos(tela, 'banco-tipo', (v) => { BANCO.tipo = v; desenhar(); });
+  $('#banco-cat').onchange = (e) => { BANCO.categoria = e.target.value; desenhar(); };
+  $('#banco-pers').onchange = (e) => { BANCO.personagem = e.target.value; desenhar(); };
+  $('#banco-busca').oninput = (e) => { BANCO.busca = e.target.value; desenhar(); };
+  desenhar();
+}
+ACOES['abrir-banco'] = (b) => {
+  const i = BANCO.dados?.itens.find((x) => x.id === b.dataset.id);
+  if (!i) return;
+  Object.assign(GAVETA, { tipo: 'banco', id: i.id });
+  abrirGaveta(`${topoGaveta(esc(i.nome), `<span class="tag ${i.tipo === 'vetor' ? 'roxa' : 'azul'}">${i.tipo}</span><span class="dica">${esc(i.categoria)}</span>`)}
+    <div class="gaveta-corpo"><div class="grade grade-perfil">
+      <a href="${esc(i.url)}" target="_blank" rel="noopener" class="cartao" style="padding:8px;background:var(--superficie-2)"><img src="${esc(i.url)}" alt="${esc(i.nome)}" style="width:100%;object-fit:contain"></a>
+      <section class="cartao"><dl class="info-linhas">
+        <dt>Tipo</dt><dd>${i.tipo === 'vetor' ? 'vetor (código)' : 'imagem (IA)'}</dd>
+        <dt>Categoria</dt><dd>${esc(i.categoria)}</dd>
+        <dt>Personagem</dt><dd>${esc(i.personagem || '—')}</dd>
+        <dt>Episódio</dt><dd>${esc(i.episodio || '—')}</dd>
+        <dt>Origem</dt><dd>${esc(i.origem)}${i.modelo ? ` · ${esc(i.modelo)}` : ''}</dd>
+        <dt>Licença</dt><dd>${esc(i.licenca || '—')}</dd>
+        <dt>Tamanho</dt><dd>${i.mb} MB</dd>
+        <dt>Alterado</dt><dd>${i.alterado ? relativo(i.alterado) : '—'}</dd>
+        ${i.expressao ? `<dt>Expressão</dt><dd>${esc(i.expressao)} (a usada para essa expressão)</dd>` : ''}
+        <dt>Arquivo</dt><dd><code>${esc(i.id)}</code></dd></dl>
+        ${i.peca === 'cabeca' ? `<div class="acoes" style="margin-top:14px">
+          <button class="btn" data-acao="cabeca-nao-usar" data-slug="${esc(i.slug)}" data-arquivo="${esc(i.nome)}">Não usar esta cabeça</button>
+          <span class="dica">Sai da biblioteca sem apagar (vai para <code>nao-usadas</code>). Use quando sobrar mão ou objeto no rosto.</span></div>` : ''}</section>
+    </div></div>`);
+};
+ACOES['cabeca-nao-usar'] = async (b) => {
+  if (await ocupado(b, () => api(`/vetor/arte/${encodeURIComponent(b.dataset.slug)}/cabecas/${encodeURIComponent(b.dataset.arquivo)}/nao-usar`, { metodo: 'POST' }))) {
+    avisar('Cabeça fora da biblioteca. O arquivo continua guardado.', 'bom'); fecharGaveta(); telaBanco();
+  }
+};
+ACOES['vetorizar-arte'] = async () => {
+  const { personagens } = await api('/vetor/arte');
+  Object.assign(GAVETA, { tipo: 'vetorizar-arte', id: 'arte' });
+  abrirGaveta(`${topoGaveta('Vetorizar a arte do canal', '<span class="dica">por partes: cabeças, braço + manga, roupa + pernas</span>')}
+    <div class="gaveta-corpo">
+      <p class="dica" style="margin-bottom:14px">Separa a cabeça de cada desenho do personagem e vetoriza no traço original. Cada expressão vira uma peça que gira no pescoço. Desenhos com mão no rosto ou outra pose são deixados de fora sozinhos; o que escapar, tire em <b>Não usar</b>.</p>
+      <div class="lista">${personagens.map((p) => `<div class="lista-item">
+        <div class="corpo"><strong>${esc(p.slug)}</strong>
+          <span class="dica">${plural(p.artes, 'desenho', 'desenhos')} · ${p.cabecas ? `${plural(p.cabecas, 'cabeça vetorial', 'cabeças vetoriais')} · ${p.descartadas} fora` : 'ainda não vetorizado'}${Object.keys(p.expressoes || {}).length ? ` · ${esc(Object.keys(p.expressoes).join(', '))}` : ''}${p.bracos ? ' · braço + manga ✓' : ''}${p.roupa ? ' · roupa ✓' : ''}${p.pernas ? ' · pernas ✓' : ''}</span></div>
+        <button class="btn p" data-acao="vetorizar-cabecas" data-slug="${esc(p.slug)}">${p.cabecas ? 'Refazer cabeças' : 'Cabeças'}</button>
+        <button class="btn p" data-acao="vetorizar-bracos" data-slug="${esc(p.slug)}">${p.bracos ? 'Refazer braços' : 'Braços'}</button>
+        <button class="btn p" data-acao="vetorizar-roupa" data-slug="${esc(p.slug)}">${p.roupa ? 'Refazer roupa' : 'Roupa'}</button>
+        ${p.neutro ? `<button class="btn" data-acao="marcar-axilas" data-slug="${esc(p.slug)}" data-neutro="${esc(p.neutro)}" title="Para manga colada no corpo, sem vão">${p.axilas_marcadas ? 'Remarcar axilas' : 'Marcar axilas'}</button>` : ''}</div>`).join('')}</div>
+    </div>`);
+};
+const AXILAS = { slug: '', marcas: {} };
+ACOES['marcar-axilas'] = (b) => {
+  Object.assign(AXILAS, { slug: b.dataset.slug, marcas: {} });
+  Object.assign(GAVETA, { tipo: 'marcar-axilas', id: b.dataset.slug });
+  abrirGaveta(`${topoGaveta(`Marcar as axilas · ${esc(b.dataset.slug)}`, '<span class="dica">um clique de cada lado</span>')}
+    <div class="gaveta-corpo">
+      <p class="dica" style="margin-bottom:10px">Para quem tem a manga colada no corpo, sem vão (moletom). Clique onde a manga encontra o corpo, dos dois lados: no começo da linha preta entre a manga e a roupa. O estúdio desce por essa linha e separa o braço + manga, a roupa e as pernas.</p>
+      <div id="axilas-quadro" style="position:relative;max-width:520px;margin:0 auto 14px;cursor:crosshair">
+        <img id="axilas-img" alt="desenho neutro" data-acao="axila-clique" style="width:100%;display:block;background:#fff;border-radius:8px"
+          src="/api/arquivo/personagens/${encodeURIComponent(b.dataset.slug)}/${encodeURIComponent(b.dataset.neutro)}">
+      </div>
+      <div class="acoes">
+        <button class="btn p" id="axilas-salvar" data-acao="salvar-axilas" disabled>Salvar e separar</button>
+        <button class="btn" data-acao="vetorizar-arte">Voltar</button>
+        <span class="dica" id="axilas-estado">falta: esquerda e direita</span>
+      </div>
+    </div>`);
+};
+ACOES['axila-clique'] = (img, e) => {
+  const r = img.getBoundingClientRect();
+  const x = Math.round(((e.clientX - r.left) / r.width) * img.naturalWidth);
+  const y = Math.round(((e.clientY - r.top) / r.height) * img.naturalHeight);
+  AXILAS.marcas[x < img.naturalWidth / 2 ? 'e' : 'd'] = [x, y];
+  const quadro = $('#axilas-quadro');
+  quadro.querySelectorAll('.marca-axila').forEach((m) => m.remove());
+  for (const [lado, [mx, my]] of Object.entries(AXILAS.marcas)) {
+    const m = document.createElement('span');
+    m.className = 'marca-axila';
+    m.title = lado === 'e' ? 'axila esquerda' : 'axila direita';
+    m.style.cssText = `position:absolute;left:${(mx / img.naturalWidth) * 100}%;top:${(my / img.naturalHeight) * 100}%;width:14px;height:14px;margin:-7px 0 0 -7px;border-radius:50%;background:#e8402a;border:2px solid #fff;box-shadow:0 0 0 1px #000;pointer-events:none`;
+    quadro.appendChild(m);
+  }
+  const faltam = ['e', 'd'].filter((l) => !AXILAS.marcas[l]).map((l) => (l === 'e' ? 'esquerda' : 'direita'));
+  $('#axilas-estado').textContent = faltam.length ? `falta: ${faltam.join(' e ')}` : 'pronto: pode salvar (clique de novo para corrigir)';
+  $('#axilas-salvar').disabled = faltam.length > 0;
+};
+ACOES['salvar-axilas'] = async (b) => {
+  const r = await ocupado(b, () => api(`/vetor/arte/${encodeURIComponent(AXILAS.slug)}/axilas`, { metodo: 'POST', corpo: AXILAS.marcas }), 'separando…');
+  if (r) {
+    avisar(`${r.slug}: braço + manga, roupa${r.pernas ? ' e pernas' : ''} separados pelas axilas marcadas.`, 'bom');
+    ACOES['vetorizar-arte'](); if (GLOBAL.rota === 'banco') telaBanco();
+  }
+};
+ACOES['vetorizar-bracos'] = async (b) => {
+  const r = await ocupado(b, () => api(`/vetor/arte/${encodeURIComponent(b.dataset.slug)}/bracos`, { metodo: 'POST' }));
+  if (r) {
+    const sem = Object.values(r.lados).some((l) => l.sem_manga);
+    avisar(`${b.dataset.slug}: braço + manga dos dois lados${sem ? ' (sem manga: braço de pele)' : ''}.`, 'bom');
+    ACOES['vetorizar-arte'](); if (GLOBAL.rota === 'banco') telaBanco();
+  }
+};
+ACOES['vetorizar-roupa'] = async (b) => {
+  const r = await ocupado(b, () => api(`/vetor/arte/${encodeURIComponent(b.dataset.slug)}/roupa`, { metodo: 'POST' }));
+  if (r) {
+    avisar(`${b.dataset.slug}: roupa completa, sem as mangas${r.pernas ? ', e as duas pernas soltas' : ' (pernas juntas: ficam na roupa)'}.`, 'bom');
+    ACOES['vetorizar-arte'](); if (GLOBAL.rota === 'banco') telaBanco();
+  }
+};
+ACOES['vetorizar-cabecas'] = async (b) => {
+  avisar(`Vetorizando ${b.dataset.slug}… leva de 10 s a 1 min.`);
+  const r = await ocupado(b, () => api(`/vetor/arte/${encodeURIComponent(b.dataset.slug)}/cabecas`, { metodo: 'POST' }));
+  if (r) {
+    avisar(`${b.dataset.slug}: ${plural(r.cabecas, 'cabeça vetorizada', 'cabeças vetorizadas')}, ${Object.keys(r.descartadas).length} fora.`, 'bom');
+    ACOES['vetorizar-arte'](); if (GLOBAL.rota === 'banco') telaBanco();
+  }
+};
+
 const ROTAS = {
   '': telaInicio, ideias: telaIdeias, episodios: telaEpisodios, agenda: telaAgenda,
-  galeria: telaGaleria, elenco: telaElenco, som: telaSom, monitor: telaMonitor, ajustes: telaAjustes,
+  galeria: telaGaleria, banco: telaBanco, elenco: telaElenco, som: telaSom, monitor: telaMonitor, ajustes: telaAjustes,
 };
 
 async function navegar() {
