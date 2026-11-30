@@ -180,13 +180,15 @@ def info(boneco: dict[str, Any]) -> dict[str, Any]:
     tronco += '<g data-osso="cabeca"><g data-cabeca></g></g>'
     corpo = f'<g data-osso="raiz">{pernas}<g data-osso="tronco">{tronco}</g></g>'
     cabecas = {k: f'<g transform="translate({c["x"]},{c["y"] - c.get("dy", 0)})">{c["svg"]}'
-                  f'<g data-olhos-arte=""></g></g>'
+                  f'<g data-piscar=""></g><g data-olhos-arte=""></g></g>'
                for k, c in boneco["cabecas"].items()}
     cabeca_por = {f"{e}|{b}": cabeca_para(boneco, e, b if b != "X" else None)
                   for e in EXPRESSOES_PAINEL for b in ("A", "E", "O", "M", "X")}
     return {"corpo": corpo, "pivos": pivos, "escala": boneco["escala"], "viewbox": list(boneco["viewbox"]),
             "cabecas": cabecas, "cabeca_por": cabeca_por, "chao": boneco["chao"],
             "olhos": {k: c.get("olhos") for k, c in boneco["cabecas"].items()},
+            # olho fechado pronto por cabeça: o painel só troca qual mostrar
+            "piscar": {k: piscar_na_cabeca(c, _pele(boneco)) for k, c in boneco["cabecas"].items()},
             "regras": {"antebraco": PARTE_DO_ANTEBRACO, "braco_alto": BRACO_ALTO,
                        "braco_max_dentro": BRACO_MAX_DENTRO, "perna": PERNA}}
 
@@ -228,11 +230,39 @@ def olhar_na_cabeca(cabeca: dict[str, Any], olhar) -> str:
     return "".join(partes)
 
 
+def _pele(boneco: dict[str, Any]) -> str:
+    """Cor da pele do personagem, para fechar o olho sem sujar o traço."""
+    return f"rgb{tuple(boneco['roupa']['pele'])}"
+
+
+def piscar_na_cabeca(cabeca: dict[str, Any], pele: str) -> str:
+    """Olho fechado por cima da arte: cobre o branco com a cor da pele (até o
+    contorno) e desenha a pálpebra como um arco escuro.
+
+    É o mesmo truque da pupila — a arte é um desenho só, então o olho fechado é
+    pintado por cima. Sem olhos achados não desenha nada, e a cabeça fica como
+    saiu da vetorização. O painel refaz a mesma conta.
+    """
+    achados = cabeca.get("olhos")
+    if not achados:
+        return ""
+    partes = []
+    for o in achados:
+        r, x, y = float(o["r"]), float(o["x"]), float(o["y"])
+        raio = max(0.0, r - 0.3)                 # para antes do traço do contorno
+        larg = max(1.0, 0.30 * r)
+        partes.append(f'<circle cx="{x:.1f}" cy="{y:.1f}" r="{raio:.1f}" fill="{pele}"/>')
+        partes.append(f'<path d="M{x - 0.92 * r:.1f} {y:.1f} Q {x:.1f} {y + 0.5 * r:.1f} '
+                      f'{x + 0.92 * r:.1f} {y:.1f}" fill="none" stroke="{o["pupila"]}" '
+                      f'stroke-width="{larg:.1f}" stroke-linecap="round"/>')
+    return "".join(partes)
+
+
 def svg(boneco: dict[str, Any], pose: dict[str, dict[str, float]], expressao: str = "neutro",
         boca: str | None = None, objeto: dict[str, Any] | None = None,
         efeito: tuple[str, float] | None = None,
         soltura: tuple[dict, float] | None = None,
-        braco_alternativo: dict | None = None) -> str:
+        braco_alternativo: dict | None = None, piscando: bool = False) -> str:
     """O quadro do boneco. `objeto` (objetos.carregar) vai na mão direita da tela e gira com o
     braço; `efeito` = (nome, p) de efeitos.py, desenhado por cima, na âncora do efeito."""
     k = boneco["escala"]
@@ -295,8 +325,11 @@ def svg(boneco: dict[str, Any], pose: dict[str, dict[str, float]], expressao: st
     c = boneco["cabecas"][cabeca_para(boneco, expressao, boca)]
     px, py = boneco["pescoco"]
     olhar = movimentos.rosto(pose)["olhar"]
+    # piscando, o olho fecha por cima do desenho; a pupila deslocada sai de cena
+    camada_olhos = (piscar_na_cabeca(c, _pele(boneco)) if piscando
+                    else olhar_na_cabeca(c, olhar))
     tronco += g("cabeca", px, py, f'<g transform="translate({c["x"]},{c["y"] - c.get("dy", 0)})">'
-                                  f'{c["svg"]}{olhar_na_cabeca(c, olhar)}</g>')
+                                  f'{c["svg"]}{camada_olhos}</g>')
     camada_efeito = ""
     if efeito:
         from . import efeitos

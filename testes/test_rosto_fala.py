@@ -69,6 +69,69 @@ def test_quadro_do_ator_usa_os_fonemas_da_fala(monkeypatch):
 
 
 # --------------------------------------------------------------------------- #
+# Boca pelo áudio (Rhubarb), quando existe
+# --------------------------------------------------------------------------- #
+
+def test_alinhamento_do_rhubarb_vira_as_formas_do_desenho(tmp_path):
+    arquivo = tmp_path / "fala.json"
+    arquivo.write_text('{"mouthCues": [{"start": 0.0, "end": 0.2, "value": "A"},'
+                       ' {"start": 0.2, "end": 0.5, "value": "D"},'
+                       ' {"start": 0.5, "end": 0.8, "value": "H"}]}', "utf-8")
+
+    cues = fala.alinhamento(arquivo)
+
+    assert cues == ((0.0, 0.2, "X"), (0.2, 0.5, "A"), (0.5, 0.8, "O"))
+    assert fala.boca_do_alinhamento(cues, 0.3) == "A"
+    assert fala.boca_do_alinhamento(cues, 0.9) == "X"          # fora da fala: fechada
+
+
+def test_alinhamento_ausente_ou_estragado_nao_e_erro(tmp_path):
+    estragado = tmp_path / "ruim.json"
+    estragado.write_text("nada a ver", "utf-8")
+
+    assert fala.alinhamento(tmp_path / "nao-existe.json") is None
+    assert fala.alinhamento(estragado) is None
+
+
+def test_sem_rhubarb_a_boca_segue_o_texto(tmp_path, monkeypatch):
+    monkeypatch.setattr(fala.shutil, "which", lambda _: None)
+
+    assert fala.gerar(tmp_path / "fala.wav") is None
+
+
+def test_alinhamento_do_audio_vence_o_texto():
+    cues = ((0.0, 0.3, "O"),)
+
+    assert render.boca_falando(0.1, None, "mmm", 1.0, cues) == "O"
+    assert render.boca_falando(0.1, 0.0, "mmm", 1.0, cues) == "X"     # silêncio ainda cala
+
+
+def test_quadro_do_ator_usa_o_alinhamento_do_audio(monkeypatch):
+    bocas = []
+    monkeypatch.setattr(render, "imagem", lambda *a, **k: bocas.append(a[4]))
+
+    render.quadro_do_ator("Léo", "fala", 0.4, 2.1, "neutro", True,
+                          fala={"inicio": 2.0, "fim": 3.0, "texto": "mmm"},
+                          cues=((0.0, 1.0, "O"),))
+
+    assert bocas == ["O"]
+
+
+def test_produtor_le_o_alinhamento_ao_lado_do_audio(tmp_path, monkeypatch):
+    from app.servicos import produtor
+
+    produtor._cache_alinhamento.clear()
+    wav = tmp_path / "fala.wav"
+    wav.write_bytes(b"")
+    (tmp_path / "fala.json").write_text(
+        '{"mouthCues": [{"start": 0.0, "end": 0.4, "value": "B"}]}', "utf-8")
+
+    assert produtor._cues_da_fala({"arquivo": str(wav)}) == ((0.0, 0.4, "X"),)
+    assert produtor._cues_da_fala({"arquivo": str(tmp_path / "outro.wav")}) is None
+    produtor._cache_alinhamento.clear()
+
+
+# --------------------------------------------------------------------------- #
 # Olhar e sobrancelha
 # --------------------------------------------------------------------------- #
 

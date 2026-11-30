@@ -187,6 +187,67 @@ def test_producao_usa_a_arte_quando_existe(tmp_path, monkeypatch):
     assert render.svg("Léo", "apontar", 0.56).count("<circle") == 5 + 4
 
 
+# --------------------------------------------------------------------------- #
+# Piscar na cabeça da arte
+# --------------------------------------------------------------------------- #
+
+def test_piscar_cobre_o_branco_com_a_pele_e_desenha_a_palpebra():
+    """Olho fechado na arte: pinta o branco com a pele (até o contorno) e a pálpebra
+    vira um arco escuro. A pupila antiga some junto, sem recortar a arte."""
+    cabeca = {"olhos": olhos.achar(CABECA, 120.0, 120.0), "svg": ""}
+
+    texto = boneco_arte.piscar_na_cabeca(cabeca, "rgb(236, 201, 160)")
+
+    assert texto.count("<circle") == 2 and texto.count("<path") == 2
+    assert 'fill="rgb(236, 201, 160)"' in texto
+    for o in cabeca["olhos"]:
+        assert f'stroke="{o["pupila"]}"' in texto
+    raios = [float(x) for x in re.findall(r'r="([\d.]+)"', texto)]
+    for raio, o in zip(raios, cabeca["olhos"]):
+        assert o["r"] - 0.4 <= raio <= o["r"]          # cobre o branco, não passa do traço
+
+
+def test_arte_sem_olhos_nao_pisca():
+    assert boneco_arte.piscar_na_cabeca({}, "rgb(1, 2, 3)") == ""
+    assert boneco_arte.piscar_na_cabeca({"olhos": None}, "rgb(1, 2, 3)") == ""
+
+
+def test_svg_da_arte_piscando_troca_a_pupila_pela_palpebra(tmp_path, monkeypatch):
+    monkeypatch.setattr(config, "DADOS", tmp_path)
+    boneco = _boneco_falso(tmp_path, "teste-pisca")
+    pose = movimentos.pose("apontar", 0.56)
+
+    aberto = boneco_arte.svg(boneco, pose)
+    fechado = boneco_arte.svg(boneco, pose, piscando=True)
+
+    assert fechado.count("<circle") == aberto.count("<circle") - 4 + 2   # sem pupila, com 2 tampas
+    assert fechado.count("<path") == aberto.count("<path") + 2           # 2 pálpebras
+
+
+def test_painel_recebe_o_olho_fechado(tmp_path, monkeypatch):
+    monkeypatch.setattr(config, "DADOS", tmp_path)
+    boneco = _boneco_falso(tmp_path, "teste-pisca-painel")
+
+    info = boneco_arte.info(boneco)
+
+    assert "<path" in info["piscar"]["neutro-1"]
+    assert "data-piscar" in info["cabecas"]["neutro-1"]
+
+
+def test_render_do_video_leva_o_piscar_para_a_arte(tmp_path, monkeypatch):
+    from app.servicos import produtor
+
+    monkeypatch.setattr(config, "DADOS", tmp_path)
+    slug = produtor.apelido("Léo")
+    _boneco_falso(tmp_path, slug)
+    boneco_arte._cache.pop(slug, None)
+
+    aberto = render.svg("Léo", "apontar", 0.56)
+    fechado = render.svg("Léo", "apontar", 0.56, piscando=True)
+
+    assert fechado.count("<path") == aberto.count("<path") + 2
+
+
 def test_arte_sem_olhos_achados_nao_quebra():
     assert boneco_arte.olhar_na_cabeca({"olhos": None}, (6.0, 5.0)) == ""
     assert boneco_arte.olhar_na_cabeca({}, (6.0, 5.0)) == ""

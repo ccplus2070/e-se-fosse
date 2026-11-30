@@ -56,6 +56,12 @@ PASSOS = ("pular", "cair", "correr", "andar", "tropecar", "tropecar_e_cair",
 # Sombra no chão: achatada, clareia e encolhe conforme o corpo sobe.
 SOMBRA_ALTURA = 0.22            # ry como fração de rx
 SOMBRA_OPACIDADE = 0.30
+# Smear: em movimento rápido o quadro anterior fica atrás, meio transparente, como
+# o arrasto de um desenho feito à mão. Abaixo do limiar (graus/s somados nos ossos
+# principais) não tem arrasto — senão até a respiração borrava.
+SMEAR_LIMIAR = 420.0
+SMEAR_MAXIMO = 0.45
+OSSOS_SMEAR = ("raiz", "tronco", "braco_e_sup", "braco_d_sup", "perna_e", "perna_d")
 
 # Atuação do rosto: o olhar vai para o gesto e a sobrancelha sobe com o braço,
 # caindo quando o corpo empurra para a frente. Em px do desenho.
@@ -369,6 +375,15 @@ for _passo in PASSOS:                 # "passo": True = o pé pode sair do chão
     if _passo in MOVIMENTOS:
         MOVIMENTOS[_passo]["passo"] = True
 
+# Poses seguradas: nos gestos de impacto o desenho fica DOIS desenhos parado e a
+# virada resolve num quadro só (hold + snap), em vez de deslizar contínuo. Não
+# entram aqui os movimentos contínuos (respiração, andar, correr, dançar) nem os
+# de loop: nesses a suavidade é a graça, e o loop precisa emendar sem solavanco.
+SEGURADOS = ("apontar", "pegar", "cair", "apresentar", "reacao", "assentir")
+for _nome in SEGURADOS:
+    if _nome in MOVIMENTOS:
+        MOVIMENTOS[_nome]["segura"] = 2
+
 # nomes do diretor de cena (movimento ou ação) → movimento do esqueleto
 APELIDOS = {
     "mastigar": "comer", "beber": "comer", "comendo": "comer", "inclinar": "apontar",
@@ -408,11 +423,16 @@ def _tempo(mov: dict[str, Any], segundos: float) -> float:
 
 
 def _desenho(mov: dict[str, Any], t: float) -> float:
-    """Instante do desenho que está na tela: a pose fica segurada nele."""
+    """Instante do desenho que está na tela: a pose fica segurada nele.
+
+    `segura` = quantos desenhos a pose fica parada (1 = um desenho por 1/15 s,
+    o "em duas" de sempre; 2 = hold de dois desenhos e virada num quadro só).
+    """
     dur = float(mov["duracao"])
     if not mov.get("loop") and t >= dur:
         return dur          # o último desenho é a pose final, inteira
-    return math.floor(t * DESENHOS_POR_SEGUNDO) / DESENHOS_POR_SEGUNDO
+    passo = max(1, int(mov.get("segura", 1))) / DESENHOS_POR_SEGUNDO
+    return math.floor(t / passo) * passo
 
 
 def _fade_secundario(mov: dict[str, Any], t: float) -> float:
@@ -453,6 +473,32 @@ def _pregar_pes(mov: dict[str, Any], pose: dict[str, dict[str, float]]) -> None:
         destino = pose.setdefault(osso, dict(PADRAO))
         destino["r"] = r
         destino["sy"] = sy
+
+
+def smear(nome: str, segundos: float) -> float:
+    """Opacidade do arrasto no quadro, de 0 (sem) a SMEAR_MAXIMO (bem rápido).
+
+    Mede quanto os ossos principais giraram entre este desenho e o anterior: é o
+    que separa o gesto rápido (braço varrendo, corpo caindo) do passo macio.
+    """
+    mov = MOVIMENTOS[nome_do_movimento(nome)]
+    dur = float(mov["duracao"])
+    if dur <= 0:
+        return 0.0
+    t = _desenho(mov, _tempo(mov, segundos))
+    antes = _desenho(mov, _tempo(mov, max(0.0, t - 1 / 30)))
+    if antes == t:
+        return 0.0
+    giro = 0.0
+    for osso in OSSOS_SMEAR:
+        quadros = mov["trilhas"].get(osso)
+        if quadros:
+            giro += abs(_valor(quadros, "r", t / dur) - _valor(quadros, "r", antes / dur))
+    velocidade = giro / (1 / 30)                     # graus por segundo
+    if velocidade <= SMEAR_LIMIAR:
+        return 0.0
+    forca = min(1.0, (velocidade - SMEAR_LIMIAR) / SMEAR_LIMIAR)
+    return round(SMEAR_MAXIMO * forca, 3)
 
 
 def rosto(pose: dict[str, dict[str, float]]) -> dict[str, Any]:
@@ -542,6 +588,7 @@ def catalogo(*, persistido: bool = False) -> dict[str, Any]:
                       "braco_d_sup", "braco_d_inf", "perna_e", "perna_d"],
             # o painel (app.js) aplica as mesmas duas regras da pose com estes números
             "animacao": {"desenhos_por_segundo": DESENHOS_POR_SEGUNDO,
+                         "segurados": list(SEGURADOS),
                          "atraso_secundario": ATRASO_SECUNDARIO,
                          "seguidores": {osso: [pai, fator]
                                         for osso, (pai, fator) in SEGUIDORES.items()},
