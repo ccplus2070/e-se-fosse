@@ -214,3 +214,9 @@ Testes: `python -m pip install -r requirements-dev.txt` e `python -m pytest -q t
   `GET eventos?desde=&tipos=` sobre a tabela `evento` (persistente, 30 dias),
   alimentada pela fila, pelas tarefas, pela criação de episódio e pelo ligar do
   servidor; idempotência por `Idempotency-Key` (24 h); banco no esquema 4.
+- **PR 3 — fila persistente e resumo:** cada trabalho fica na tabela `trabalho`
+  com os parâmetros; ao ligar, o que estava rodando vira `interrompido` (com
+  evento) e `POST /api/agente/trabalhos/{id}/repetir` refaz igual. Trava de
+  outro processo responde 423. `GET /api/agente/resumo` responde "como está o
+  estúdio?" numa chamada (saúde, fila, 7 dias, pipeline, gasto, alertas), sem
+  esperar o diagnóstico, que fica em cache de 60 s (`?fresco=true` testa agora).

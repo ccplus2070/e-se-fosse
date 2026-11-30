@@ -30,6 +30,13 @@ def dados_temporarios(tmp_path, monkeypatch):
     for var in [v for v in os.environ if v.startswith("ESTUDIO_")]:
         monkeypatch.delenv(var, raising=False)
     config.garantir_pastas()
+    # fila e cache do diagnóstico são globais: cada teste começa do zero
+    from app.servicos.fila import fila
+    fila._trabalhos.clear()
+    fila._espera.clear()
+    fila._rodando = None
+    from app import agente_api
+    agente_api._cache_diag.update(em=0.0, dados=None, atualizando=False)
     return dados
 
 

@@ -177,3 +177,304 @@ def ver_eventos(desde: int = Query(0, ge=0), limite: int = Query(200, ge=1, le=1
     """Guarde `ultimo` e mande de volta em `desde`. `reiniciado=true` = o banco
     foi trocado e a lista voltou do começo."""
     return eventos.desde(desde, limite, tipos)
+
+
+# --------------------------------------------------------------------------- #
+# Diagnóstico com cache (60 s) — o resumo nunca espera o teste dos provedores
+# --------------------------------------------------------------------------- #
+
+import asyncio as _asyncio  # noqa: E402
+import time as _time  # noqa: E402
+
+_cache_diag: dict[str, Any] = {"em": 0.0, "dados": None, "atualizando": False}
+
+COMO_RESOLVER = {
+    "comfyui": "Abra o ComfyUI (ou o container comfyui) e instale o FLUX.2 [klein] 4B.",
+    "gemini": "O Julio guarda a chave do Gemini em Ajustes › Chaves.",
+    "edge": "Confira a internet do estúdio: o Edge TTS é online.",
+    "voicestudio": "Abra o VoiceStudio ou troque a voz para Edge TTS (só o Julio).",
+    "elevenlabs": "Só com plano pago e chave guardada pelo Julio.",
+    "oauth": "Salve a credencial OAuth como dados/youtube-client.json (Julio).",
+}
+
+
+async def _rodar_diagnostico() -> dict[str, Any]:
+    from .servicos import diagnostico
+    _cache_diag["atualizando"] = True
+    try:
+        dados = await diagnostico.tudo()
+        anterior = _cache_diag["dados"]
+        _cache_diag.update(em=_time.time(), dados=dados)
+        if anterior is not None and _geral(anterior) != _geral(dados):
+            eventos.publicar("diagnostico.mudou", f"Saúde do estúdio: {_geral(dados)}",
+                             "aviso" if _geral(dados) != "ok" else "bom",
+                             dados={"antes": _geral(anterior), "agora": _geral(dados)})
+        return dados
+    finally:
+        _cache_diag["atualizando"] = False
+
+
+def _geral(diag: dict[str, Any]) -> str:
+    escolhidos = [i for g in diag.get("grupos", {}).values() for i in g.get("itens", [])
+                  if g.get("escolhido") and i.get("id") == g.get("escolhido")]
+    if any(i["estado"] == "falta" for i in escolhidos):
+        return "falha"
+    if any(i["estado"] != "ok" for g in diag.get("grupos", {}).values() for i in g.get("itens", [])):
+        return "atencao"
+    return "ok"
+
+
+async def diagnostico_em_cache(fresco: bool = False) -> dict[str, Any] | None:
+    """fresco=True espera o teste; senão devolve o guardado e atualiza por trás."""
+    velho = _time.time() - _cache_diag["em"] > 60
+    if fresco or (_cache_diag["dados"] is None and not _cache_diag["atualizando"] and fresco):
+        return await _rodar_diagnostico()
+    if (velho or _cache_diag["dados"] is None) and not _cache_diag["atualizando"]:
+        _asyncio.create_task(_rodar_diagnostico())
+    return _cache_diag["dados"]
+
+
+class Diagnostico(Resposta):
+    geral: str
+    grupos: dict[str, Any] = {}
+    atualizando: bool = False
+    testado_ha_s: int | None = None
+
+
+@rota.get("/diagnostico", response_model=Diagnostico, operation_id="agente_diagnostico",
+          responses=ERROS, summary="Provedores testados (cache de 60 s)")
+async def diagnostico(fresco: bool = Query(False, description="true = testa agora")) -> dict[str, Any]:
+    """Cada item tem `id`, `estado` (ok|aviso|falta|bloqueado), `detalhe` e
+    `como_resolver`. Chave nunca aparece: só se existe."""
+    dados = await diagnostico_em_cache(fresco)
+    if dados is None:
+        return {"ok": True, "geral": "desconhecido", "grupos": {}, "atualizando": True}
+    grupos = {}
+    for nome, g in dados.get("grupos", {}).items():
+        itens = []
+        for i in g.get("itens", []):
+            estado = "bloqueado" if "licença" in str(i.get("detalhe", "")).lower() and \
+                i.get("estado") != "ok" else i.get("estado")
+            itens.append({**{k: v for k, v in i.items() if k != "gasto"}, "estado": estado,
+                          "como_resolver": COMO_RESOLVER.get(i.get("id", ""), "")})
+        grupos[nome] = {**g, "itens": itens}
+    return {"ok": True, "geral": _geral(dados), "grupos": grupos,
+            "atualizando": bool(_cache_diag["atualizando"]),
+            "testado_ha_s": int(_time.time() - _cache_diag["em"])}
+
+
+# --------------------------------------------------------------------------- #
+# Trabalhos
+# --------------------------------------------------------------------------- #
+
+class Trabalhos(Resposta):
+    trabalhos: list[dict[str, Any]]
+    ativos: int
+
+
+class TrabalhoDetalhe(Resposta):
+    trabalho: dict[str, Any]
+    registro: list[dict[str, Any]] = []
+
+
+def _registro_do(tid: int, linhas: int) -> list[dict[str, Any]]:
+    from .servicos import registro
+    return [l for l in registro.desde(0, 3000)["linhas"] if l["origem"] == f"#{tid}"][-linhas:]
+
+
+def _tarefa_como_trabalho(t: dict[str, Any]) -> dict[str, Any]:
+    return {"id": t["chave"], "tipo": "tarefa", "titulo": t.get("rotulo", t["chave"]),
+            "estado": t["estado"], "episodio_id": t.get("episodio_id"),
+            "criado_em": t.get("inicio"), "terminou_em": t.get("fim"), "erro": t.get("erro", ""),
+            "progresso": 1.0 if t["estado"] == "pronto" else 0.0, "etapas": [], "parametros": {}}
+
+
+@rota.get("/trabalhos", response_model=Trabalhos, operation_id="agente_trabalhos",
+          responses=ERROS, summary="Trabalhos pesados (e tarefas leves com tipo=tarefa)")
+def listar_trabalhos(estado: str = Query("", description="rodando|na_fila|falhou|pronto|cancelado|interrompido"),
+                     tipo: str = Query("", description="producao|desenhista|tarefa"),
+                     limite: int = Query(20, ge=1, le=200)) -> dict[str, Any]:
+    from .servicos import tarefas
+    from .servicos.fila import fila
+    itens = [] if tipo == "tarefa" else fila.listar(200)
+    if tipo in ("", "tarefa"):
+        itens += [_tarefa_como_trabalho(t) for t in tarefas.todas()]
+    if tipo and tipo != "tarefa":
+        itens = [t for t in itens if t.get("tipo") == tipo]
+    if estado:
+        itens = [t for t in itens if t["estado"] == estado]
+    return {"ok": True, "trabalhos": itens[:limite], "ativos": len(fila.ativos())}
+
+
+@rota.get("/trabalhos/{tid}", response_model=TrabalhoDetalhe, operation_id="agente_trabalho",
+          responses=ERROS, summary="Estado de um trabalho, com o fim do registro")
+def ver_trabalho(tid: int, linhas: int = Query(50, ge=1, le=500)) -> dict[str, Any]:
+    from .servicos.fila import fila
+    t = fila.ver(tid)
+    if t is None:
+        raise ErroEstudio(404, "TRABALHO_NAO_EXISTE", f"Trabalho {tid} não existe.",
+                          "Liste com GET /api/agente/trabalhos.")
+    return {"ok": True, "trabalho": t.como_dict(), "registro": _registro_do(tid, linhas)}
+
+
+@rota.post("/trabalhos/{tid}/cancelar", response_model=Resposta, operation_id="agente_cancelar",
+           responses=ERROS, summary="Cancelar um trabalho na fila ou rodando")
+def cancelar(tid: int) -> dict[str, Any]:
+    from .servicos.fila import fila
+    t = fila.ver(tid)
+    if t is None:
+        raise ErroEstudio(404, "TRABALHO_NAO_EXISTE", f"Trabalho {tid} não existe.",
+                          "Liste com GET /api/agente/trabalhos.")
+    if t.estado not in ("na_fila", "rodando"):
+        raise ErroEstudio(409, "JA_TERMINOU", f"O trabalho {tid} já está '{t.estado}'.",
+                          "Nada a cancelar.")
+    return {"ok": True, "cancelado": fila.cancelar(tid)}
+
+
+@rota.post("/trabalhos/{tid}/repetir", status_code=202, response_model=Resposta,
+           operation_id="agente_repetir", responses=ERROS,
+           summary="Repetir com os mesmos parâmetros (falhou, cancelado, interrompido)")
+async def repetir(tid: int, idempotency_key: str | None = Header(None)):
+    from .servicos import trabalhos
+
+    async def fazer():
+        novo = trabalhos.repetir(tid)
+        return 202, {"ok": True, "trabalho": novo.como_dict(), "repete": tid}
+    return await idempotente(idempotency_key, f"repetir:{tid}", {"tid": tid}, fazer)
+
+
+# --------------------------------------------------------------------------- #
+# Resumo: "como está o estúdio?" numa chamada
+# --------------------------------------------------------------------------- #
+
+class Resumo(Resposta):
+    agora: str
+    servidor: dict[str, Any]
+    saude: dict[str, Any]
+    fila: dict[str, Any]
+    agenda_7_dias: dict[str, Any]
+    pipeline: dict[str, Any]
+    gasto_hoje: dict[str, Any]
+    disco: dict[str, Any]
+    alertas: list[dict[str, Any]]
+    ultimo_evento: int
+
+
+def _uma_vez_por_dia(chave: str) -> bool:
+    """True só na primeira vez do dia (para eventos de alerta não repetirem)."""
+    from datetime import date
+    nome = f"alerta:{chave}:{date.today().isoformat()}"
+    with banco.conectar() as con:
+        if con.execute("SELECT 1 FROM meta WHERE chave = ?", (nome,)).fetchone():
+            return False
+        con.execute("INSERT INTO meta (chave, valor) VALUES (?, '1')", (nome,))
+    return True
+
+
+@rota.get("/resumo", response_model=Resumo, operation_id="agente_resumo", responses=ERROS,
+          summary="Saúde, fila, próximos 7 dias, gasto e alertas")
+async def resumo(fresco: bool = Query(False)) -> dict[str, Any]:
+    import os
+    import shutil
+
+    from .servicos import agenda, gastos, imagem_ia, registro, trava
+    from .servicos.fila import fila
+
+    cfg = config.carregar()
+    diag = await diagnostico_em_cache(fresco)
+    alertas: list[dict[str, Any]] = []
+
+    # ------------------------------------------------------------ saúde
+    itens = []
+    if diag:
+        for g in diag.get("grupos", {}).values():
+            for i in g.get("itens", []):
+                if (g.get("escolhido") and i.get("id") == g.get("escolhido")) or \
+                        i.get("id") in ("gemini", "oauth"):
+                    itens.append({"id": i.get("id"), "estado": i.get("estado"),
+                                  "detalhe": i.get("detalhe", "")})
+                    if g.get("escolhido") and i.get("id") == g.get("escolhido") and \
+                            i.get("estado") == "falta":
+                        alertas.append({"codigo": "PROVEDOR_FORA", "nivel": "erro",
+                                        "texto": f"{g.get('titulo')}: {i.get('nome')} fora do ar.",
+                                        "acao": COMO_RESOLVER.get(i.get("id", ""), "")})
+                    if "licença" in str(i.get("detalhe", "")).lower() and i.get("estado") != "ok":
+                        alertas.append({"codigo": "LICENCA_BLOQUEADA", "nivel": "erro",
+                                        "texto": str(i.get("detalhe"))[:200], "regra": 19})
+    saude = {"geral": _geral(diag) if diag else "desconhecido", "itens": itens,
+             "atualizando": bool(_cache_diag["atualizando"])}
+
+    # ------------------------------------------------------------ fila
+    rodando = next((t for t in fila.ativos() if t["estado"] == "rodando"), None)
+    dono = trava.quem_esta_usando()
+    fila_r = {"rodando": ({k: rodando[k] for k in ("id", "titulo", "etapa_atual", "progresso",
+                                                    "episodio_id", "tipo")} if rodando else None),
+              "esperando": sum(1 for t in fila.ativos() if t["estado"] == "na_fila"),
+              "trava": dono if dono and int(dono.get("pid") or 0) != os.getpid() else None}
+
+    # ------------------------------------------------------------ agenda
+    a7 = agenda.fila_7_dias(7)
+    agenda_r = {k: a7[k] for k in ("minimo_dias", "dias_cobertos", "buracos", "regra10", "proximos")}
+    if a7["regra10"] == "violada":
+        alertas.append({"codigo": "FILA_CURTA", "nivel": "aviso",
+                        "texto": f"Só {a7['dias_cobertos']} de 7 dias agendados (regra 10).",
+                        "acao": f"produzir {len(a7['buracos'])} Short(s)", "regra": 10})
+        if _uma_vez_por_dia("agenda.buraco"):
+            eventos.publicar("agenda.buraco", f"Buracos na fila de 7 dias: {', '.join(a7['buracos'])}",
+                             "aviso", dados={"buracos": a7["buracos"]})
+
+    # ------------------------------------------------------------ pipeline
+    with banco.conectar() as con:
+        eps = banco.dics(con.execute("SELECT id, status, youtube_id FROM episodio").fetchall())
+        revisados = {r["episodio_id"] for r in con.execute(
+            "SELECT episodio_id FROM episodio_roteiro").fetchall()}
+        aguardando = con.execute("SELECT COUNT(*) n FROM pedido_publicacao "
+                                 "WHERE estado = 'aguardando_aprovacao'").fetchone()["n"]
+    pipeline = {"rascunho": sum(1 for e in eps if e["status"] == "rascunho" and e["id"] not in revisados),
+                "roteiro_ok": sum(1 for e in eps if e["status"] == "rascunho" and e["id"] in revisados),
+                "pronto": sum(1 for e in eps if e["status"] == "pronto"),
+                "aguardando_aprovacao": aguardando,
+                "publicado": sum(1 for e in eps if e["youtube_id"] or e["status"] == "publicado")}
+    if aguardando:
+        alertas.append({"codigo": "APROVACAO_PENDENTE", "nivel": "info",
+                        "texto": f"{aguardando} pedido(s) de publicação esperando o Julio aprovar."})
+
+    # ------------------------------------------------------------ gasto
+    g = imagem_ia.gasto_total()
+    teto = gastos.teto_do_dia()
+    gasto_r = {"usd": g.get("hoje_usd", 0.0), "teto_usd": teto, "imagens_pagas": g["hoje"],
+               "limite_imagens": int(cfg["imagem"].get("limite_diario_gemini") or 0)}
+    if teto > 0 and gasto_r["usd"] >= teto:
+        alertas.append({"codigo": "TETO_ATINGIDO", "nivel": "erro", "regra": 19,
+                        "texto": f"Teto de gasto do dia atingido: US$ {gasto_r['usd']:.2f} de US$ {teto:.2f}."})
+        if _uma_vez_por_dia("gasto.teto_atingido"):
+            eventos.publicar("gasto.teto_atingido", alertas[-1]["texto"], "erro", dados=gasto_r)
+    elif teto > 0 and gasto_r["usd"] >= 0.8 * teto:
+        alertas.append({"codigo": "TETO_80", "nivel": "aviso",
+                        "texto": f"Gasto do dia em {100 * gasto_r['usd'] / teto:.0f}% do teto."})
+        if _uma_vez_por_dia("gasto.teto_80"):
+            eventos.publicar("gasto.teto_80", alertas[-1]["texto"], "aviso", dados=gasto_r)
+
+    # ------------------------------------------------------------ falhas, disco, config
+    from datetime import datetime, timedelta, timezone
+    limite_falha = (datetime.now(timezone.utc) - timedelta(hours=24)).isoformat(timespec="seconds")
+    for t in fila.listar(50):
+        if t["estado"] == "falhou" and (t.get("terminou_em") or "") >= limite_falha:
+            alertas.append({"codigo": "TRABALHO_FALHOU", "nivel": "erro", "trabalho_id": t["id"],
+                            "texto": f"“{t['titulo']}” falhou: {t.get('erro', '')[:120]}",
+                            "acao": f"repetir {t['id']}"})
+    livre = round(shutil.disk_usage(config.DADOS).free / 2**30, 1)
+    if livre < 15:
+        alertas.append({"codigo": "DISCO_POUCO", "nivel": "aviso", "texto": f"Só {livre} GB livres."})
+    if cfg["voz"].get("provedor") != "edge" or cfg["imagem"].get("provedor") != "comfyui":
+        alertas.append({"codigo": "CONFIG_DIVERGENTE", "nivel": "info",
+                        "texto": "Ajustes diferentes das decisões do Julio (voz Edge, desenho ComfyUI)."})
+
+    return {"ok": True, "agora": eventos.agora_iso(),
+            "servidor": {"modo": "notebook" if os.environ.get("ESTUDIO_DENTRO_DOCKER") == "1" else "local",
+                         "versao": f"{VERSAO_APP}+{_git_curto()}".rstrip("+"),
+                         "no_ar_desde": registro.INICIO.astimezone().isoformat(timespec="seconds"),
+                         "boot_id": eventos.BOOT_ID},
+            "saude": saude, "fila": fila_r, "agenda_7_dias": agenda_r, "pipeline": pipeline,
+            "gasto_hoje": gasto_r, "disco": {"livre_gb": livre}, "alertas": alertas,
+            "ultimo_evento": eventos.ultimo()}

@@ -38,8 +38,10 @@ def _iniciar() -> None:
     config.garantir_pastas()
     banco.iniciar()
     from .servicos import eventos
+    from .servicos.fila import fila
     eventos.limpar()
     eventos.publicar("servidor.ligou", "Estúdio ligado.", "bom", dados={"boot_id": eventos.BOOT_ID})
+    fila.recuperar()      # o que estava rodando quando o servidor caiu vira "interrompido"
     migrado = config.migrar()
     if migrado:
         texto = (f"Ajustes migrados para a versão {migrado['para']} "
@@ -259,26 +261,9 @@ class PedidoProducao(BaseModel):
 @app.post("/api/episodios/{eid}/produzir")
 async def produzir_episodio(eid: int, p: PedidoProducao) -> dict:
     """Põe o episódio na fila e devolve o trabalho para acompanhar."""
-    from .servicos import producao
-    from .servicos.fila import fila
-
-    with banco.conectar() as con:
-        linha = con.execute("SELECT * FROM episodio WHERE id = ?", (eid,)).fetchone()
-    if linha is None:
-        raise HTTPException(404, "Episódio não encontrado.")
-    ep = dict(linha)
-
-    for t in fila.ativos():
-        if t["episodio_id"] == eid:
-            return {"ja_na_fila": True, **t}
-
-    trabalho = fila.novo(ep["titulo"] or ep["tema"], episodio_id=eid)
-
-    async def tarefa(t):
-        return await producao.produzir_episodio(t, eid, rascunho=p.rascunho, longo=p.longo)
-
-    fila.enfileirar(trabalho, tarefa)
-    return trabalho.como_dict()
+    from .servicos import trabalhos
+    t, ja = trabalhos.pedir_producao(eid, p.rascunho, p.longo)
+    return {"ja_na_fila": True, **t.como_dict()} if ja else t.como_dict()
 
 
 @app.get("/api/trabalhos")
@@ -373,32 +358,10 @@ def _roteiro_e_pasta(eid: int) -> tuple[dict, Path]:
 
 @app.post("/api/episodios/{eid}/desenhar")
 async def chamar_desenhista(eid: int, p: PedidoDesenho) -> dict:
-    """NOVO. Põe o Desenhista na fila: folhas do elenco e 1 desenho por
+    """Põe o Desenhista na fila: folhas do elenco e 1 desenho por
     personagem por cena, no ComfyUI, com autoconferência e redesenho."""
-    import asyncio
-
-    from .servicos import desenhista, producao
-    from .servicos.fila import fila
-
-    roteiro, pasta = _roteiro_e_pasta(eid)
-    trabalho = fila.novo(f"Desenhista: {roteiro.get('titulo', eid)}",
-                         etapas=[("desenhista", "Desenhista")], episodio_id=eid)
-
-    async def tarefa(t):
-        fila.comecar(t, "desenhista", "planejando os desenhos")
-        por_nome = {x["nome"]: x for x in producao._elenco()}
-
-        def andou(feitos: int, total: int, nome: str) -> None:
-            fila.andar(t, "desenhista", feitos / max(1, total), f"{nome} ({feitos}/{total})")
-
-        laudo = await asyncio.to_thread(desenhista.desenhar_episodio, roteiro, por_nome, pasta,
-                                        eid, p.rascunho, andou, p.refazer)
-        fila.terminar(t, "desenhista", f"{laudo['aprovadas']} de {laudo['total']} aprovadas")
-        return {"aprovadas": laudo["aprovadas"], "total": laudo["total"],
-                "reprovadas": laudo["reprovadas"], "gasto_gemini_usd": laudo["gasto_gemini_usd"]}
-
-    fila.enfileirar(trabalho, tarefa)
-    return trabalho.como_dict()
+    from .servicos import trabalhos
+    return trabalhos.pedir_desenhista(eid, p.rascunho, p.refazer).como_dict()
 
 
 @app.get("/api/episodios/{eid}/desenhos")
