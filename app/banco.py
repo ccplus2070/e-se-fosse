@@ -103,7 +103,16 @@ def conectar() -> Iterator[sqlite3.Connection]:
 
 # Esquema 4 (API do agente): eventos persistentes, idempotência, checkpoints
 # humanos, pedidos de publicação, métricas e a tabela trabalho usada de verdade.
-ESQUEMA_VERSAO = 7
+ESQUEMA_VERSAO = 8
+
+ESQUEMA_8 = """
+CREATE TABLE IF NOT EXISTS movimento_arte (
+    personagem TEXT NOT NULL,
+    movimento TEXT NOT NULL REFERENCES movimento(chave),
+    definicao_json TEXT NOT NULL,
+    PRIMARY KEY (personagem, movimento)
+);
+"""
 
 ESQUEMA_6 = """
 CREATE TABLE IF NOT EXISTS movimento (
@@ -206,7 +215,7 @@ _COLUNAS_PERSONAGEM = {
 
 
 def _migrar(con: sqlite3.Connection) -> None:
-    con.executescript(ESQUEMA_4 + ESQUEMA_6)
+    con.executescript(ESQUEMA_4 + ESQUEMA_6 + ESQUEMA_8)
     for tabela, colunas in (("trabalho", _COLUNAS_TRABALHO), ("personagem", _COLUNAS_PERSONAGEM)):
         existentes = {r["name"] for r in con.execute(f"PRAGMA table_info({tabela})").fetchall()}
         for coluna, tipo in colunas.items():

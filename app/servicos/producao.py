@@ -153,7 +153,7 @@ async def _produzir_episodio(t: Trabalho, episodio_id: int, *,
     usados = sorted({p["nome"] for c in roteiro["cenas"] for p in c.get("personagens", [])})
     faltando = []
     from . import elenco_dinamico
-    from .vetor import escolha
+    from .vetor import escolha, movimento_arte
     vetoriais = {n for n, tipo in escolha.tipos().items() if tipo == "vetor"}
     for nome in usados:
         if nome in vetoriais:          # vetor: o esqueleto anima, não há kit de imagens
@@ -208,6 +208,8 @@ async def _produzir_episodio(t: Trabalho, episodio_id: int, *,
                 exps += [f"{nome} {e}" for e in r["novas"]]
             except Exception as erro:          # sem a expressão, usa a mais parecida
                 fila.andar(t, "cenarios", 0.9, f"{nome}: {str(erro)[:60]}")
+        fila.andar(t, "cenarios", 0.95, "movimentos")
+        gestos = await asyncio.to_thread(movimento_arte.preparar, roteiro, vetoriais_agora, episodio_id)
     finally:
         imagem_ia.RENDER_FINAL.reset(marca)
     partes = []
@@ -223,6 +225,10 @@ async def _produzir_episodio(t: Trabalho, episodio_id: int, *,
         partes.append(f"{len(obj['erros'])} objeto(s) sem desenho")
     if exps:
         partes.append(f"expressões novas: {', '.join(exps)}")
+    if gestos["novos"]:
+        partes.append(f"movimentos com arte nova: {', '.join(gestos['novos'])}")
+    if gestos["erros"]:
+        partes.append(f"{len(gestos['erros'])} movimento(s) com arte original")
     fila.terminar(t, "cenarios", " · ".join(partes))
 
     # ------------------------------------- Desenhos de cada cena (Desenhista)

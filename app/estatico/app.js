@@ -2204,7 +2204,7 @@ ACOES['guardar-chave'] = async (b) => {
 // Desenho vetorial: tocador "animação de site" (mesmos quadros-chave do vídeo)
 // =========================================================================
 
-const VETOR = { catalogo: null, info: {} };
+const VETOR = { catalogo: null };
 
 function suavizar(nome, p) {
   p = Math.max(0, Math.min(1, p));
@@ -2241,8 +2241,7 @@ function poseVetor(nome, segundos) {
 
 async function carregarVetor(nome) {
   if (!VETOR.catalogo) VETOR.catalogo = await api('/vetor/movimentos');
-  if (!VETOR.info[nome]) VETOR.info[nome] = await api(`/vetor/personagens/${encodeURIComponent(nome)}`);
-  return VETOR.info[nome];
+  return api(`/vetor/personagens/${encodeURIComponent(nome)}`);
 }
 
 // Monta o SVG com um <g> por osso e anima com requestAnimationFrame.
@@ -2291,6 +2290,9 @@ function tocadorArte(caixa, info, estado) {
   caixa.innerHTML = `<svg viewBox="${vx} ${vy} ${vw} ${vh}" style="width:100%;height:100%" aria-label="${esc(info.nome)} animado">${a.corpo}</svg>`;
   const ossos = Object.fromEntries([...caixa.querySelectorAll('[data-osso]')].map((n) => [n.dataset.osso, n]));
   const alvoCabeca = caixa.querySelector('[data-cabeca]');
+  const alvoBraco = ossos.braco_d_sup;
+  const bracoOriginal = alvoBraco.innerHTML;
+  let bracoAtual = bracoOriginal;
   const giroBraco = (lado, r) => {
     let fora = lado === 'e' ? r : -r;
     if (fora < -R.braco_max_dentro) fora = -R.braco_max_dentro;
@@ -2302,8 +2304,17 @@ function tocadorArte(caixa, info, estado) {
   let rodando = true;
   const quadro = (agora) => {
     if (!rodando || !caixa.isConnected) return;
-    const s = (agora - inicio) / 1000;
+    const s = (agora - (estado.inicioMovimento ?? inicio)) / 1000;
     const pose = poseVetor(estado.movimento, s);
+    const variante = a.bracos_por_movimento?.[estado.movimento];
+    const progresso = s / VETOR.catalogo.movimentos[estado.movimento].duracao;
+    const braco = variante && progresso < variante.fim
+      ? variante.quadros.filter((q) => q.t <= progresso).at(-1)?.svg : null;
+    const desenhoBraco = braco || bracoOriginal;
+    if (desenhoBraco !== bracoAtual) {
+      bracoAtual = desenhoBraco;
+      alvoBraco.innerHTML = desenhoBraco;
+    }
     for (const [osso, no] of Object.entries(ossos)) {
       const [px, py] = a.pivos[osso] || [0, 0];
       const v = { ...PADRAO_POSE, ...(pose[osso] || {}) };
@@ -2347,7 +2358,10 @@ async function abrirVetor(nome) {
       </section>
     </div>`;
   const parar = (info.arte ? tocadorArte : tocadorVetor)($('#vetor-palco'), info, estado);
-  $('#vt-mov').onchange = (e) => { estado.movimento = e.target.value; };
+  $('#vt-mov').onchange = (e) => {
+    estado.movimento = e.target.value;
+    estado.inicioMovimento = performance.now();
+  };
   $('#vt-exp').onchange = (e) => { estado.expressao = e.target.value; };
   $('#vt-fala').onchange = (e) => { estado.falando = e.target.checked; };
   GAVETA.relogio = null;

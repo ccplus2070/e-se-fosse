@@ -368,9 +368,11 @@ def pose(nome: str, segundos: float) -> dict[str, dict[str, float]]:
 def catalogo(*, persistido: bool = False) -> dict[str, Any]:
     """O que o painel e o agente leem (GET /api/vetor/movimentos)."""
     from ... import banco
+    from . import movimento_arte
 
     cadastrados = banco.listar_movimentos() if persistido else {}
     return {"movimentos": {chave: cadastrados.get(chave, mov) for chave, mov in MOVIMENTOS.items()},
+            "variantes_arte": movimento_arte.listar() if persistido else [],
             "apelidos": APELIDOS,
             "ossos": ["raiz", "tronco", "cabeca", "braco_e_sup", "braco_e_inf",
                       "braco_d_sup", "braco_d_inf", "perna_e", "perna_d"]}

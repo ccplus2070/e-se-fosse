@@ -110,6 +110,11 @@ O que muda para você:
   recebe `personagem`, `movimento`, `inicio` e `fim` de 0 a 1 na cena,
   `dx`/`dy` opcionais em frações do quadro, `objeto` na mão e
   `manter_pose` para sustentar o final. Atores diferentes podem agir juntos.
+  Em `apontar` ou `acenar`, a produção pode gerar posições da mão com o braço
+  e a manga quando o personagem já tem as peças da arte original e a ação deixa
+  a mão livre. O gerador usa os provedores configurados em Ajustes. A biblioteca
+  salva os quadros vetorizados por personagem e movimento para reaproveitar em
+  outros episódios. Consulte `variantes_arte_movimentos` em `biblioteca`.
   Em `cenas[].objetos_cena`, declare o `objeto` da biblioteca, o intervalo
   e a posição inicial `x`/`y` e final `x_final`/`y_final`.
   A posição é medida pelo centro horizontal e pela base do objeto. `giro`,

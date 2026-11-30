@@ -133,6 +133,14 @@ def _giro(p: dict[str, float], px: float, py: float, k: float) -> str:
 EXPRESSOES_PAINEL = ("neutro", "feliz", "panico", "surpresa", "bravo", "triste")
 
 
+def encaixar_braco(original: dict, variante: dict) -> str:
+    px, py = original["junta"]
+    ox, oy = variante["ombro"]
+    escala = (original["y"] + original["h"] - py) / max(1, variante["h"] - oy)
+    return (f'<g transform="translate({px},{py}) scale({escala:.4f}) translate({-ox},{-oy})">'
+            f'{variante["svg"]}</g>')
+
+
 def info(boneco: dict[str, Any]) -> dict[str, Any]:
     """O que a prévia animada do painel usa: o boneco montado uma vez (um <g data-osso> por osso,
     pivôs e regras de giro) + as cabeças. O navegador só troca as transformações, com a mesma conta
@@ -175,7 +183,8 @@ def info(boneco: dict[str, Any]) -> dict[str, Any]:
 def svg(boneco: dict[str, Any], pose: dict[str, dict[str, float]], expressao: str = "neutro",
         boca: str | None = None, objeto: dict[str, Any] | None = None,
         efeito: tuple[str, float] | None = None,
-        soltura: tuple[dict, float] | None = None) -> str:
+        soltura: tuple[dict, float] | None = None,
+        braco_alternativo: dict | None = None) -> str:
     """O quadro do boneco. `objeto` (objetos.carregar) vai na mão direita da tela e gira com o
     braço; `efeito` = (nome, p) de efeitos.py, desenhado por cima, na âncora do efeito."""
     k = boneco["escala"]
@@ -229,7 +238,11 @@ def svg(boneco: dict[str, Any], pose: dict[str, dict[str, float]], expressao: st
             objeto_caindo = (f'<g transform="translate(0,{queda:.2f})"><g transform="'
                              f'{_giro(pose_solta, px, py, k)}">{na_mao}</g></g>')
             na_mao = ""
-        tronco += f'<g transform="{_giro(giro, d["junta"][0], d["junta"][1], k)}">{peca(d)}{na_mao}</g>'
+        px, py = d["junta"]
+        desenho = peca(d)
+        if braco_alternativo is not None and lado == "d" and not objeto:
+            desenho = encaixar_braco(d, braco_alternativo)
+        tronco += f'<g transform="{_giro(giro, px, py, k)}">{desenho}{na_mao}</g>'
     tronco += objeto_caindo
     c = boneco["cabecas"][cabeca_para(boneco, expressao, boca)]
     px, py = boneco["pescoco"]
