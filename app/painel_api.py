@@ -1013,3 +1013,9 @@ async def tiktok_enviar(eid: int) -> dict:
 def tiktok_legenda(eid: int) -> dict:
     from .servicos import tiktok
     return {"legenda": tiktok.legenda(eid)}
+
+
+@rota.get("/tiktok/estatisticas")
+async def tiktok_estatisticas() -> dict:
+    from .servicos import tiktok
+    return await asyncio.to_thread(tiktok.estatisticas)
