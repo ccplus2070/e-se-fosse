@@ -85,7 +85,17 @@ def _montar(slug: str, pasta: Path) -> dict[str, Any] | None:
     altura = pes - topo
     lado = altura * FOLGA
     falas = sorted(k for k in cabecas if k.startswith("falando"))
+    neutra = cabecas.get(cab["expressoes"]["neutro"]) or next(iter(cabecas.values()))
+    pescoco = cab.get("pescoco") or roupa["pescoco"]
+    # onde cada efeito nasce (unidades da arte) e a mão direita (da tela), que segura o objeto
+    ancoras = {"cabeca": [neutra["x"] + neutra["w"] / 2, neutra["y"] + neutra["h"] * 0.45],
+               "acima": [neutra["x"] + neutra["w"] / 2, topo - 0.06 * altura],
+               "corpo": [cx, (float(pescoco[1]) + quadril_y) / 2],
+               "pes": [cx, float(pes) - 0.02 * altura]}
+    bd = bracos["d"]
+    mao_d = [bd["x"] + bd["w"] / 2, bd["y"] + bd["h"] * 0.92]
     return {"slug": slug, "cabecas": cabecas, "expressoes": cab["expressoes"], "falas": falas,
+            "altura": float(altura), "ancoras": ancoras, "mao_d": mao_d,
             "pescoco": cab.get("pescoco") or roupa["pescoco"], "bracos": bracos, "roupa": roupa,
             "pernas": pernas, "quadril": (cx, quadril_y), "escala": altura / ALTURA_ESQUELETO,
             # mesma folga do esqueleto simplificado: pés a ~92% da altura, centrado no pescoço
@@ -162,7 +172,10 @@ def info(boneco: dict[str, Any]) -> dict[str, Any]:
 
 
 def svg(boneco: dict[str, Any], pose: dict[str, dict[str, float]], expressao: str = "neutro",
-        boca: str | None = None) -> str:
+        boca: str | None = None, objeto: dict[str, Any] | None = None,
+        efeito: tuple[str, float] | None = None) -> str:
+    """O quadro do boneco. `objeto` (objetos.carregar) vai na mão direita da tela e gira com o
+    braço; `efeito` = (nome, p) de efeitos.py, desenhado por cima, na âncora do efeito."""
     k = boneco["escala"]
     hx, hy = boneco["quadril"]
 
@@ -192,11 +205,24 @@ def svg(boneco: dict[str, Any], pose: dict[str, dict[str, float]], expressao: st
         d = boneco["bracos"][lado]
         sup, inf = pose.get(f"braco_{lado}_sup", {}), pose.get(f"braco_{lado}_inf", {})
         giro = {**sup, "r": angulo_braco(lado, sup.get("r", 0) + PARTE_DO_ANTEBRACO * inf.get("r", 0))}
-        tronco += f'<g transform="{_giro(giro, d["junta"][0], d["junta"][1], k)}">{peca(d)}</g>'
+        na_mao = ""
+        if objeto and lado == "d":
+            mx, my = boneco["mao_d"]
+            s = objeto["tamanho"] * boneco["altura"] / max(objeto["w"], objeto["h"])
+            na_mao = (f'<g transform="translate({mx:.1f},{my:.1f}) scale({s:.4f}) '
+                      f'translate({-objeto["w"] / 2:.1f},{-objeto["h"] / 2:.1f})">{objeto["svg"]}</g>')
+        tronco += f'<g transform="{_giro(giro, d["junta"][0], d["junta"][1], k)}">{peca(d)}{na_mao}</g>'
     c = boneco["cabecas"][cabeca_para(boneco, expressao, boca)]
     px, py = boneco["pescoco"]
     tronco += g("cabeca", px, py, f'<g transform="translate({c["x"]},{c["y"] - c.get("dy", 0)})">{c["svg"]}</g>')
-    corpo = g("raiz", hx, hy, pernas + g("tronco", hx, hy, tronco))
+    camada_efeito = ""
+    if efeito:
+        from . import efeitos
+        nome_ef, p_ef = efeito
+        if nome_ef in efeitos.EFEITOS:
+            ax, ay = boneco["ancoras"][efeitos.EFEITOS[nome_ef]["ancora"]]
+            camada_efeito = efeitos.desenhar(nome_ef, p_ef, ax, ay, boneco["altura"])
+    corpo = g("raiz", hx, hy, pernas + g("tronco", hx, hy, tronco) + camada_efeito)
     x, y, w, h = boneco["viewbox"]
     return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="{x:.1f} {y:.1f} {w:.1f} {h:.1f}" '
             f'width="{w:.0f}" height="{h:.0f}">{corpo}</svg>')

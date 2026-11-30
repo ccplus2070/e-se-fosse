@@ -10,7 +10,8 @@ roteiro_escrito,roteiro_salvo,arquivado} · conformidade.reprovada ·
 checkpoint.{pendente,aprovado,reprovado} · publicacao.{pedida,aprovada,
 reprovada,enviada,falhou,invalidada} · gasto.{teto_80,teto_atingido} ·
 diagnostico.mudou · radar.coletado · ajustes.{alterado,migrados} · agenda.buraco ·
-arte.vetorizada · cenario.criado · personagem.{vetorizado,precisa_axila}
+arte.vetorizada · cenario.criado · objeto.criado · expressao.criada ·
+personagem.{vetorizado,precisa_axila}
 """
 from __future__ import annotations
 

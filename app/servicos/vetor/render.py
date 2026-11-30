@@ -32,13 +32,17 @@ def _transformar(pivo: tuple[float, float], p: dict[str, float]) -> str:
 
 
 def svg(nome: str, movimento: str = "parado", segundos: float = 0.0, expressao: str = "neutro",
-        boca: str | None = None, piscando: bool = False, pose_extra: dict | None = None) -> str:
+        boca: str | None = None, piscando: bool = False, pose_extra: dict | None = None,
+        objeto: str | None = None, efeito: tuple[str, float] | None = None) -> str:
+    """`objeto`: id da biblioteca de objetos (na mão); `efeito`: (nome, p) da biblioteca de efeitos.
+    Os dois só no boneco da arte original."""
     pose = movimentos.pose(movimento, segundos)
     for osso, extra in (pose_extra or {}).items():
         pose.setdefault(osso, {}).update(extra)
     boneco = boneco_da_arte(nome)
     if boneco is not None:              # arte original vetorizada (traço do canal) vence o simplificado
-        return boneco_arte.svg(boneco, pose, expressao, boca)
+        from . import objetos
+        return boneco_arte.svg(boneco, pose, expressao, boca, objetos.carregar(objeto), efeito)
     s = personagens.spec(nome)
     if s is None:
         raise KeyError(f"{nome} não tem versão vetorial")
@@ -67,15 +71,18 @@ _LIMITE = 3000
 
 
 def imagem(nome: str, movimento: str = "parado", segundos: float = 0.0, expressao: str = "neutro",
-           boca: str | None = None, piscando: bool = False, altura: int = 760) -> Image.Image:
+           boca: str | None = None, piscando: bool = False, altura: int = 760,
+           objeto: str | None = None, efeito: tuple[str, float] | None = None) -> Image.Image:
     """PNG RGBA da pose, no tamanho pedido (cache por quadro de 1/30 s)."""
     import resvg_py
+    efeito = (efeito[0], round(efeito[1] * 30) / 30) if efeito else None
     chave = (nome, movimentos.nome_do_movimento(movimento), round(segundos * FPS_CACHE),
-             expressao, boca, piscando, altura)
+             expressao, boca, piscando, altura, objeto, efeito)
     if chave in _cache:
         _cache.move_to_end(chave)
         return _cache[chave]
-    texto = svg(nome, movimento, round(segundos * FPS_CACHE) / FPS_CACHE, expressao, boca, piscando)
+    texto = svg(nome, movimento, round(segundos * FPS_CACHE) / FPS_CACHE, expressao, boca, piscando,
+                objeto=objeto, efeito=efeito)
     png = resvg_py.svg_to_bytes(svg_string=texto, height=altura)
     img = Image.open(io.BytesIO(bytes(png))).convert("RGBA")
     _cache[chave] = img
@@ -100,10 +107,12 @@ def piscando(nome: str, t: float) -> bool:
 
 
 def quadro_do_ator(nome: str, movimento: str, segundos: float, t: float, expressao: str,
-                   falando: bool, altura: int = 760) -> Image.Image:
-    """O que a montagem chama: pose + piscar + boca, prontos."""
+                   falando: bool, altura: int = 760, objeto: str | None = None,
+                   efeito: tuple[str, float] | None = None) -> Image.Image:
+    """O que a montagem chama: pose + piscar + boca (+ objeto na mão e efeito), prontos."""
     boca = boca_falando(t) if falando else None
-    return imagem(nome, movimento, segundos, expressao, boca, piscando(nome, t), altura)
+    return imagem(nome, movimento, segundos, expressao, boca, piscando(nome, t), altura,
+                  objeto=objeto, efeito=efeito)
 
 
 def info(nome: str) -> dict[str, Any]:

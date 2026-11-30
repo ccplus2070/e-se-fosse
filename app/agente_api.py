@@ -1165,9 +1165,11 @@ def vetor() -> dict[str, Any]:
     """`acao_visual` do roteiro e o diretor de cena escolhem o movimento; o
     nome passa por `apelidos` (mastigar → comer). Quem é vetor não gasta
     imagem: o Desenhista pula esse personagem."""
-    from .servicos.vetor import escolha, movimentos, personagens as vp, render
+    from .servicos.vetor import efeitos, escolha, movimentos, objetos, personagens as vp, render
     tipos = escolha.tipos()
     return {"ok": True,
+            # bibliotecas que o roteiro usa em cada fala: "objeto" (na mão) e "efeito" (animado)
+            "objetos": objetos.prontos(), "efeitos": list(efeitos.EFEITOS),
             "personagens": [{"nome": n, "origem": (vp.spec(n) or {}).get("origem"),
                              "em_uso": tipos.get(n) == "vetor",
                              # "arte original": boneco com as peças da arte do canal (vetor/boneco_arte.py);

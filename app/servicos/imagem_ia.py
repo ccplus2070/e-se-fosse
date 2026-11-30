@@ -257,6 +257,9 @@ KIT_VETOR = {
     "feliz": f"standing still, front view, huge happy open smile. {BRACOS_SOLTOS}",
     "panico": f"standing still, front view, panicking face, mouth wide open, sweat drops. {BRACOS_SOLTOS}",
     "surpresa": f"standing still, front view, surprised face, eyes wide, eyebrows up. {BRACOS_SOLTOS}",
+    "triste": f"standing still, front view, sad face, mouth curved down, teary eyes. {BRACOS_SOLTOS}",
+    "bravo": f"standing still, front view, angry face, frowning hard, gritted teeth. {BRACOS_SOLTOS}",
+    "empolgado": f"standing still, front view, super excited face, sparkling eyes, huge grin. {BRACOS_SOLTOS}",
 }
 
 

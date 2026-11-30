@@ -101,6 +101,104 @@ def test_personagem_novo_vira_boneco_vetor_sozinho():
     assert escolha.tipos()["Zeca"] == "vetor" and render.boneco_da_arte("Zeca") is not None
 
 
+def _banana(prompt: str) -> Image.Image:
+    from PIL import ImageDraw
+    im = Image.new("RGBA", (300, 300), (0, 0, 0, 0))
+    ImageDraw.Draw(im).ellipse((60, 100, 240, 200), fill=(250, 220, 60, 255), outline=(0, 0, 0, 255), width=8)
+    return im
+
+
+def test_objeto_novo_entra_na_biblioteca_e_vai_na_mao_do_boneco():
+    import xml.etree.ElementTree as ET
+
+    from app.servicos.vetor import objetos, render
+    banco.iniciar()
+    r = {"titulo": "x", "cenas": [{"id": 1, "cenario": "rua", "falas": [
+        {"personagem": "Zeca", "texto": "Quer banana?", "objeto": "Banana Grande"}]}],
+         "novos_objetos": [{"id": "Banana Grande", "nome": "Banana", "descricao": "a big yellow banana",
+                            "tamanho": "grande"}]}
+    roteirista.conferir(r, {"Zeca"})
+    assert r["cenas"][0]["falas"][0]["objeto"] == "banana-grande"
+    pedidos = []
+    feito = elenco_dinamico.preparar_objetos(r, 3, lambda id_: pedidos.append(id_) or objetos.criar(id_, _banana))
+    assert feito["novos"] == ["banana-grande"] and feito["desenhados"] == ["banana-grande"] and pedidos
+    assert objetos.prontos() == ["banana-grande"] and objetos.catalogo()["banana-grande"]["episodio"] == 3
+    assert elenco_dinamico.preparar_objetos(r, 4, lambda id_: pedidos.append(id_))["desenhados"] == []  # reaproveita
+    o = objetos.carregar("banana-grande")
+    assert o and o["tamanho"] == objetos.TAMANHOS["grande"]
+    _cadastrar("Zeca", boneco_com_bracos())
+    elenco_dinamico.vetorizar_personagem("Zeca")
+    sem = render.svg("Zeca", "comer", 0.4)
+    com = render.svg("Zeca", "comer", 0.4, objeto="banana-grande")
+    ET.fromstring(com)
+    assert len(com) > len(sem) and o["svg"][:60] in com                    # o objeto está no desenho
+    from app.servicos import banco_imagens
+    itens = banco_imagens.consultar(categoria="objeto na mão")["itens"]
+    assert [i["nome"] for i in itens] == ["Banana"]
+
+
+def test_roteiro_limpa_objeto_e_efeito_que_nao_existem():
+    r = {"titulo": "x", "cenas": [{"id": 1, "cenario": "rua", "falas": [
+        {"personagem": "Léo", "texto": "Explodiu!", "efeito": "explosão", "objeto": "disco-voador"},
+        {"personagem": "Léo", "texto": "Hã?", "efeito": "arco-iris"}]}]}
+    rel = roteirista.conferir(r, {"Léo"})
+    f1, f2 = r["cenas"][0]["falas"]
+    assert f1["efeito"] == "explosao" and "objeto" not in f1 and "efeito" not in f2
+    assert any("disco-voador" in a for a in rel["avisos"]) and any("arco-iris" in a for a in rel["avisos"])
+
+
+def test_efeitos_animados_tempo_e_desenho_valido():
+    import xml.etree.ElementTree as ET
+
+    from app.servicos.vetor import efeitos
+    assert efeitos.progresso("explosao", 0.45) == 0.5 and efeitos.progresso("explosao", 2) is None   # único
+    assert 0 <= efeitos.progresso("suor", 5.0) < 1                                                   # repete
+    assert efeitos.nome_do_efeito("Tonto") == "estrelas" and efeitos.nome_do_efeito("nada") is None
+    for nome in efeitos.EFEITOS:
+        for p in (0, 0.3, 0.7, 1):
+            ET.fromstring(f'<svg xmlns="http://www.w3.org/2000/svg">{efeitos.desenhar(nome, p, 10, 20, 500)}</svg>')
+        ET.fromstring(efeitos.previa_svg(nome))
+
+
+def test_montagem_acha_objeto_e_efeito_da_fala():
+    from app.servicos import produtor
+    cena = {"falas": [{"personagem": "Léo", "texto": "Oi", "objeto": "banana"},
+                      {"personagem": "Mel", "texto": "Bum!", "efeito": "explosao"}]}
+    bloco = {"falas": [{"personagem": "Léo", "texto": "Oi", "inicio": 1.0, "fim": 2.0},
+                       {"personagem": "Mel", "texto": "Bum!", "inicio": 2.0, "fim": 3.0}]}
+    assert produtor.objeto_na_cena(cena, "Léo") == "banana" and produtor.objeto_na_cena(cena, "Mel") is None
+    nome, p = produtor.efeito_agora(cena, bloco, bloco["falas"][1], 2.45)
+    assert nome == "explosao" and abs(p - 0.5) < 1e-9
+    assert produtor.efeito_agora(cena, bloco, bloco["falas"][1], 4.0) is None          # já acabou
+    assert produtor.efeito_agora(cena, bloco, bloco["falas"][0], 1.5) is None          # fala sem efeito
+
+
+def test_expressao_que_falta_e_desenhada_so_ela_e_entra_no_boneco():
+    from app.servicos.produtor import apelido
+    from app.servicos.vetor import arte, boneco_arte
+    _cadastrar("Zeca", boneco_com_bracos())
+    arte.vetorizar_cabecas(apelido("Zeca"))
+    pasta = config.PERSONAGENS / apelido("Zeca")
+    boneco_com_bracos().save(pasta / "referencia.png")
+    r = {"titulo": "x", "quadro0": {"personagem": "Zeca", "emocao": "panico"},
+         "cenas": [{"id": 1, "personagens": [{"nome": "Zeca", "emocao": "bravo"}],
+                    "falas": [{"personagem": "Zeca", "texto": "Grr", "emocao": "bravo"}]}]}
+    faltam = elenco_dinamico.expressoes_faltando(r, {"Zeca"})
+    assert faltam == {"Zeca": ["bravo", "panico"]}
+    assert elenco_dinamico.expressoes_faltando(r, set()) == {}                      # só para quem é vetor
+    chamadas = []
+
+    def kit(ficha, pasta_, poses, bocas, forcar, textos):                         # o mesmo corpo, rosto novo
+        chamadas.append(poses)
+        for e in poses:
+            boneco_com_bracos().save(pasta_ / f"{e}-A.png")
+    feito = elenco_dinamico.gerar_expressoes("Zeca", ["bravo"], kit)
+    assert chamadas == [("bravo",)] and feito["novas"] == ["bravo"]
+    man = arte.carregar(apelido("Zeca"))
+    assert man["expressoes"]["bravo"] == "bravo-A" and man["expressoes"]["neutro"] == "neutro-A"   # não refez as outras
+    assert elenco_dinamico.expressoes_faltando(r, {"Zeca"}) == {"Zeca": ["panico"]}
+
+
 def test_sem_vao_no_braco_fica_imagem_e_avisa_o_julio():
     _cadastrar("Colado", boneco())
     r = elenco_dinamico.vetorizar_personagem("Colado")

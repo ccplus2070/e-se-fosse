@@ -105,6 +105,17 @@ O que muda para você:
   **biblioteca** (Elenco › Cenários, evento `cenario.criado`), é desenhado uma vez e serve aos
   próximos episódios. Prefira sempre um cenário que já existe; cena sem nada especial no
   fundo reaproveita a biblioteca e não paga desenho.
+- **Tudo que dá para reaproveitar vai para biblioteca** (regra do Julio):
+  - **Objeto na mão** (`"objeto"` na fala: banana, livro, varinha). Objeto novo vai em
+    `novos_objetos` (até 3): desenhado uma vez, vetorizado e guardado (evento
+    `objeto.criado`). O personagem segura na mão a cena inteira.
+  - **Efeito animado** (`"efeito"` na fala): `explosao`, `fumaca`, `poeira`, `estrelas`,
+    `suor`, `coracao`, `raio`, `splash`, `brilho`. Feito por código (custo zero), com o som
+    junto. No máximo um por cena.
+  - **Expressão**: se o roteiro pede uma emoção que o personagem vetor não tem (bravo,
+    triste, empolgado…), o estúdio desenha só aquele rosto (no máximo 4 por episódio),
+    vetoriza e guarda (evento `expressao.criada`). Sem ela, usa a mais parecida.
+  - Veja o que existe em `.\estudio.ps1 vetor -Json` (`objetos`, `efeitos`).
 - **Arte do canal vetorizada, por partes.** Passo 1 pronto: as **cabeças**. O estúdio
   separa a cabeça de cada desenho original e vetoriza no traço do canal (categoria
   `cabeça vetorial`, origem `vetorizado` no banco). Cada expressão é uma peça que gira no

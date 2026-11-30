@@ -42,7 +42,7 @@ FOLGA_CONTORNO = 18           # cabelo e boca mudam um pouco entre expressões
 SOBRA_MAXIMA = 2500           # px fora do contorno da cabeça neutra: acima disso é mão ou objeto
 FOLGA_PELE = 4                # mão no rosto: pele que sai do contorno da cabeça neutra…
 PELE_FORA_MAXIMA = 900        # …acima disso (px) é mão (boca aberta e queixo mexem pouco)
-EXPRESSOES = ("neutro", "falando", "feliz", "surpresa", "panico")
+EXPRESSOES = ("neutro", "falando", "feliz", "surpresa", "panico", "triste", "bravo", "empolgado")
 MAGENTA = (255, 0, 255)
 
 
@@ -284,8 +284,7 @@ def pasta_arte(slug: str) -> Path:
 
 def _expressao_do_arquivo(stem: str) -> str | None:
     base = stem.split("-")[0]
-    return {"falando": "falando", "neutro": "neutro", "feliz": "feliz", "surpresa": "surpresa",
-            "panico": "panico"}.get(base)
+    return base if base in EXPRESSOES else None
 
 
 def vetorizar_cabecas(slug: str, so: list[str] | None = None) -> dict[str, Any]:
@@ -298,9 +297,10 @@ def vetorizar_cabecas(slug: str, so: list[str] | None = None) -> dict[str, Any]:
     tiradas = set((carregar(slug) or {}).get("nao_usadas", {}))
     if not origem.is_dir():
         raise FileNotFoundError(f"Sem artes em {origem}")
+    # com `so` (expressão nova), a neutra entra só como referência (mão no rosto, tamanho)
     arquivos = sorted(p for p in origem.glob("*.png")
-                      if not p.stem.startswith("referencia") and (not so or p.stem in so)
-                      and p.stem not in tiradas)
+                      if not p.stem.startswith("referencia") and p.stem not in tiradas
+                      and (not so or p.stem in so or p.stem.startswith("neutro")))
     base = next((p for p in arquivos if p.stem.startswith("neutro")), arquivos[0] if arquivos else None)
     if base is None:
         raise FileNotFoundError(f"{slug}: nenhum desenho .png")
@@ -351,6 +351,8 @@ def vetorizar_cabecas(slug: str, so: list[str] | None = None) -> dict[str, Any]:
             (destino / f"{k}.svg").unlink(missing_ok=True)
     itens: dict[str, Any] = {}
     for k, (im, m, info) in candidatos.items():
+        if so and k not in so:                           # referência: já está na biblioteca
+            continue
         x0, y0, x1, y1 = caixas[k]
         if abs((x1 - x0) / lw - 1) > TOLERANCIA_TAMANHO or abs((y1 - y0) / lh - 1) > TOLERANCIA_TAMANHO:
             descartados[k] = "mão ou objeto encostado na cabeça"

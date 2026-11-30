@@ -14,7 +14,7 @@ from __future__ import annotations
 
 from typing import Any, Callable
 
-from .. import banco
+from .. import banco, config
 from . import cenarios, eventos, imagem_ia
 
 POSES_KIT_VETOR = ("neutro", "falando", "feliz", "panico", "surpresa")
@@ -46,6 +46,91 @@ def preparar_cenarios(roteiro: dict[str, Any], episodio_id: int | None = None,
         if progresso:
             progresso((i + 1) / max(1, len(faltam)), f"{id_} ({hora})")
     return {"novos": criados, "desenhados": feitos, "erros": erros}
+
+
+def preparar_objetos(roteiro: dict[str, Any], episodio_id: int | None = None,
+                     criar: Callable[[str], Any] | None = None) -> dict[str, Any]:
+    """Registra os objetos novos do roteiro e desenha + vetoriza os que o episódio usa e faltam."""
+    from .vetor import objetos
+    criar = criar or objetos.criar
+    novos = []
+    for o in objetos.novos_do_roteiro(roteiro):
+        if objetos.registrar(o, episodio_id):
+            novos.append(o["id"])
+    feitos, erros = [], []
+    for id_ in objetos.faltando(roteiro):
+        try:
+            criar(id_)
+            feitos.append(id_)
+            eventos.publicar("objeto.criado", f"Objeto novo na biblioteca: {id_}.", "bom",
+                             episodio_id=episodio_id, dados={"objeto": id_})
+        except Exception as erro:            # sem desenho: a cena segue sem o objeto na mão
+            erros.append(f"{id_}: {str(erro)[:80]}")
+    return {"novos": novos, "desenhados": feitos, "erros": erros}
+
+
+MAX_EXPRESSOES_POR_EPISODIO = 4
+
+
+def expressoes_faltando(roteiro: dict[str, Any], vetoriais: set[str]) -> dict[str, list[str]]:
+    """Emoções que o roteiro pede a um personagem vetor e que ele ainda não tem desenhadas."""
+    from .produtor import apelido
+    from .vetor import arte
+    pedidas: dict[str, set[str]] = {}
+    q0 = roteiro.get("quadro0") or {}
+    if q0.get("personagem"):
+        pedidas.setdefault(q0["personagem"], set()).add(q0.get("emocao") or "panico")
+    for c in roteiro.get("cenas", []):
+        for p in c.get("personagens", []):
+            if isinstance(p, dict) and p.get("nome"):
+                pedidas.setdefault(p["nome"], set()).add(p.get("emocao") or "neutro")
+        for f in c.get("falas", []):
+            if f.get("personagem"):
+                pedidas.setdefault(f["personagem"], set()).add(f.get("emocao") or "neutro")
+    saida: dict[str, list[str]] = {}
+    total = 0
+    for nome in sorted(pedidas):
+        if nome not in vetoriais:
+            continue
+        tem = set((arte.carregar(apelido(nome)) or {}).get("expressoes", {}))
+        if not tem:
+            continue
+        faltam = sorted(e for e in pedidas[nome] if e in arte.EXPRESSOES and e not in tem)
+        faltam = faltam[:max(0, MAX_EXPRESSOES_POR_EPISODIO - total)]
+        if faltam:
+            saida[nome] = faltam
+            total += len(faltam)
+    return saida
+
+
+def gerar_expressoes(nome: str, expressoes: list[str], desenhar_kit: Callable[..., Any] | None = None
+                     ) -> dict[str, Any]:
+    """Desenha só o rosto que falta (mesmo corpo, a partir da folha) e junta à biblioteca de cabeças."""
+    from .produtor import apelido
+    from .vetor import arte
+    slug = apelido(nome)
+    pasta = config.PERSONAGENS / slug
+    if not (pasta / "referencia.png").exists():
+        return {"nome": nome, "novas": [], "motivo": "sem folha de referência para desenhar igual"}
+    desenhar_kit = desenhar_kit or imagem_ia.kit_personagem
+    ficha = {"nome": nome}
+    with banco.conectar() as con:
+        linha = con.execute("SELECT * FROM personagem WHERE nome = ?", (nome,)).fetchone()
+        if linha:
+            ficha = dict(linha)
+    desenhar_kit(ficha, pasta, tuple(expressoes), ("A",), False, imagem_ia.KIT_VETOR)
+    arquivos = [f"{e}-A" for e in expressoes if (pasta / f"{e}-A.png").exists()]
+    if not arquivos:
+        return {"nome": nome, "novas": [], "motivo": "o desenho não saiu"}
+    man = arte.vetorizar_cabecas(slug, so=arquivos)
+    novas = [e for e in expressoes if e in man.get("expressoes", {})]
+    from .vetor import boneco_arte
+    boneco_arte._cache.pop(slug, None)
+    if novas:
+        eventos.publicar("expressao.criada", f"{nome}: expressão nova ({', '.join(novas)}).", "bom",
+                         dados={"personagem": nome, "expressoes": novas})
+    return {"nome": nome, "novas": novas,
+            "motivo": "" if novas else "o rosto novo não encaixou no corpo (fica a expressão mais parecida)"}
 
 
 def vetorizar_personagem(nome: str) -> dict[str, Any]:

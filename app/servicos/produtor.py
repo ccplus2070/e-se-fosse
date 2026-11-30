@@ -476,10 +476,41 @@ def imagem_do_ator(nome: str, cena: dict[str, Any], emocao: str, t: float, acao:
 _FOLGA_VETOR = 1.12
 
 
+def fala_do_roteiro(cena: dict, bloco: dict, fala: dict | None) -> dict:
+    """A fala do roteiro (com objeto, efeito…) que corresponde a um momento da linha do tempo."""
+    if not fala:
+        return {}
+    falas_r = cena.get("falas", [])
+    for fr in falas_r:
+        if fr.get("texto") == fala.get("texto") and fr.get("personagem") == fala.get("personagem"):
+            return fr
+    momentos = bloco.get("falas", [])
+    i = next((j for j, m in enumerate(momentos) if m is fala), -1)
+    return falas_r[i] if 0 <= i < len(falas_r) else {}
+
+
+def objeto_na_cena(cena: dict, nome: str) -> str | None:
+    """O personagem segura o objeto da primeira fala dele que tem objeto, a cena inteira."""
+    return next((str(fr["objeto"]) for fr in cena.get("falas", [])
+                 if fr.get("personagem") == nome and fr.get("objeto")), None)
+
+
+def efeito_agora(cena: dict, bloco: dict, falando: dict | None, t: float) -> tuple[str, float] | None:
+    """(efeito, p) da fala que está tocando, se ela pediu um efeito e ele ainda não acabou."""
+    from .vetor import efeitos
+    nome = efeitos.nome_do_efeito(fala_do_roteiro(cena, bloco, falando).get("efeito"))
+    if not nome or not falando:
+        return None
+    p = efeitos.progresso(nome, t - falando["inicio"])
+    return (nome, p) if p is not None else None
+
+
 def _ator_vetorial(nome: str, i: int, t: float, bloco: dict, cena: dict,
                    falando: dict | None, emocao: str, pos: dict, enquadramento: float,
                    f: Formato, fala_agora: bool) -> dict[str, Any]:
     from .vetor import render as vetor_render
+    objeto = objeto_na_cena(cena, nome)
+    efeito = efeito_agora(cena, bloco, falando, t)
     if falando:
         movimento = falando.get("movimento") or "fala"
         segundos = t - falando["inicio"]
@@ -491,7 +522,7 @@ def _ator_vetorial(nome: str, i: int, t: float, bloco: dict, cena: dict,
     alvo = int(f.altura * altura_rel * pos["escala"] * 1.06)
     altura_px = max(128, min(2048, (alvo // 48 + 1) * 48))     # degraus: reaproveita o cache
     imagem = vetor_render.quadro_do_ator(nome, movimento, segundos, t, emocao, fala_agora,
-                                         altura_px)
+                                         altura_px, objeto=objeto, efeito=efeito)
     caixa = imagem.getbbox() or (0, 0, imagem.width, imagem.height)
     return {"imagem": imagem, "altura_rel": altura_rel, "x_rel": pos["x_rel"],
             "y_rel": pos["y_rel"], "fase": i * 1.7, "giro": pos["giro"],
@@ -786,7 +817,14 @@ def render_audio(roteiro: dict, linha: list[dict], personagens: dict[str, dict],
             s = som("efeitos", "tambor-piada")
             if s is not None:
                 mix.por(s, bloco["fim"] - 1.0, 0.28)
+        from .vetor import efeitos as efeitos_visuais
         for fala in bloco["falas"]:
+            # efeito animado da fala (explosão…) com o som combinando, no mesmo instante
+            ef = efeitos_visuais.nome_do_efeito(fala_do_roteiro(cena, bloco, fala).get("efeito"))
+            if ef and efeitos_visuais.EFEITOS[ef]["som"]:
+                s = som("efeitos", efeitos_visuais.EFEITOS[ef]["som"])
+                if s is not None:
+                    mix.por(s, fala["inicio"], 0.4)
             # a fala entra acima de tudo: é o que a pessoa precisa ouvir
             mix.por(montagem._ler_wav(fala["arquivo"]), fala["inicio"], 1.15)
     cru = mix.salvar(destino)

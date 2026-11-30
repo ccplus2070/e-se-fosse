@@ -654,6 +654,26 @@ def vetor_svg(nome: str, movimento: str = "parado", t: float = 0.0, expressao: s
     return Response(texto, media_type="image/svg+xml", headers={"cache-control": "no-cache"})
 
 
+@rota.get("/vetor/efeito/{nome}")
+def vetor_efeito(nome: str, p: float = 0.4):
+    """Miniatura de um efeito animado (Banco de imagens)."""
+    from fastapi.responses import Response
+
+    from .servicos.vetor import efeitos
+    if nome not in efeitos.EFEITOS:
+        raise HTTPException(404, "Efeito não existe.")
+    return Response(efeitos.previa_svg(nome, max(0.0, min(1.0, p))), media_type="image/svg+xml",
+                    headers={"cache-control": "no-cache"})
+
+
+@rota.get("/vetor/objetos")
+def vetor_objetos() -> dict:
+    """Biblioteca de objetos (na mão) e de efeitos animados."""
+    from .servicos.vetor import efeitos, objetos
+    return {"objetos": objetos.catalogo(), "prontos": objetos.prontos(),
+            "efeitos": {k: {c: v for c, v in e.items() if c != "desenho"} for k, e in efeitos.EFEITOS.items()}}
+
+
 _vetorizando: set[str] = set()
 
 

@@ -194,15 +194,35 @@ async def _produzir_episodio(t: Trabalho, episodio_id: int, *,
     try:
         cen = await asyncio.to_thread(
             elenco_dinamico.preparar_cenarios, roteiro, episodio_id, None,
-            lambda fr, txt: fila.andar(t, "cenarios", fr, txt))
+            lambda fr, txt: fila.andar(t, "cenarios", fr * 0.5, txt))
+        # objetos na mão: desenha e vetoriza só o que a biblioteca ainda não tem
+        fila.andar(t, "cenarios", 0.6, "objetos")
+        obj = await asyncio.to_thread(elenco_dinamico.preparar_objetos, roteiro, episodio_id)
+        # rosto que o roteiro pede e o personagem vetor ainda não tem (bravo, triste…)
+        fila.andar(t, "cenarios", 0.8, "expressões")
+        vetoriais_agora = {n for n, tipo in escolha.tipos().items() if tipo == "vetor"}
+        exps = []
+        for nome, faltam in elenco_dinamico.expressoes_faltando(roteiro, vetoriais_agora).items():
+            try:
+                r = await asyncio.to_thread(elenco_dinamico.gerar_expressoes, nome, faltam)
+                exps += [f"{nome} {e}" for e in r["novas"]]
+            except Exception as erro:          # sem a expressão, usa a mais parecida
+                fila.andar(t, "cenarios", 0.9, f"{nome}: {str(erro)[:60]}")
     finally:
         imagem_ia.RENDER_FINAL.reset(marca)
     partes = []
     if cen["novos"]:
-        partes.append(f"novos: {', '.join(cen['novos'])}")
-    partes.append(f"{len(cen['desenhados'])} desenhado(s)" if cen["desenhados"] else "todos já na biblioteca")
+        partes.append(f"cenários novos: {', '.join(cen['novos'])}")
+    partes.append(f"{len(cen['desenhados'])} cenário(s) desenhado(s)" if cen["desenhados"]
+                  else "cenários já na biblioteca")
     if cen["erros"]:
-        partes.append(f"{len(cen['erros'])} sem imagem (usa o reserva)")
+        partes.append(f"{len(cen['erros'])} cenário(s) sem imagem (usa o reserva)")
+    if obj["desenhados"]:
+        partes.append(f"objetos novos: {', '.join(obj['desenhados'])}")
+    if obj["erros"]:
+        partes.append(f"{len(obj['erros'])} objeto(s) sem desenho")
+    if exps:
+        partes.append(f"expressões novas: {', '.join(exps)}")
     fila.terminar(t, "cenarios", " · ".join(partes))
 
     # ------------------------------------- Desenhos de cada cena (Desenhista)

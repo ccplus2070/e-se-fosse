@@ -143,10 +143,19 @@ def listar() -> list[dict[str, Any]]:
             for svg in sorted(pasta_pernas.glob("perna_*.svg")):
                 itens.append(_item(svg, "perna", origem="vetorizado", licenca="própria",
                                    personagem=nomes.get(p["slug"], p["slug"]), slug=p["slug"], peca="perna"))
-    objetos = config.DADOS / "vetores" / "objetos"
-    if objetos.exists():
-        for arq in sorted(objetos.glob("*.svg")):
-            itens.append(_item(arq, "objeto vetorial", origem="código", licenca="própria"))
+    # objetos na mão (biblioteca: desenhados uma vez pela IA e vetorizados) e efeitos animados (código)
+    from .vetor import efeitos, objetos as objs
+    catalogo = objs.catalogo()
+    for id_ in objs.prontos():
+        meta = catalogo.get(id_, {})
+        itens.append({**_item(objs.pasta() / f"{id_}.svg", "objeto na mão", origem="vetorizado",
+                              licenca="própria"),
+                      "nome": meta.get("nome") or id_, "peca": "objeto", "objeto": id_,
+                      "descricao": meta.get("descricao", "")})
+    for nome in efeitos.EFEITOS:
+        itens.append({"id": f"efeito:{nome}", "nome": nome, "tipo": "vetor", "categoria": "efeito animado",
+                      "personagem": None, "episodio": None, "url": f"/api/vetor/efeito/{nome}",
+                      "origem": "código", "licenca": "própria", "mb": 0, "alterado": None})
     return itens
 
 
