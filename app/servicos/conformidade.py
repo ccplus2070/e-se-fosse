@@ -29,7 +29,7 @@ NOMES = {
     12: "Sem nome do elenco no prompt", 13: "Pés no chão", 14: "Cenário simples sem branco",
     15: "Letreiro em português", 16: "Traço do canal", 17: "Legenda não cobre rosto",
     18: "Uma imagem por personagem por cena", 19: "Licença comercial",
-    "14p": "Fala de até 14 palavras",
+    "14p": "Fala de até 14 palavras", "duracao": "Short entre 35 e 60 s",
 }
 MAX_PALAVRAS = 14
 
@@ -232,3 +232,137 @@ def gravar_parecer(pasta, parecer: dict[str, Any]) -> None:
             json.dumps(parecer, ensure_ascii=False, indent=2), "utf-8")
     except OSError:
         pass
+
+
+# --------------------------------------------------------------------------- #
+# Pacote: o vídeo pronto, os desenhos, as vozes e o texto do YouTube
+# --------------------------------------------------------------------------- #
+
+# problema da autoconferência do Desenhista → regra
+_REGRA_DO_PROBLEMA = {"pes": 13, "branco": 14, "estilo": 16, "pele": 16, "fundo": 16,
+                      "tamanho": 16, "visual": 15}
+DURACAO_SHORT = (35, 60)
+
+
+def conferir_pacote(eid: int) -> dict[str, Any]:
+    from ..painel_api import _arquivos_saida, _pasta_do_episodio
+    from . import agenda, checkpoints, comfyui
+
+    regras: list[dict[str, Any]] = []
+    cfg = config.carregar()
+    pasta = _pasta_do_episodio(eid)
+    arquivos = _arquivos_saida(pasta)
+
+    # 1 — feito para crianças
+    regras.append(_item(1, "erro", "Ajustes › canal › feito_para_criancas = true",
+                        "Desligue: o canal é 10–16 anos e isso corta comentários e anúncios.",
+                        "pacote") if cfg["canal"].get("feito_para_criancas") else _item(1, "ok", fase="pacote"))
+
+    # 2 e 3 — texto do YouTube
+    pub = {}
+    if pasta and (pasta / "saida" / "publicacao.json").exists():
+        try:
+            pub = json.loads((pasta / "saida" / "publicacao.json").read_text("utf-8"))
+        except (OSError, json.JSONDecodeError):
+            pub = {}
+    texto = " ".join([str(pub.get("titulo", "")), str(pub.get("descricao", "")),
+                      " ".join(pub.get("hashtags") or [])])
+    if not pub:
+        regras.append(_item(2, "erro", "falta saida/publicacao.json",
+                            "Produza de novo: a montagem gera título, descrição e hashtags.", "pacote"))
+    else:
+        achadas = marcas.achar(texto)
+        regras.append(_item(2, "erro", ", ".join(achadas), "Tire a marca do título/descrição.", "pacote")
+                      if achadas else _item(2, "ok", fase="pacote"))
+        if len(str(pub.get("titulo", ""))) > 100:
+            regras.append(_item(2, "erro", "título com mais de 100 caracteres",
+                                "O YouTube corta em 100.", "pacote"))
+    venda = [m for p, m in DINHEIRO if re.search(p, texto, re.IGNORECASE)]
+    regras.append(_item(3, "erro", venda[0], "Tire o pedido de compra/dinheiro.", "pacote")
+                  if venda else _item(3, "ok", fase="pacote"))
+
+    # 10 — fila de 7 dias (não reprova o episódio: é do canal)
+    f7 = agenda.fila_7_dias(7)
+    regras.append(_item(10, "aviso" if f7["regra10"] == "violada" else "ok",
+                        f"{f7['dias_cobertos']} de 7 dias cobertos" if f7["regra10"] == "violada" else "",
+                        "Produza mais Shorts antes de publicar este.", "pacote"))
+
+    # 13–16 — laudo do Desenhista
+    laudo = checkpoints.laudo_desenhista(eid)
+    por_regra: dict[int, list[str]] = {}
+    pendentes: list[str] = []
+    if laudo:
+        for it in laudo.get("itens", []):
+            nome = str(it.get("destino", "")).replace("\\", "/").rsplit("/", 1)[-1]
+            if it.get("aprovada") is False:
+                for prob in it.get("problemas") or [{"chave": "estilo", "texto": it.get("erro", "")}]:
+                    por_regra.setdefault(_REGRA_DO_PROBLEMA.get(prob.get("chave"), 16), []).append(
+                        f"{nome}: {prob.get('texto', '')}")
+            pendentes += [f"{nome}: {p}" for p in it.get("pendentes") or []]
+    for r in (13, 14, 16):
+        if not laudo:
+            regras.append(_item(r, "manual", "o Desenhista não rodou neste episódio",
+                                "Chame o Desenhista (…/desenhar) ou confira as imagens.", "pacote"))
+        elif por_regra.get(r):
+            regras.append(_item(r, "erro", "; ".join(por_regra[r][:3]),
+                                "Redesenhe as cenas com …/desenhar {\"cenas\": [...]}.", "pacote"))
+        else:
+            regras.append(_item(r, "ok", fase="pacote"))
+    regras.append(_item(15, "erro" if por_regra.get(15) else "manual",
+                        "; ".join((por_regra.get(15) or pendentes)[:3]),
+                        "Placas e letreiros em português: confira as imagens.", "pacote"))
+
+    # 17 — a montagem não expõe as caixas da legenda: olho humano na prévia
+    regras.append(_item(17, "manual", correcao="Confira na prévia se a legenda não cobre rosto.",
+                        fase="pacote"))
+
+    # 18 — uma imagem por personagem por cena (desenhos do Desenhista)
+    try:
+        from . import trabalhos
+        roteiro, pasta_r = trabalhos.roteiro_e_pasta(eid)
+        from .produtor import apelido
+        faltam = [f"cena {c.get('id')}: {p.get('nome')}" for c in roteiro.get("cenas", [])
+                  for p in c.get("personagens", [])
+                  if str(p.get("nome", "")).lower() != "narrador"
+                  and not (pasta_r / "desenhos" / f"cena-{int(c.get('id', 0)):02d}-{apelido(p.get('nome', ''))}.png").exists()]
+        modo_antigo = cfg["imagem"].get("voltar_desenho_por_fala")
+        if modo_antigo:
+            regras.append(_item(18, "erro", "imagem.voltar_desenho_por_fala = true",
+                                "Desligue o modo antigo: ele troca o desenho a cada fala.", "pacote"))
+        elif faltam:
+            regras.append(_item(18, "aviso", "; ".join(faltam[:4]),
+                                "Sem desenho do Desenhista, a cena usa a pose do elenco.", "pacote"))
+        else:
+            regras.append(_item(18, "ok", fase="pacote"))
+    except Exception:
+        regras.append(_item(18, "manual", "sem roteiro para conferir", fase="pacote"))
+
+    # 19 — licença das vozes e dos desenhos
+    problemas19 = []
+    if pasta and (pasta / "audio").exists():
+        for origem in (pasta / "audio").glob("*.origem.json"):
+            try:
+                o = json.loads(origem.read_text("utf-8"))
+            except (OSError, json.JSONDecodeError):
+                continue
+            if not o.get("comercial"):
+                problemas19.append(f"voz {origem.stem}: motor {o.get('motor') or o.get('provedor')} não comercial")
+    if laudo:
+        for it in laudo.get("itens", []):
+            modelo = (it.get("origem") or {}).get("modelo", "")
+            if modelo and comfyui.licenca_do_modelo(modelo)["comercial"] is False:
+                problemas19.append(f"desenho com {modelo} (licença não comercial)")
+    regras.append(_item(19, "erro", "; ".join(problemas19[:4]),
+                        "Refaça com motor/modelo comercial (Edge TTS, FLUX.2 klein 4B).", "pacote")
+                  if problemas19 else _item(19, "ok", fase="pacote"))
+
+    # duração do Short
+    short = next((a for a in arquivos if a["nome"] == "short.mp4"), None)
+    if not short:
+        regras.append(_item("duracao", "erro", "falta o short.mp4", "Produza o episódio.", "pacote"))
+    elif short.get("duracao") is not None and not (DURACAO_SHORT[0] <= short["duracao"] <= DURACAO_SHORT[1]):
+        regras.append(_item("duracao", "erro", f"Short com {short['duracao']} s",
+                            f"O Short do canal tem entre {DURACAO_SHORT[0]} e {DURACAO_SHORT[1]} s.", "pacote"))
+    else:
+        regras.append(_item("duracao", "ok", fase="pacote"))
+    return _resultado("pacote", regras)

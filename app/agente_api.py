@@ -638,3 +638,226 @@ def conformidade_do_episodio(eid: int, fase: str = Query("roteiro", description=
         eventos.publicar("conformidade.reprovada", f"Episódio {eid} ({fase}): regras {parecer['reprovadas']}.",
                          "aviso", episodio_id=eid, dados={"fase": fase, "reprovadas": parecer["reprovadas"]})
     return parecer
+
+
+# --------------------------------------------------------------------------- #
+# Checkpoints, Desenhista, produzir, laudo e galeria
+# --------------------------------------------------------------------------- #
+
+class DecisaoAgente(BaseModel):
+    nota: str = ""
+
+
+class PedidoDesenhoAgente(BaseModel):
+    rascunho: bool = True
+    refazer: bool = False
+    cenas: list[int] = []
+
+
+class PedidoProducaoAgente(BaseModel):
+    rascunho: bool = True
+    longo: bool = False
+
+
+class Checkpoints(Resposta):
+    checkpoints: list[dict[str, Any]]
+
+
+@rota.get("/episodios/{eid}/checkpoints", response_model=Checkpoints,
+          operation_id="agente_checkpoints", responses=ERROS,
+          summary="Pontos de aprovação humana do episódio")
+def ver_checkpoints(eid: int) -> dict[str, Any]:
+    from .servicos import checkpoints, episodios
+    episodios.ler(eid)
+    return {"ok": True, "checkpoints": checkpoints.listar(eid)}
+
+
+@rota.post("/episodios/{eid}/checkpoints/{etapa}/aprovar", response_model=Resposta,
+           operation_id="agente_aprovar_checkpoint", responses=ERROS,
+           summary="Aprovar uma etapa (previa e publicacao: só o Julio)")
+def aprovar_checkpoint(eid: int, etapa: str, d: DecisaoAgente, pedido: Request) -> dict[str, Any]:
+    """roteiro exige conformidade sem erro; arte exige laudo sem reprovação."""
+    from .servicos import checkpoints, episodios
+    episodios.ler(eid)
+    return {"ok": True, **checkpoints.decidir(eid, etapa, True, papel(pedido), d.nota)}
+
+
+@rota.post("/episodios/{eid}/checkpoints/{etapa}/reprovar", response_model=Resposta,
+           operation_id="agente_reprovar_checkpoint", responses=ERROS,
+           summary="Reprovar uma etapa com a nota do que refazer")
+def reprovar_checkpoint(eid: int, etapa: str, d: DecisaoAgente, pedido: Request) -> dict[str, Any]:
+    from .servicos import checkpoints, episodios
+    episodios.ler(eid)
+    return {"ok": True, **checkpoints.decidir(eid, etapa, False, papel(pedido), d.nota)}
+
+
+@rota.post("/episodios/{eid}/desenhar", status_code=202, response_model=Resposta,
+           operation_id="agente_desenhar", responses=ERROS,
+           summary="Chamar o Desenhista (todas as cenas ou só algumas)")
+async def desenhar(eid: int, p: PedidoDesenhoAgente, idempotency_key: str | None = Header(None)):
+    """Gemini só se o ComfyUI falhar (com teto); erro de licença não cai no
+    Gemini. Ao terminar, o checkpoint da arte reabre."""
+    from .servicos import trabalhos
+
+    async def fazer():
+        t = trabalhos.pedir_desenhista(eid, p.rascunho, p.refazer, p.cenas)
+        return 202, {"ok": True, "trabalho": t.como_dict()}
+    return await idempotente(idempotency_key, f"desenhar:{eid}", p.model_dump(), fazer)
+
+
+def _url_dados(caminho: str) -> str:
+    from pathlib import Path
+    try:
+        rel = Path(caminho).resolve().relative_to(config.DADOS.resolve())
+        return "/api/arquivo/" + rel.as_posix()
+    except ValueError:
+        return ""
+
+
+def _resumo_laudo(laudo: dict[str, Any]) -> dict[str, Any]:
+    itens = []
+    pendencias = []
+    for it in laudo.get("itens", []):
+        ctx = it.get("contexto") or {}
+        origem = it.get("origem") or {}
+        modelo = origem.get("modelo", "")
+        licenca = ""
+        if modelo:
+            from .servicos import comfyui
+            licenca = comfyui.licenca_do_modelo(modelo)["licenca"]
+        status = ("reaproveitada" if it.get("reaproveitada") else
+                  "aprovada" if it.get("aprovada") else "reprovada")
+        nome = str(it.get("destino", "")).replace("\\", "/").rsplit("/", 1)[-1]
+        itens.append({"cena": ctx.get("cena"), "personagem": ctx.get("personagem"),
+                      "arquivo": nome, "url": _url_dados(it.get("destino", "")), "status": status,
+                      "tentativas": len(it.get("tentativas") or []),
+                      "problemas": [p.get("texto") for p in it.get("problemas") or []],
+                      "provedor": origem.get("provedor", ""), "modelo": modelo, "licenca": licenca})
+        pendencias += [f"{nome}: {p}" for p in it.get("pendentes") or []]
+    return {"total": laudo.get("total", len(itens)), "aprovadas": laudo.get("aprovadas", 0),
+            "reprovadas": len(laudo.get("reprovadas") or []),
+            "gasto_gemini_usd": laudo.get("gasto_gemini_usd", 0.0),
+            "pendencias_manuais": pendencias, "itens": itens}
+
+
+@rota.get("/episodios/{eid}/desenhos", response_model=Resposta, operation_id="agente_desenhos",
+          responses=ERROS, summary="Laudo do Desenhista, com link de cada imagem")
+def desenhos(eid: int) -> dict[str, Any]:
+    from .servicos import checkpoints, episodios
+    episodios.ler(eid)
+    laudo = checkpoints.laudo_desenhista(eid)
+    if not laudo:
+        raise ErroEstudio(404, "SEM_LAUDO", "O Desenhista ainda não rodou neste episódio.",
+                          "Use POST /api/agente/episodios/{id}/desenhar.")
+    return {"ok": True, **_resumo_laudo(laudo)}
+
+
+@rota.post("/episodios/{eid}/produzir", status_code=202, response_model=Resposta,
+           operation_id="agente_produzir", responses=ERROS,
+           summary="Produzir rascunho ou final")
+async def produzir(eid: int, p: PedidoProducaoAgente, idempotency_key: str | None = Header(None)):
+    """Final (rascunho=false): confere checkpoints (409) e regra 19 (422) antes
+    de enfileirar. Já na fila: devolve o mesmo trabalho com ja_na_fila=true."""
+    from .servicos import trabalhos
+
+    async def fazer():
+        if not p.rascunho:
+            await trabalhos.conferir_final(eid)
+        t, ja = trabalhos.pedir_producao(eid, p.rascunho, p.longo)
+        return 202, {"ok": True, "ja_na_fila": ja, "trabalho": t.como_dict()}
+    return await idempotente(idempotency_key, f"produzir:{eid}", p.model_dump(), fazer)
+
+
+@rota.get("/episodios/{eid}/laudo", response_model=Resposta, operation_id="agente_laudo",
+          responses=ERROS, summary="Tudo para recomendar a aprovação, num laudo só")
+def laudo(eid: int) -> dict[str, Any]:
+    import json as _json
+
+    from .painel_api import _arquivos_saida, _pasta_do_episodio
+    from .servicos import checkpoints, conformidade, episodios, galeria, gastos
+    ep = episodios.ler(eid)
+    pasta = _pasta_do_episodio(eid)
+    arquivos = _arquivos_saida(pasta)
+    try:
+        from .servicos import trabalhos
+        roteiro, _ = trabalhos.roteiro_e_pasta(eid)
+        conf_roteiro = conformidade.conferir_roteiro(roteiro)
+    except ErroEstudio:
+        conf_roteiro = None
+    conf_pacote = conformidade.conferir_pacote(eid) if arquivos else None
+    videos = {}
+    for a in arquivos:
+        if a["tipo"] == "video":
+            alvo = pasta / "saida" / a["nome"]
+            videos[a["nome"].replace(".mp4", "")] = {"duracao_s": a.get("duracao"), "mb": a["mb"],
+                                                    "sha256": galeria.sha256(alvo), "url": a["url"]}
+    pub = None
+    if pasta and (pasta / "saida" / "publicacao.json").exists():
+        pub = _json.loads((pasta / "saida" / "publicacao.json").read_text("utf-8"))
+    vozes = []
+    if pasta and (pasta / "audio").exists():
+        for o in sorted((pasta / "audio").glob("*.origem.json")):
+            try:
+                vozes.append({"arquivo": o.name.replace(".origem.json", ""), **_json.loads(o.read_text("utf-8"))})
+            except (OSError, ValueError):
+                continue
+    lau = checkpoints.laudo_desenhista(eid)
+    cps = checkpoints.listar(eid)
+    motivos = []
+    if not videos.get("short"):
+        motivos.append("falta o short.mp4")
+    if conf_roteiro and not conf_roteiro["ok"]:
+        motivos.append(f"roteiro reprovado nas regras {conf_roteiro['reprovadas']}")
+    if conf_pacote and not conf_pacote["ok"]:
+        motivos.append(f"pacote reprovado nas regras {conf_pacote['reprovadas']}")
+    for c in cps:
+        if c["etapa"] in ("roteiro", "arte") and c["estado"] != "aprovado":
+            motivos.append(f"checkpoint {c['etapa']} {c['estado']}")
+    return {"ok": True, "episodio": {k: ep.get(k) for k in ("id", "titulo", "pilar", "status")},
+            "conformidade": {"roteiro": conf_roteiro, "pacote": conf_pacote},
+            "desenhos": _resumo_laudo(lau) if lau else None, "videos": videos,
+            "publicacao": pub, "capas": [a for a in arquivos if a["tipo"] in ("capa", "imagem")],
+            "vozes": vozes, "gasto_usd": gastos.resumo()["por_episodio"].get(str(eid), 0.0),
+            "checkpoints": cps, "pronto_para_pedir_publicacao": not motivos, "motivos": motivos}
+
+
+@rota.get("/galeria", response_model=Resposta, operation_id="agente_galeria", responses=ERROS,
+          summary="Vídeos e capas com link, duração e sha256")
+def galeria_agente(arquivados: bool = Query(False)) -> dict[str, Any]:
+    from .servicos import galeria
+    pastas = []
+    for g in galeria.listar():
+        arqs = []
+        for a in g["arquivos"]:
+            alvo = config.EPISODIOS / g["pasta"] / "saida" / a["nome"]
+            arqs.append({**{k: a.get(k) for k in ("nome", "rotulo", "tipo", "proporcao", "url", "mb")},
+                         "duracao_s": a.get("duracao"), "sha256": galeria.sha256(alvo)})
+        pastas.append({**{k: g[k] for k in ("pasta", "titulo", "pilar", "cenas", "falas", "completo")},
+                       "arquivos": arqs})
+    saida = {"ok": True, "episodios": pastas, "resumo": galeria.resumo()}
+    if arquivados:
+        saida["arquivados"] = galeria.listar_arquivados()
+    return saida
+
+
+@rota.post("/galeria/{pasta}/arquivar", response_model=Resposta, operation_id="agente_arquivar",
+           responses=ERROS, summary="Arquivar (reversível)")
+def arquivar(pasta: str) -> dict[str, Any]:
+    from .servicos import galeria
+    try:
+        r = galeria.arquivar(pasta)
+    except (FileNotFoundError, ValueError) as erro:
+        raise ErroEstudio(404, "PASTA_NAO_EXISTE", str(erro), "Liste com GET /api/agente/galeria.") from erro
+    eventos.publicar("episodio.arquivado", f"Pasta {pasta} arquivada.", dados={"pasta": pasta})
+    return {"ok": True, **(r or {})}
+
+
+@rota.post("/galeria/{pasta}/restaurar", response_model=Resposta, operation_id="agente_restaurar",
+           responses=ERROS, summary="Restaurar o que foi arquivado")
+def restaurar(pasta: str) -> dict[str, Any]:
+    from .servicos import galeria
+    try:
+        r = galeria.restaurar(pasta)
+    except (FileNotFoundError, FileExistsError, ValueError) as erro:
+        raise ErroEstudio(409, "NAO_DA_PARA_RESTAURAR", str(erro), "Confira o nome da pasta.") from erro
+    return {"ok": True, **(r or {})}

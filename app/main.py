@@ -5,7 +5,7 @@ import json
 from pathlib import Path
 from typing import Any
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request
 from fastapi import Header
 from fastapi.responses import (FileResponse, HTMLResponse, JSONResponse,
                                StreamingResponse)
@@ -250,8 +250,33 @@ class PedidoProducao(BaseModel):
 async def produzir_episodio(eid: int, p: PedidoProducao) -> dict:
     """Põe o episódio na fila e devolve o trabalho para acompanhar."""
     from .servicos import trabalhos
+    if not p.rascunho:
+        await trabalhos.conferir_final(eid)
     t, ja = trabalhos.pedir_producao(eid, p.rascunho, p.longo)
     return {"ja_na_fila": True, **t.como_dict()} if ja else t.como_dict()
+
+
+class Decisao(BaseModel):
+    nota: str = ""
+
+
+@app.get("/api/episodios/{eid}/checkpoints")
+def ver_checkpoints(eid: int) -> dict:
+    from .servicos import checkpoints
+    _episodio_ou_404(eid)
+    return {"checkpoints": checkpoints.listar(eid)}
+
+
+@app.post("/api/episodios/{eid}/checkpoints/{etapa}/{acao}")
+def decidir_checkpoint(eid: int, etapa: str, acao: str, d: Decisao, request: Request) -> dict:
+    """Aprovar/reprovar pela tela. Etapas "só Julio" pedem o token humano
+    quando o estúdio tem tokens; sem tokens (uso local), o painel é o Julio."""
+    from .servicos import checkpoints
+    _episodio_ou_404(eid)
+    if acao not in ("aprovar", "reprovar"):
+        raise HTTPException(400, "Use aprovar ou reprovar.")
+    return checkpoints.decidir(eid, etapa, acao == "aprovar",
+                               getattr(request.state, "papel", "painel"), d.nota)
 
 
 @app.get("/api/trabalhos")

@@ -122,6 +122,20 @@ PADRAO: dict[str, Any] = {
         # uma lista de problemas em português.
         "verificador_visual": "",
     },
+    # DECISÃO DO JULIO: quem aprova cada etapa ("julio_ou_agente" | "julio").
+    # Etapa "julio" exige o token humano (X-Estudio-Aprovacao).
+    "aprovacoes": {
+        "roteiro": "julio_ou_agente",
+        "arte": "julio_ou_agente",
+        "previa": "julio",
+        "publicacao": "julio",
+        # render final recusa (409) se roteiro ou arte não estiverem aprovados
+        "exigir_antes_do_final": True,
+    },
+    # DECISÃO DO JULIO: pela API do agente, todo envio passa por pedido aprovado.
+    "publicacao": {
+        "agente_pode_subir_privado": False,
+    },
     "youtube": {
         "conectado": False,
         "canal_id": "",

@@ -20,6 +20,25 @@ TIPOS = {
 
 
 _cache_duracao: dict[tuple[str, float, int], float | None] = {}
+_cache_sha: dict[tuple[str, float, int], str] = {}
+
+
+def sha256(arquivo: Path) -> str:
+    """Hash do arquivo, calculado uma vez por versão (mtime + tamanho).
+
+    É o que prende a aprovação de publicação a UM vídeo: outro render muda o
+    hash e a aprovação antiga deixa de valer.
+    """
+    import hashlib
+    est = arquivo.stat()
+    chave = (str(arquivo), est.st_mtime, est.st_size)
+    if chave not in _cache_sha:
+        h = hashlib.sha256()
+        with arquivo.open("rb") as f:
+            for bloco in iter(lambda: f.read(1024 * 1024), b""):
+                h.update(bloco)
+        _cache_sha[chave] = h.hexdigest()
+    return _cache_sha[chave]
 
 
 def _duracao(arquivo: Path) -> float | None:

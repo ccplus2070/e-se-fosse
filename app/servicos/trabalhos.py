@@ -63,8 +63,35 @@ def roteiro_e_pasta(eid: int):
 # Produção
 # --------------------------------------------------------------------------- #
 
+async def conferir_final(eid: int) -> None:
+    """Antes de enfileirar o render FINAL: checkpoints e regra 19.
+
+    Recusa logo (sem gastar com imagem) se roteiro/arte não foram aprovados,
+    se o motor de voz é não comercial ou se o modelo de imagem é não comercial.
+    """
+    from . import checkpoints, comfyui, voz
+    faltam = checkpoints.aprovados_para_o_final(eid)
+    if faltam:
+        raise ErroEstudio(409, "CHECKPOINT_PENDENTE",
+                          f"O render final precisa de {', '.join(faltam)} aprovado(s).",
+                          "Aprove os checkpoints (ou produza rascunho). Só o Julio desliga "
+                          "aprovacoes.exigir_antes_do_final.", detalhes={"faltam": faltam})
+    try:
+        await voz.provedor_do_episodio(rascunho=False)
+    except voz.ErroVoz as erro:
+        if "COMERCIAL" in str(erro).upper():
+            raise ErroEstudio(422, "REGRA_19", str(erro), "Troque o motor de voz por um comercial.",
+                              regra=19) from erro
+    if config.carregar()["imagem"].get("provedor", "comfyui") == "comfyui":
+        caminho = await asyncio.to_thread(comfyui.caminho_disponivel, None, True)
+        if caminho.get("licenca") is False:
+            raise ErroEstudio(422, "REGRA_19", caminho["detalhe"],
+                              "Instale o FLUX.2 [klein] 4B (Apache 2.0).", regra=19)
+
+
 def pedir_producao(eid: int, rascunho: bool = True, longo: bool = False) -> tuple[Trabalho, bool]:
-    """Põe a produção na fila. Devolve (trabalho, já_estava_na_fila)."""
+    """Põe a produção na fila. Devolve (trabalho, já_estava_na_fila).
+    Para o render final, chame antes conferir_final(eid)."""
     from . import producao
     ep = _episodio(eid)
     for t in fila.ativos():
@@ -114,8 +141,24 @@ def pedir_desenhista(eid: int, rascunho: bool = True, refazer: bool = False,
         def andou(feitos: int, total: int, nome: str) -> None:
             fila.andar(trab, "desenhista", feitos / max(1, total), f"{nome} ({feitos}/{total})")
 
+        arquivo_laudo = pasta / "desenhos" / "laudo-desenhista.json"
+        anterior = {}
+        if cenas and arquivo_laudo.exists():
+            try:
+                anterior = json.loads(arquivo_laudo.read_text("utf-8"))
+            except (OSError, ValueError):
+                anterior = {}
         laudo = await asyncio.to_thread(desenhista.desenhar_episodio, alvo, por_nome, pasta,
                                         eid, rascunho, andou, refazer or bool(cenas))
+        if anterior:   # redesenho parcial: junta com o laudo das outras cenas
+            novos = {i["destino"]: i for i in laudo["itens"]}
+            itens = [novos.pop(i["destino"], i) for i in anterior.get("itens", [])] + list(novos.values())
+            laudo.update(itens=itens, total=len(itens),
+                         aprovadas=sum(1 for x in itens if x.get("aprovada")),
+                         reprovadas=[x["destino"] for x in itens if x.get("aprovada") is False])
+            arquivo_laudo.write_text(json.dumps(laudo, ensure_ascii=False, indent=2, default=str), "utf-8")
+        from . import checkpoints
+        checkpoints.reabrir(eid, "arte", "desenhos novos")
         fila.terminar(trab, "desenhista", f"{laudo['aprovadas']} de {laudo['total']} aprovadas")
         return {"aprovadas": laudo["aprovadas"], "total": laudo["total"],
                 "reprovadas": laudo["reprovadas"], "gasto_gemini_usd": laudo["gasto_gemini_usd"]}

@@ -49,12 +49,12 @@ async function api(caminho, { metodo = 'GET', corpo, tokenHumano = '', tentativa
   return dados;
 }
 
-function pedirToken(titulo, texto) {
+function pedirToken(titulo, texto, { senha = true } = {}) {
   return new Promise((resolver) => {
     const fundo = $('#modal');
     fundo.innerHTML = `<form class="modal" role="dialog" aria-modal="true" aria-labelledby="tok-titulo">
       <h2 id="tok-titulo">${esc(titulo)}</h2><p>${esc(texto)}</p>
-      <div class="campo"><input type="password" id="tok-valor" autocomplete="off" aria-label="Token"></div>
+      <div class="campo"><input type="${senha ? 'password' : 'text'}" id="tok-valor" autocomplete="off" aria-label="${senha ? 'Token' : 'Texto'}"></div>
       <div class="acoes"><button type="button" class="btn fantasma" data-r="0">Cancelar</button>
         <button type="submit" class="btn primario">Confirmar</button></div></form>`;
     fundo.hidden = false;
@@ -886,9 +886,44 @@ function proximoPasso(d) {
     <button class="btn p" data-acao="ir-aba" data-aba="producao">Produzir direto</button></div>`);
 }
 
+const NOME_ETAPA = { roteiro: 'Roteiro', arte: 'Desenhos', previa: 'Prévia (rascunho assistido)', publicacao: 'Publicação' };
+const COR_CP = { aprovado: 'verde', reprovado: 'vermelha', pendente: 'amarela', bloqueado: '' };
+
+async function carregarAprovacoes(eid) {
+  const caixa = $('#ep-aprovacoes');
+  if (!caixa) return;
+  try {
+    const { checkpoints } = await api(`/episodios/${eid}/checkpoints`);
+    caixa.innerHTML = `<div class="cartao-topo"><div><h2>Aprovações</h2>
+        <p>Roteiro e desenhos: você ou o Grok Bot. Prévia e publicação: só você.</p></div></div>
+      <div class="lista">${checkpoints.map((c) => `
+        <div class="lista-item" style="flex-wrap:wrap">
+          <div class="corpo"><strong>${esc(NOME_ETAPA[c.etapa] || c.etapa)}</strong>
+            <span class="dica">${c.estado === 'aprovado' || c.estado === 'reprovado'
+              ? `${esc(c.estado)} por ${esc(c.por || '?')}${c.nota ? ` · “${esc(c.nota)}”` : ''}`
+              : esc(c.motivo || (c.quem_pode === 'julio' ? 'só o Julio aprova' : 'você ou o Grok Bot'))}</span></div>
+          <span class="tag ${COR_CP[c.estado] || ''}">${esc(c.estado)}</span>
+          ${c.estado !== 'aprovado' ? `<button class="btn p" data-acao="cp-decidir" data-etapa="${c.etapa}" data-aprovar="1" ${c.estado === 'bloqueado' ? 'disabled' : ''}>${ic('check', 'p')}Aprovar</button>` : ''}
+          <button class="btn p fantasma" data-acao="cp-decidir" data-etapa="${c.etapa}" data-aprovar="0">Reprovar</button>
+        </div>`).join('')}</div>`;
+  } catch (e) { caixa.innerHTML = alerta('erro', 'alerta', esc(e.message)); }
+}
+ACOES['cp-decidir'] = async (b) => {
+  const aprovar = b.dataset.aprovar === '1';
+  let nota = '';
+  if (!aprovar) {
+    nota = await pedirToken('Reprovar', 'O que precisa ser refeito? (vai para o Grok Bot e fica no histórico)', { senha: false });
+    if (!nota) return;
+  }
+  const r = await ocupado(b, () => api(`/episodios/${GAVETA.id}/checkpoints/${b.dataset.etapa}/${aprovar ? 'aprovar' : 'reprovar'}`, { metodo: 'POST', corpo: { nota } }));
+  if (r) { avisar(`${NOME_ETAPA[r.etapa] || r.etapa}: ${r.estado}.`, aprovar ? 'bom' : ''); carregarAprovacoes(GAVETA.id); }
+};
+
 async function abaResumo(corpo, d) {
+  setTimeout(() => carregarAprovacoes(d.id), 0);
   corpo.innerHTML = `
     ${proximoPasso(d)}
+    <section class="cartao" id="ep-aprovacoes" style="margin-bottom:16px"><p class="carregando">Lendo as aprovações…</p></section>
     <div class="grade grade-2">
       <section class="cartao">
         <h2 style="margin-bottom:14px">Dados do episódio</h2>

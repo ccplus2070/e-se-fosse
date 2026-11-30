@@ -226,3 +226,11 @@ Testes: `python -m pip install -r requirements-dev.txt` e `python -m pytest -q t
   elenco e pilar conferidos, `Idempotency-Key`), escrever roteiro como tarefa
   (evento `episodio.roteiro_escrito`), enviar roteiro pronto (reprovado não grava;
   salvar reabre o checkpoint) e conferir um roteiro sem gravar.
+- **PR 5 — checkpoints, Desenhista, pacote e laudo:** etapas roteiro, arte, prévia
+  e publicação, com quem aprova em `aprovacoes` (padrão: roteiro e arte = Julio
+  ou Grok Bot; prévia e publicação = só o Julio). Roteiro só aprova sem erro de
+  conformidade; arte, com laudo sem reprovação. Render final recusa com 409 sem
+  roteiro e arte aprovados, e com 422 se voz ou modelo de imagem forem não
+  comerciais. Desenhista pela API (todas as cenas ou só algumas), laudo único
+  (`…/laudo`), conformidade do pacote (regras 1–3, 10, 13–19 e duração) e
+  galeria com sha256. Na tela: cartão "Aprovações" no Resumo do episódio.
