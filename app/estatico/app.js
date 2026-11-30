@@ -2243,6 +2243,66 @@ function desenhoDe(mov, t, anim) {
   if (!mov.loop && t >= mov.duracao) return mov.duracao;
   return Math.floor(t * anim.desenhos_por_segundo) / anim.desenhos_por_segundo;
 }
+// Pé no chão (IK de perna): sem passo, a perna gira e encurta o quanto for
+// preciso para o tornozelo continuar onde estava, com o quadril balançando,
+// girando ou descendo. Mesma conta do movimentos._pregar_pes (Python).
+function pregarPes(mov, pose, cat) {
+  if (mov.passo) return;
+  const raiz = pose.raiz;
+  if (!raiz) return;
+  const perna = (cat.animacao && cat.animacao.perna) || 182;
+  const dx = raiz.x || 0, dy = raiz.y || 0, giro = raiz.r || 0, baixo = raiz.sy || 1;
+  if (Math.abs(dx) < 0.01 && Math.abs(dy) < 0.01 && Math.abs(giro) < 0.01 && Math.abs(baixo - 1) < 0.01) return;
+  const alvo = perna / baixo - dy;
+  const a = -giro * Math.PI / 180;
+  const vx = -dx * Math.cos(a) - alvo * Math.sin(a);
+  const vy = -dx * Math.sin(a) + alvo * Math.cos(a);
+  const dist = Math.hypot(vx, vy);
+  if (dist < 1e-6 || dist > perna * 1.18) return;
+  const r = Math.atan2(vx, vy) * 180 / Math.PI;
+  const sy = Math.min(1.18, Math.max(0.55, dist / perna));
+  for (const osso of ['perna_e', 'perna_d']) {
+    pose[osso] = pose[osso] || { ...PADRAO_POSE };
+    pose[osso].r = r;
+    pose[osso].sy = sy;
+  }
+}
+
+// Atuação do rosto: o braço levantado puxa o olhar para o seu lado e levanta a
+// sobrancelha; o tronco empurrando para a frente baixa a sobrancelha. Mesma
+// conta do movimentos.rosto (Python), com as constantes do catálogo.
+function rostoDe(pose, regras) {
+  const R = regras || { olhar_x: 6, olhar_y: 5, sobrancelha: 7, braco_erguido: 40, braco_alto: 70 };
+  let ox = 0, acima = 0, esforco = 0;
+  for (const [lado, tela] of [['e', -1], ['d', 1]]) {
+    const r = ((pose[`braco_${lado}_sup`] || PADRAO_POSE).r) || 0;
+    const fora = lado === 'e' ? r : -r;
+    const peso = Math.max(0, Math.min(1, (fora - R.braco_erguido) / 60));
+    ox += tela * peso;
+    acima = Math.max(acima, Math.max(0, Math.min(1, (fora - R.braco_alto) / 60)));
+    esforco = Math.max(esforco, peso);
+  }
+  const tronco = ((pose.tronco || PADRAO_POSE).r) || 0;
+  const inclina = Math.max(0, Math.min(1, (-tronco - 8) / 12));
+  return { olhar: [Math.max(-1, Math.min(1, ox)) * R.olhar_x, -acima * R.olhar_y],
+           sobrancelha: (esforco * 0.6 - inclina * 0.7) * R.sobrancelha };
+}
+
+// Sombra no chão: encolhe e clareia conforme o corpo sobe (mesma conta do
+// movimentos.sombra).
+function sombraDe(pose, chao) {
+  const anim = (VETOR.catalogo && VETOR.catalogo.animacao) || ANIMACAO_PADRAO;
+  const regra = anim.sombra || { altura: 0.22, opacidade: 0.30 };
+  const raiz = pose.raiz || PADRAO_POSE;
+  const k = chao.escala || 1;
+  const altura = Math.max(0, -(raiz.y || 0) * k);
+  const encolhe = 1 / (1 + altura / Math.max(1e-6, chao.perna || 1));
+  const rx = chao.raio * encolhe;
+  const ry = rx * regra.altura;
+  return { cx: chao.x + (raiz.x || 0) * k, cy: chao.y - ry * 0.8, rx, ry,
+           opacidade: regra.opacidade * encolhe };
+}
+
 function poseVetor(nome, segundos) {
   const cat = VETOR.catalogo;
   const anim = cat.animacao || ANIMACAO_PADRAO;
@@ -2256,6 +2316,7 @@ function poseVetor(nome, segundos) {
     pose[osso] = {};
     for (const prop of ['r', 'x', 'y', 'sx', 'sy']) pose[osso][prop] = valorTrilha(quadros, prop, p);
   }
+  pregarPes(mov, pose, cat);
   const fade = mov.loop ? 1 : Math.max(0, Math.min(1, Math.min(segurado / 0.10, (dur - segurado) / 0.15)));
   if (fade <= 0) return pose;
   for (const [osso, [pai, fator]] of Object.entries(anim.seguidores || {})) {
@@ -2286,8 +2347,10 @@ function tocadorVetor(caixa, info, estado) {
   const cabeca = g('cabeca', '<g data-cabeca></g>');
   const corpo = g('raiz', g('perna_d', p.perna_d || '') + g('perna_e', p.perna_e || '') +
     g('tronco', braco('d') + (p.tronco || '') + braco('e') + cabeca));
-  caixa.innerHTML = `<svg viewBox="${vx} ${vy} ${vw} ${vh}" style="width:100%;height:100%" aria-label="${esc(info.nome)} animado">${corpo}</svg>`;
+  const sombra = info.chao ? '<ellipse data-sombra fill="#000" rx="1" ry="1"/>' : '';
+  caixa.innerHTML = `<svg viewBox="${vx} ${vy} ${vw} ${vh}" style="width:100%;height:100%" aria-label="${esc(info.nome)} animado">${sombra}${corpo}</svg>`;
   const ossos = Object.fromEntries([...caixa.querySelectorAll('[data-osso]')].map((n) => [n.dataset.osso, n]));
+  const sombraEl = caixa.querySelector('[data-sombra]');
   const alvoCabeca = caixa.querySelector('[data-cabeca]');
   let rostoAtual = '';
   const inicio = performance.now();
@@ -2300,6 +2363,21 @@ function tocadorVetor(caixa, info, estado) {
       const [px, py] = info.pivos[osso] || [0, 0];
       const v = pose[osso] || PADRAO_POSE;
       no.setAttribute('transform', `translate(${px + (v.x || 0)},${py + (v.y || 0)}) rotate(${v.r || 0}) scale(${v.sx ?? 1},${v.sy ?? 1})`);
+    }
+    if (sombraEl) {
+      const sm = sombraDe(pose, info.chao);
+      sombraEl.setAttribute('cx', sm.cx.toFixed(1));
+      sombraEl.setAttribute('cy', sm.cy.toFixed(1));
+      sombraEl.setAttribute('rx', sm.rx.toFixed(1));
+      sombraEl.setAttribute('ry', sm.ry.toFixed(1));
+      sombraEl.setAttribute('opacity', sm.opacidade.toFixed(2));
+    }
+    const rosto = rostoDe(pose, (VETOR.catalogo.animacao || {}).rosto);
+    for (const el of caixa.querySelectorAll('[data-pupila]')) {
+      el.setAttribute('transform', `translate(${rosto.olhar[0].toFixed(2)},${rosto.olhar[1].toFixed(2)})`);
+    }
+    for (const el of caixa.querySelectorAll('[data-sobrancelha]')) {
+      el.setAttribute('transform', `translate(0,${(-rosto.sobrancelha).toFixed(2)})`);
     }
     const piscando = (s % 3.7) < 0.13;
     const bocas = ['A', 'E', 'M', 'O', 'E', 'A', 'X', 'E'];
@@ -2316,12 +2394,37 @@ function tocadorVetor(caixa, info, estado) {
   return () => { rodando = false; };
 }
 
+// Olhos da cabeça da arte: a arte é um desenho só, então a pupila antiga é
+// coberta com a cor do branco do olho e a nova é desenhada deslocada. A tampa
+// usa o raio medido no Python (para no contorno) e o deslocamento fica preso no
+// branco. Mesma conta do vetor/boneco_arte.olhar_na_cabeca.
+function olhosArte(achados, olhar, regras) {
+  if (!achados || !achados.length || (!olhar[0] && !olhar[1])) return '';
+  const R = regras || { olhar_x: 6, olhar_y: 5 };
+  return achados.map((o) => {
+    const hx = o.px - o.x, hy = o.py - o.y;
+    let dx = (olhar[0] / R.olhar_x) * 0.45 * o.r;
+    let dy = (olhar[1] / R.olhar_y) * 0.45 * o.r;
+    const limite = Math.max(Math.max(0, o.r - o.pr) * 0.95, Math.hypot(hx, hy));
+    const longe = Math.hypot(hx + dx, hy + dy);
+    if (longe > limite && longe > 0) {
+      const f = limite / longe;
+      dx = (hx + dx) * f - hx;
+      dy = (hy + dy) * f - hy;
+    }
+    const tampa = o.tampa > 0 ? o.tampa : o.pr * 1.05;
+    return `<circle cx="${o.px.toFixed(1)}" cy="${o.py.toFixed(1)}" r="${tampa.toFixed(1)}" fill="${o.branco}"/>` +
+      `<circle cx="${(o.px + dx).toFixed(1)}" cy="${(o.py + dy).toFixed(1)}" r="${o.pr.toFixed(1)}" fill="${o.pupila}"/>`;
+  }).join('');
+}
+
 // Boneco da arte original (peças vetorizadas): mesma conta do vídeo (vetor/boneco_arte.py).
 function tocadorArte(caixa, info, estado) {
   const a = info.arte, k = a.escala, R = a.regras;
   const [vx, vy, vw, vh] = a.viewbox;
-  caixa.innerHTML = `<svg viewBox="${vx} ${vy} ${vw} ${vh}" style="width:100%;height:100%" aria-label="${esc(info.nome)} animado">${a.corpo}</svg>`;
+  caixa.innerHTML = `<svg viewBox="${vx} ${vy} ${vw} ${vh}" style="width:100%;height:100%" aria-label="${esc(info.nome)} animado">${a.chao ? '<ellipse data-sombra fill="#000" rx="1" ry="1"/>' : ''}${a.corpo}</svg>`;
   const ossos = Object.fromEntries([...caixa.querySelectorAll('[data-osso]')].map((n) => [n.dataset.osso, n]));
+  const sombraEl = caixa.querySelector('[data-sombra]');
   const alvoCabeca = caixa.querySelector('[data-cabeca]');
   const giroBraco = (lado, r) => {
     let fora = lado === 'e' ? r : -r;
@@ -2330,6 +2433,8 @@ function tocadorArte(caixa, info, estado) {
     return lado === 'e' ? fora : -fora;
   };
   let cabecaAtual = '';
+  let olhosHtml = '';
+  const regrasRosto = (VETOR.catalogo.animacao || {}).rosto;
   const inicio = performance.now();
   let rodando = true;
   const quadro = (agora) => {
@@ -2344,10 +2449,29 @@ function tocadorArte(caixa, info, estado) {
       if (osso.startsWith('perna_')) v.r *= R.perna;
       no.setAttribute('transform', `translate(${px + v.x * k},${py + v.y * k}) rotate(${v.r}) scale(${v.sx},${v.sy}) translate(${-px},${-py})`);
     }
+    if (sombraEl) {
+      const sm = sombraDe(pose, a.chao);
+      sombraEl.setAttribute('cx', sm.cx.toFixed(1));
+      sombraEl.setAttribute('cy', sm.cy.toFixed(1));
+      sombraEl.setAttribute('rx', sm.rx.toFixed(1));
+      sombraEl.setAttribute('ry', sm.ry.toFixed(1));
+      sombraEl.setAttribute('opacity', sm.opacidade.toFixed(2));
+    }
     const bocas = ['A', 'E', 'M', 'O', 'E', 'A', 'X', 'E'];
     const boca = estado.falando ? bocas[Math.floor(s * 11) % bocas.length] : 'X';
     const chave = a.cabeca_por[`${estado.expressao}|${boca}`] || a.cabeca_por['neutro|X'];
-    if (chave !== cabecaAtual) { cabecaAtual = chave; alvoCabeca.innerHTML = a.cabecas[chave] || ''; }
+    if (chave !== cabecaAtual) {
+      cabecaAtual = chave;
+      alvoCabeca.innerHTML = a.cabecas[chave] || '';
+      olhosHtml = '';                    // a cabeça nova vem sem as pupilas deslocadas
+    }
+    const olhar = rostoDe(pose, regrasRosto).olhar;
+    const html = olhosArte((a.olhos || {})[chave], olhar, regrasRosto);
+    if (html !== olhosHtml) {
+      olhosHtml = html;
+      const alvoOlhos = alvoCabeca.querySelector('[data-olhos-arte]');
+      if (alvoOlhos) alvoOlhos.innerHTML = html;
+    }
     requestAnimationFrame(quadro);
   };
   requestAnimationFrame(quadro);

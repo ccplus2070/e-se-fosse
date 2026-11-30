@@ -589,7 +589,8 @@ def _ator_vetorial(nome: str, i: int, t: float, bloco: dict, cena: dict,
     alvo = int(f.altura * altura_rel * pos["escala"] * 1.06)
     altura_px = max(128, min(2048, (alvo // 48 + 1) * 48))     # degraus: reaproveita o cache
     imagem = vetor_render.quadro_do_ator(nome, movimento, segundos, t, emocao, fala_agora,
-                                         altura_px, objeto=objeto, efeito=efeito, nivel_boca=nivel_boca)
+                                         altura_px, objeto=objeto, efeito=efeito,
+                                         nivel_boca=nivel_boca, fala=falando)
     caixa = imagem.getbbox() or (0, 0, imagem.width, imagem.height)
     return {"imagem": imagem, "altura_rel": altura_rel, "x_rel": pos["x_rel"],
             "y_rel": pos["y_rel"], "giro": pos["giro"],

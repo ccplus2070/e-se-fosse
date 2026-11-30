@@ -16,13 +16,15 @@ Ossos: raiz (quadril), tronco, cabeca, braco_e_sup, braco_e_inf,
 braco_d_sup, braco_d_inf, perna_e, perna_d. "e" = esquerda de quem olha a
 tela. Ângulo positivo gira no sentido horário.
 
-Duas regras de desenho de TV entram na hora de avaliar a pose, e valem para o
+Três regras de desenho de TV entram na hora de avaliar a pose, e valem para o
 vídeo e para a prévia do painel (o app.js lê as mesmas constantes em
 GET /vetor/movimentos):
   - a pose é segurada no desenho atual (15 desenhos por segundo, "em duas"),
     em vez de interpolar todos os ossos a 30 fps — é o que tira o ar de
     "boneco de site";
-  - antebraço e cabeça chegam depois do braço e do tronco (ação secundária).
+  - antebraço e cabeça chegam depois do braço e do tronco (ação secundária);
+  - sem passo, o pé fica no chão: quando o quadril balança, gira ou agacha, é
+    a perna que se ajusta (IK), então o pé não escorrega pelo cenário.
 """
 from __future__ import annotations
 
@@ -43,6 +45,25 @@ SEGUIDORES = {                  # osso: (osso que ele segue, fração do atraso)
     "braco_d_inf": ("braco_d_sup", 0.30),
     "cabeca": ("tronco", 0.18),
 }
+
+# IK de perna: distância do quadril ao tornozelo no esqueleto (unidades dos
+# movimentos). Serve para manter o pé parado no chão enquanto o quadril anda.
+PERNA = 182.0
+# Movimentos com passo (ou no ar): o pé pode sair do chão, a perna segue a trilha.
+# Os demais prendem o pé no lugar onde ele estava.
+PASSOS = ("pular", "cair", "correr", "andar", "tropecar", "tropecar_e_cair",
+          "sentar", "levantar")
+# Sombra no chão: achatada, clareia e encolhe conforme o corpo sobe.
+SOMBRA_ALTURA = 0.22            # ry como fração de rx
+SOMBRA_OPACIDADE = 0.30
+
+# Atuação do rosto: o olhar vai para o gesto e a sobrancelha sobe com o braço,
+# caindo quando o corpo empurra para a frente. Em px do desenho.
+OLHAR_X = 6.0                   # deslocamento máximo da pupila
+OLHAR_Y = 5.0
+SOBRANCELHA = 7.0               # subida/descida máxima
+BRACO_ERGUIDO = 40.0            # acima disso o braço já puxa o olhar
+BRACO_ALTO = 70.0               # acima disso o olhar sobe junto
 
 
 # --------------------------------------------------------------------------- #
@@ -344,6 +365,10 @@ MOVIMENTOS: dict[str, dict[str, Any]] = {
     })},
 }
 
+for _passo in PASSOS:                 # "passo": True = o pé pode sair do chão
+    if _passo in MOVIMENTOS:
+        MOVIMENTOS[_passo]["passo"] = True
+
 # nomes do diretor de cena (movimento ou ação) → movimento do esqueleto
 APELIDOS = {
     "mastigar": "comer", "beber": "comer", "comendo": "comer", "inclinar": "apontar",
@@ -398,6 +423,79 @@ def _fade_secundario(mov: dict[str, Any], t: float) -> float:
     return max(0.0, min(1.0, min(t / 0.10, (dur - t) / 0.15)))
 
 
+def _pregar_pes(mov: dict[str, Any], pose: dict[str, dict[str, float]]) -> None:
+    """Prende os pés no chão quando não há passo (IK de perna).
+
+    O quadril pode balançar, girar ou descer, mas o tornozelo não pode escorregar
+    pelo cenário: a perna gira e encurta o quanto for preciso para o pé continuar
+    onde estava. Se o corpo sobe mais do que a perna alcança, não há o que
+    prender — os pés saem do chão, que é justamente o pulo.
+    """
+    if mov.get("passo"):
+        return
+    raiz = pose.get("raiz")
+    if raiz is None:
+        return
+    dx, dy = raiz.get("x", 0.0), raiz.get("y", 0.0)
+    giro, baixo = raiz.get("r", 0.0), raiz.get("sy", 1.0) or 1.0
+    if abs(dx) < 0.01 and abs(dy) < 0.01 and abs(giro) < 0.01 and abs(baixo - 1.0) < 0.01:
+        return
+    alvo = PERNA / baixo - dy          # o chão, no quadro do quadril
+    a = math.radians(-giro)
+    vx = -dx * math.cos(a) - alvo * math.sin(a)
+    vy = -dx * math.sin(a) + alvo * math.cos(a)
+    dist = math.hypot(vx, vy)
+    if dist < 1e-6 or dist > PERNA * 1.18:
+        return
+    r = round(math.degrees(math.atan2(vx, vy)), 4)
+    sy = round(min(1.18, max(0.55, dist / PERNA)), 4)
+    for osso in ("perna_e", "perna_d"):
+        destino = pose.setdefault(osso, dict(PADRAO))
+        destino["r"] = r
+        destino["sy"] = sy
+
+
+def rosto(pose: dict[str, dict[str, float]]) -> dict[str, Any]:
+    """Olhar e sobrancelha a partir da pose: o rosto acompanha o gesto.
+
+    Cada braço levantado puxa o olhar para o seu lado; os dois levantados se
+    anulam e o olhar sobe. A sobrancelha acompanha o esforço do braço e desce
+    quando o tronco empurra para a frente (empurrar, correr).
+    """
+    ox = acima = esforco = 0.0
+    for lado, tela in (("e", -1.0), ("d", 1.0)):
+        r = pose.get(f"braco_{lado}_sup", PADRAO).get("r", 0.0)
+        fora = r if lado == "e" else -r      # braço aberto para fora do corpo
+        peso = max(0.0, min(1.0, (fora - BRACO_ERGUIDO) / 60.0))
+        ox += tela * peso
+        acima = max(acima, max(0.0, min(1.0, (fora - BRACO_ALTO) / 60.0)))
+        esforco = max(esforco, peso)
+    tronco = pose.get("tronco", PADRAO).get("r", 0.0)
+    inclina = max(0.0, min(1.0, (-tronco - 8.0) / 12.0))
+    return {"olhar": [round(max(-1.0, min(1.0, ox)) * OLHAR_X, 2),
+                      round(-acima * OLHAR_Y, 2)],
+            "sobrancelha": round((esforco * 0.6 - inclina * 0.7) * SOBRANCELHA, 2)}
+
+
+def sombra(pose: dict[str, dict[str, float]], chao: dict[str, float]) -> dict[str, float]:
+    """Elipse da sombra no chão embaixo do quadril.
+
+    `chao`: {x, y, raio, perna, escala} no sistema em que o render desenha
+    (escala = quanto os deslocamentos da pose andam nesse sistema). A sombra
+    encolhe e clareia conforme o corpo sobe, para dar a altura do pulo.
+    """
+    raiz = pose.get("raiz") or PADRAO
+    k = chao.get("escala", 1.0)
+    altura = max(0.0, -raiz.get("y", 0.0) * k)
+    encolhe = 1.0 / (1.0 + altura / max(1e-6, chao.get("perna", PERNA)))
+    rx = chao["raio"] * encolhe
+    ry = rx * SOMBRA_ALTURA
+    return {"cx": round(chao["x"] + raiz.get("x", 0.0) * k, 2),
+            "cy": round(chao["y"] - ry * 0.8, 2),
+            "rx": round(rx, 2), "ry": round(ry, 2),
+            "opacidade": round(SOMBRA_OPACIDADE * encolhe, 3)}
+
+
 def pose(nome: str, segundos: float) -> dict[str, dict[str, float]]:
     """Pose do esqueleto: {osso: {r, x, y, sx, sy}} no segundo `segundos`.
 
@@ -410,6 +508,7 @@ def pose(nome: str, segundos: float) -> dict[str, dict[str, float]]:
     p = t / dur
     saida = {osso: {prop: _valor(quadros, prop, p) for prop in PROPS}
              for osso, quadros in mov["trilhas"].items()}
+    _pregar_pes(mov, saida)
 
     fade = _fade_secundario(mov, t)
     if fade <= 0:
@@ -443,4 +542,10 @@ def catalogo(*, persistido: bool = False) -> dict[str, Any]:
             "animacao": {"desenhos_por_segundo": DESENHOS_POR_SEGUNDO,
                          "atraso_secundario": ATRASO_SECUNDARIO,
                          "seguidores": {osso: [pai, fator]
-                                        for osso, (pai, fator) in SEGUIDORES.items()}}}
+                                        for osso, (pai, fator) in SEGUIDORES.items()},
+                         "perna": PERNA,
+                         "sombra": {"altura": SOMBRA_ALTURA, "opacidade": SOMBRA_OPACIDADE},
+                         "rosto": {"olhar_x": OLHAR_X, "olhar_y": OLHAR_Y,
+                                   "sobrancelha": SOBRANCELHA,
+                                   "braco_erguido": BRACO_ERGUIDO,
+                                   "braco_alto": BRACO_ALTO}}}
