@@ -20,6 +20,8 @@ import json
 import math
 import shutil
 import subprocess
+import tempfile
+import threading
 import wave
 from dataclasses import dataclass
 from pathlib import Path
@@ -592,12 +594,29 @@ def normalizar_audio(origem: Path, destino: Path, alvo: float = -14.0) -> Path:
     return destino
 
 
+def _erro_do_ffmpeg(erros: Any) -> str:
+    """Última linha do que o ffmpeg reclamou (ele fica em -loglevel error: é pouco e útil)."""
+    try:
+        erros.seek(0)
+        texto = erros.read().decode("utf-8", "replace").strip()
+    except (OSError, ValueError):
+        return ""
+    if not texto:
+        return ""
+    return ": " + texto.splitlines()[-1][:300]
+
+
 def montar_video(quadros: Iterable[Image.Image], audio: Path, destino: Path,
-                 fps: int = FPS) -> Path:
+                 fps: int = FPS, tempo: int = TEMPO_FFMPEG) -> Path:
     """Escreve os quadros direto no ffmpeg, sem salvar PNG no disco.
 
     Aceita um gerador: cada quadro é composto e enviado na hora, então a
     memória fica constante em vez de guardar o vídeo inteiro.
+
+    O ffmpeg tem prazo (`tempo`, segundos) com um vigia que mata o processo —
+    inclusive quando ele para de ler e a escrita do quadro trava. Qualquer
+    falha vira RuntimeError com a última linha do ffmpeg, e o arquivo pela
+    metade é apagado, para a galeria não publicar um vídeo quebrado.
     """
     destino.parent.mkdir(parents=True, exist_ok=True)
     fluxo = iter(quadros)
@@ -612,10 +631,42 @@ def montar_video(quadros: Iterable[Image.Image], audio: Path, destino: Path,
         "-shortest", "-movflags", "+faststart",
         str(destino),
     ]
-    proc = subprocess.Popen(cmd, stdin=subprocess.PIPE)
-    for q in itertools.chain((primeiro,), fluxo):
-        proc.stdin.write(q.tobytes())
-    proc.stdin.close()
-    if proc.wait() != 0:
-        raise RuntimeError("ffmpeg falhou ao montar o vídeo.")
+    estourou = {"sim": False}
+    with tempfile.TemporaryFile() as erros:      # stderr em arquivo: encher o pipe travaria o ffmpeg
+        proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stderr=erros)
+
+        def _matar() -> None:
+            estourou["sim"] = True
+            proc.kill()
+
+        vigia = threading.Timer(tempo, _matar)
+        vigia.daemon = True
+        vigia.start()
+        try:
+            for q in itertools.chain((primeiro,), fluxo):
+                proc.stdin.write(q.tobytes())
+            proc.stdin.close()
+            proc.wait()
+        except (BrokenPipeError, OSError) as erro:
+            proc.kill()
+            proc.wait()
+            destino.unlink(missing_ok=True)
+            raise RuntimeError(_mensagem(estourou, tempo, erros, destino)) from erro
+        except BaseException:                # o gerador de quadros falhou: não deixa o ffmpeg vivo
+            proc.kill()
+            proc.wait()
+            destino.unlink(missing_ok=True)
+            raise
+        finally:
+            vigia.cancel()
+        if proc.returncode != 0:
+            destino.unlink(missing_ok=True)
+            raise RuntimeError(_mensagem(estourou, tempo, erros, destino))
     return destino
+
+
+def _mensagem(estourou: dict[str, bool], tempo: int, erros: Any, destino: Path) -> str:
+    if estourou["sim"]:
+        return (f"o ffmpeg passou de {tempo}s e foi interrompido ao montar "
+                f"{destino.name}{_erro_do_ffmpeg(erros)}")
+    return f"ffmpeg falhou ao montar o vídeo ({destino.name}){_erro_do_ffmpeg(erros)}"
