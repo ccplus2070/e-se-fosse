@@ -47,6 +47,52 @@ def voz_edge_do_perfil(perfil: PerfilVoz) -> str:
     return EDGE_PT_BR.get(perfil.sexo, EDGE_PT_BR["neutro"])
 
 
+# Uma voz por personagem. Sem isto, todo mundo caía em Antonio, Francisca e Thalita
+# (as três pt-BR) e mãe, vizinho e amigo saíam com o mesmo timbre no episódio.
+VOZES_POR_SEXO = {
+    "masculino": ["pt-BR-AntonioNeural", "en-US-AndrewMultilingualNeural",
+                  "en-US-BrianMultilingualNeural"],
+    "feminino": ["pt-BR-FranciscaNeural", "pt-BR-ThalitaMultilingualNeural",
+                 "en-US-AvaMultilingualNeural", "en-US-EmmaMultilingualNeural"],
+    "neutro": ["pt-BR-ThalitaMultilingualNeural", "en-US-AvaMultilingualNeural",
+               "en-US-EmmaMultilingualNeural", "en-US-AndrewMultilingualNeural",
+               "pt-BR-AntonioNeural", "pt-BR-FranciscaNeural",
+               "en-US-BrianMultilingualNeural"],
+}
+
+
+def vozes_do_elenco(personagens: dict[str, dict]) -> dict[str, str]:
+    """Uma voz do Edge por personagem, estável e sem repetir enquanto houver opção.
+
+    Quem já tem `voz_edge` gravado no elenco (escolha sua, no painel) mantém a voz.
+    O resto recebe o timbre do sexo/idade — criança começa pela mais aguda — e, se a
+    paleta acabar, repete a menos usada para nenhum personagem ficar sem voz.
+    """
+    alvo: dict[str, str] = {}
+    usadas: set[str] = set()
+    nomes = sorted(n for n in personagens if n)
+    for nome in nomes:                       # a voz fixada à mão ganha de tudo
+        fixa = str((personagens.get(nome) or {}).get("voz_edge") or "")
+        if fixa in VOZES_EDGE and fixa not in usadas:
+            alvo[nome] = fixa
+            usadas.add(fixa)
+    for nome in nomes:
+        if nome in alvo:
+            continue
+        perfil = escolher_perfil(personagens.get(nome) or {"nome": nome})
+        preferidas = list(VOZES_POR_SEXO.get(perfil.sexo, VOZES_POR_SEXO["neutro"]))
+        if perfil.idade == "crianca":
+            # a Thalita é a única que soa como criança de verdade
+            preferidas.sort(key=lambda v: 0 if v == "pt-BR-ThalitaMultilingualNeural" else 1)
+        escolhida = next((v for v in preferidas if v not in usadas), None)
+        if escolhida is None:                # elenco maior que a paleta: repete a menos usada
+            contagem = {v: sum(1 for x in alvo.values() if x == v) for v in preferidas}
+            escolhida = min(contagem, key=lambda v: (contagem[v], preferidas.index(v)))
+        alvo[nome] = escolhida
+        usadas.add(escolhida)
+    return alvo
+
+
 # Motores cujos pesos não permitem uso comercial: o painel recusa no render final.
 MOTORES_BLOQUEADOS = {"omnivoice", "f5-tts", "f5tts", "f5", "xtts", "xtts-v2"}
 

@@ -24,6 +24,10 @@ from . import marcas
 CENARIOS_VALIDOS = ["sala-de-aula", "corredor-escola", "recreio", "rua", "casa", "quarto", "praca"]
 EMOCOES = ["neutro", "feliz", "panico", "surpresa", "triste", "bravo", "empolgado"]
 CAMERAS = ["close", "medio", "aberto"]
+# Diálogo curto é o que dá ritmo: personagem fala em 1 a 4 palavras, narrador lê
+# o título em até 12. O teto de 14 continua sendo o limite da legenda na tela.
+MAX_PALAVRAS_DIALOGO = 4
+MAX_PALAVRAS_NARRADOR = 12
 MAX_PALAVRAS_FALA = 14
 
 
@@ -60,7 +64,12 @@ REGRAS DO CANAL (obrigatórias)
 - O pedido de comentário é UMA palavra em MAIÚSCULA ligada à piada ("Comenta
   PASTEL"), de preferência como brincadeira da própria história.
 - Cada cena tem no máximo 3 personagens e no máximo 3 falas.
-- Cada fala tem no máximo 14 palavras: é legenda na tela.
+- Diálogo de personagem: 1 a 4 palavras por fala. Fala comprida vira monólogo e
+  mata o ritmo; o desenho se explica pela ação, não pelo texto.
+- O narrador lê o título e fecha o pedido de comentário: até 12 palavras.
+- A escalada é por DIAS: marque "capitulo": "DIA 1", "DIA 2"… nas cenas, e faça
+  cada dia acontecer num lugar maior (quarto → casa → rua → cidade).
+- Cada fala tem no máximo 14 palavras: é o teto da legenda na tela.
 - Toda fala tem uma ação física visível no campo "acao_visual" (em INGLÊS, até
   12 palavras): "eating a banana", "pointing at the door", "falling backwards".
   Se o personagem come uma banana, ele aparece COMENDO a banana, não só falando.
@@ -106,6 +115,7 @@ Responda SOMENTE com um JSON válido, sem comentário e sem texto fora do JSON:
                 "acao_visual": "o que o corpo faz, em INGLÊS: eating a banana",
                 "objeto": "<opcional: id do objeto na mão: {OBJETOS} ou um de novos_objetos>",
                 "efeito": "<opcional: {EFEITOS}>"}],
+     "capitulo": "DIA 1 (quando a história escala em dias)",
      "resolvidos": 0,
      "palavra_chave": "ATÉ 3 PALAVRAS (opcional)",
      "onomatopeia": "PUF! (opcional)",
@@ -220,6 +230,8 @@ def montar_prompt(tema: str, personagens: list[dict[str, Any]], *,
         forma = (
             f"Escreva um SHORT de 40 a 55 segundos, com {cenas} cenas.\n"
             "- A cena 1 é o gancho: a confusão já começou.\n"
+            "- A escalada é por dias: \"capitulo\" DIA 1 na primeira cena, DIA 2 na seguinte, "
+            "e cada dia mais absurdo e num lugar maior.\n"
             "- A última cena é a virada da piada.")
 
     historico = ""
@@ -402,6 +414,19 @@ def conferir_boas_praticas(roteiro: dict) -> list[str]:
     roteiro["titulos_teste"] = testes[:3]
     if len(roteiro["titulos_teste"]) < 3:
         avisos.append("menos de 3 títulos para o teste A/B")
+    # Diálogo curto: personagem em 1 a 4 palavras. É aviso, não erro — roteiro
+    # antigo continua produzindo; o roteirista novo já é instruído a escrever assim.
+    longas = [f for c in roteiro.get("cenas", []) for f in c.get("falas", [])
+              if str(f.get("personagem", "")).lower() != "narrador"
+              and len(str(f.get("texto", "")).split()) > MAX_PALAVRAS_DIALOGO]
+    if longas:
+        maior = max(len(str(f.get("texto", "")).split()) for f in longas)
+        avisos.append(f"{len(longas)} fala(s) de personagem acima de {MAX_PALAVRAS_DIALOGO} "
+                      f"palavras (a maior tem {maior}): no desenho, diálogo curto segura o ritmo")
+    # Escalada em dias, quando a história tem cenas para escalar
+    cenas = roteiro.get("cenas", [])
+    if len(cenas) >= 3 and not any(str(c.get("capitulo") or "").strip() for c in cenas):
+        avisos.append("sem escalada em dias: marque capitulo \"DIA 1\", \"DIA 2\"… nas cenas")
     return avisos
 
 
@@ -485,9 +510,12 @@ def conferir(roteiro: dict, nomes_validos: set[str]) -> dict[str, Any]:
                 avisos.append(f"cena {cena['id']}: fala de '{nome}' removida")
                 continue
             texto = " ".join(str(fala.get("texto", "")).split())
-            # 14 palavras é a regra (é legenda na tela); antes cortava em 16.
-            if len(texto.split()) > MAX_PALAVRAS_FALA:
-                texto = " ".join(texto.split()[:MAX_PALAVRAS_FALA]) + "…"
+            # O teto da legenda (14) continua valendo, mas o narrador tem um limite
+            # mais apertado: ele lê o título, não faz um parágrafo.
+            limite = (MAX_PALAVRAS_NARRADOR if str(nome).lower() == "narrador"
+                      else MAX_PALAVRAS_FALA)
+            if len(texto.split()) > limite:
+                texto = " ".join(texto.split()[:limite]) + "…"
                 avisos.append(f"cena {cena['id']}: fala encurtada")
             if not texto:
                 continue
