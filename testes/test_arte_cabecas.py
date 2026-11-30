@@ -7,6 +7,7 @@ apagar, aparecer no Banco de imagens e as rotas do painel.
 """
 from __future__ import annotations
 
+import json
 import re
 
 import numpy as np
@@ -266,6 +267,33 @@ def test_boneco_da_arte_no_render():
     assert acena.getbbox()[1] < caixa[1] + 5                                 # braço levantado
     texto = render.svg("Peças", "acenar", 0.2)
     assert "#ff00ff" not in texto.lower() and texto.count("rotate(") >= 5
+
+
+def test_api_do_agente_ve_e_vetoriza_so_o_que_falta(cliente):
+    import time
+    pasta = config.PERSONAGENS / "novo"
+    pasta.mkdir(parents=True, exist_ok=True)
+    boneco_com_bracos().save(pasta / "neutro-A.png")
+    lista = cliente.get("/api/agente/vetor/arte").json()
+    p = next(x for x in lista["personagens"] if x["slug"] == "novo")
+    assert p["falta"] == ["cabecas", "bracos", "roupa"] and p["boneco_completo"] is False
+    assert cliente.post("/api/agente/vetor/arte/novo/vetorizar", json={"pecas": ["pernas"]}).status_code == 422
+    assert cliente.post("/api/agente/vetor/arte/nao-tem/vetorizar").status_code == 404
+    r = cliente.post("/api/agente/vetor/arte/novo/vetorizar")                # sem corpo: tudo o que falta
+    assert r.status_code == 202 and r.json()["pecas"] == ["cabecas", "bracos", "roupa"]
+    for _ in range(300):                                                    # tarefa leve, no loop do app
+        p = next(x for x in cliente.get("/api/agente/vetor/arte").json()["personagens"] if x["slug"] == "novo")
+        if not p["falta"]:
+            break
+        time.sleep(0.2)
+    assert p["falta"] == [] and p["boneco_completo"] is True
+    tarefa = next(t for t in cliente.get("/api/agente/trabalhos?tipo=tarefa").json()["trabalhos"]
+                  if "novo" in json.dumps(t, ensure_ascii=False))
+    assert tarefa
+    tipos = [e["tipo"] for e in cliente.get("/api/agente/eventos?desde=0").json()["eventos"]]
+    assert "arte.vetorizada" in tipos
+    r = cliente.post("/api/agente/vetor/arte/novo/vetorizar", json={"pecas": ["roupa"]})
+    assert r.status_code == 409 and r.json()["erro"]["codigo"] == "PECA_JA_EXISTE"   # refazer é do Julio
 
 
 def test_bracos_sem_vao_pede_marcar():

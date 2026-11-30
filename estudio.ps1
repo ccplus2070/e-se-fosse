@@ -28,6 +28,8 @@ param(
     [string]$Formato = 'short', [string]$Privacidade = 'private', [string]$Quando = '',
     [int]$Episodio = 0, [switch]$Fresco, [switch]$Coletar, [int]$Temas = 0, [string]$Chave = '',
     [string]$Tipo = '', [string]$Personagem = '', [string]$Busca = '',
+    [ValidateSet('recentes', 'antigos', 'titulo', 'duracao')][string]$Ordem = 'recentes',
+    [switch]$Vetorizar, [string]$Pecas = '',
     [Parameter(ValueFromRemainingArguments = $true)][string[]]$Resto = @()
 )
 $ErrorActionPreference = 'Stop'
@@ -139,7 +141,7 @@ switch ($Comando) {
         Write-Output '  episodio, criar, roteiro, conferir, checkpoints, aprovar, reprovar, desenhar, desenhos, produzir,'
         Write-Output '  laudo, galeria, baixar, arquivar, restaurar, agenda, agendar, pedir-publicacao, publicacao,'
         Write-Output '  enviar, cancelar-pedido, gastos, metricas, registrar-metricas, ajustes, ajustar, radar,'
-        Write-Output '  banco, vetor, versao, ligar, desligar. Detalhes: docs/GROKBOT.md'
+        Write-Output '  banco, vetor, arte, versao, ligar, desligar. Detalhes: docs/GROKBOT.md'
         exit 0
     }
     'ligar' {
@@ -210,7 +212,7 @@ switch ($Comando) {
     'desenhos' { Exigir $A1 'desenhos <id>'; Saida (Invoke-Estudio GET "/api/agente/episodios/$A1/desenhos") { param($d) "$($d.aprovadas)/$($d.total) aprovadas · $($d.reprovadas) reprovadas · Gemini US$ $($d.gasto_gemini_usd)"; foreach ($p in $d.pendencias_manuais) { "  pendente: $p" } } }
     'produzir' { Exigir $A1 'produzir <id> [-Final] [-Longo]'; $corpo = @{ rascunho = -not $Final; longo = [bool]$Longo }; Saida (Invoke-Estudio POST "/api/agente/episodios/$A1/produzir" $corpo (Chave-Idem "produzir-$A1-$([bool]$Final)")) { param($d) "$(if ($d.ja_na_fila) { 'Já estava na fila' } else { 'Na fila' }): trabalho #$($d.trabalho.id)" } }
     'laudo' { Exigir $A1 'laudo <id>'; Saida (Invoke-Estudio GET "/api/agente/episodios/$A1/laudo") { param($d) "Pronto para pedir publicação: $($d.pronto_para_pedir_publicacao)"; foreach ($m in $d.motivos) { "  - $m" }; if ($d.videos.short) { "Short: $($d.videos.short.duracao_s) s · sha256 $($d.videos.short.sha256)" } } }
-    'galeria' { Saida (Invoke-Estudio GET '/api/agente/galeria') { param($d) foreach ($e in $d.episodios) { "$($e.pasta): $($e.titulo) ($(@($e.arquivos).Count) arquivos)" } } }
+    'galeria' { Saida (Invoke-Estudio GET "/api/agente/galeria?ordem=$Ordem") { param($d) foreach ($e in $d.episodios) { "$($e.pasta): $($e.titulo) ($(@($e.arquivos).Count) arquivos)$(if ($e.produzido_em) { ' · ' + $e.produzido_em.Substring(0, 16).Replace('T', ' ') })" } } }
     'baixar' {
         Exigir $A1 'baixar <url> [-Para pasta]'
         $c = New-Object System.Net.Http.HttpClient; $tok = Get-Token
@@ -262,8 +264,18 @@ switch ($Comando) {
     }
     'vetor' {
         Saida (Invoke-Estudio GET '/api/agente/vetor') {
-            param($d) foreach ($p in $d.personagens) { "$($p.nome): $(if ($p.em_uso) { 'EM USO (vetor)' } else { 'disponível, hoje como imagem' }) · $($p.origem)" }
+            param($d) foreach ($p in $d.personagens) { "$($p.nome): $(if ($p.em_uso) { 'EM USO (vetor)' } else { 'disponível, hoje como imagem' }) · desenho $($p.desenho)" }
             "Movimentos: $($d.movimentos -join ', ')"
+        }
+    }
+    'arte' {
+        if ($Vetorizar) {
+            Exigir $A1 'arte <slug> -Vetorizar [-Pecas cabecas,bracos,roupa]'
+            $corpo = @{}; if ($Pecas) { $corpo.pecas = @($Pecas -split ',' | Where-Object { $_ }) }
+            Saida (Invoke-Estudio POST "/api/agente/vetor/arte/$A1/vetorizar" $corpo (Chave-Idem "arte-$A1")) { param($d) "Vetorizando $A1 ($($d.pecas -join ', ')): tarefa $($d.tarefa.chave) (evento arte.vetorizada ao terminar)." }
+        }
+        Saida (Invoke-Estudio GET '/api/agente/vetor/arte') {
+            param($d) foreach ($p in $d.personagens) { "$($p.slug): $($p.cabecas) cabeças · braços $($p.bracos)/2 · roupa $(if ($p.roupa) { 'sim' } else { 'não' }) · pernas $(if ($p.pernas) { 'sim' } else { 'não' })$(if ($p.boneco_completo) { ' · BONECO PRONTO' })$(if (@($p.falta).Count) { ' · falta: ' + ($p.falta -join ', ') })" }
         }
     }
     default { Sair 4 "Comando desconhecido: $Comando. Veja: .\estudio.ps1 ajuda" }

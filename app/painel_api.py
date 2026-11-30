@@ -583,14 +583,14 @@ def editar_personagem(pid: int, e: EdicaoPersonagem, request: Request) -> dict:
         if linha is None:
             raise HTTPException(404, "Personagem não encontrado.")
     if "arte_tipo" in dados:
-        from .servicos.vetor import escolha, personagens as vetor_personagens
+        from .servicos.vetor import escolha
         if getattr(request.state, "papel", "painel") == "agente":
             raise ErroEstudio(403, "AJUSTE_SO_JULIO", "Trocar o tipo de arte de um personagem é só com o Julio.",
                               "Peça ao Julio: muda o visual do canal.")
         if dados["arte_tipo"] not in escolha.TIPOS:
             raise ErroEstudio(400, "ARTE_TIPO_INVALIDO", f"Tipo '{dados['arte_tipo']}' não existe.",
                               "Use imagem ou vetor.")
-        if dados["arte_tipo"] == "vetor" and linha["nome"] not in vetor_personagens.disponiveis():
+        if dados["arte_tipo"] == "vetor" and linha["nome"] not in escolha.disponiveis():
             raise ErroEstudio(409, "SEM_VETOR", f"{linha['nome']} ainda não tem versão vetorial.",
                               "Vetorize o personagem primeiro (etapa 2) ou mantenha imagem.")
     with banco.conectar() as con:
@@ -614,10 +614,12 @@ def vetor_movimentos() -> dict:
 
 @rota.get("/vetor/personagens")
 def vetor_personagens() -> dict:
-    from .servicos.vetor import escolha, personagens as vp
+    from .servicos.vetor import escolha, personagens as vp, render
     tipos = escolha.tipos()
     return {"personagens": [{"nome": n, "origem": (vp.spec(n) or {}).get("origem"),
-                             "em_uso": tipos.get(n) == "vetor"} for n in vp.disponiveis()]}
+                             "em_uso": tipos.get(n) == "vetor",
+                             "desenho": "arte original" if render.boneco_da_arte(n) else "simplificado"}
+                            for n in escolha.disponiveis()]}
 
 
 @rota.get("/vetor/personagens/{nome}")

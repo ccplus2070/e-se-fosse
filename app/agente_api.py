@@ -821,20 +821,44 @@ def laudo(eid: int) -> dict[str, Any]:
             "checkpoints": cps, "pronto_para_pedir_publicacao": not motivos, "motivos": motivos}
 
 
+ORDENS_GALERIA = ("recentes", "antigos", "titulo", "duracao")
+
+
+def _dur_short(g: dict[str, Any]) -> float:
+    return next((a.get("duracao_s") or 0 for a in g["arquivos"] if a["nome"] == "short.mp4"), 0) or 0
+
+
 @rota.get("/galeria", response_model=Resposta, operation_id="agente_galeria", responses=ERROS,
-          summary="Vídeos e capas com link, duração e sha256")
-def galeria_agente(arquivados: bool = Query(False)) -> dict[str, Any]:
+          summary="Vídeos e capas com link, duração, data/hora e sha256")
+def galeria_agente(arquivados: bool = Query(False),
+                   ordem: str = Query("recentes", description="recentes|antigos|titulo|duracao (a mesma do painel)")
+                   ) -> dict[str, Any]:
+    """`produzido_em` (ISO, hora local) é a data do vídeo mais novo do episódio; cada arquivo tem
+    `alterado_em`. `ordem` ordena como a Galeria do painel: recentes (padrão), antigos, título
+    ou duração do Short (maior primeiro)."""
     from .servicos import galeria
+    if ordem not in ORDENS_GALERIA:
+        raise ErroEstudio(422, "ORDEM_INVALIDA", f"Ordem '{ordem}' não existe.",
+                          f"Use uma destas: {', '.join(ORDENS_GALERIA)}.")
     pastas = []
     for g in galeria.listar():
         arqs = []
         for a in g["arquivos"]:
             alvo = config.EPISODIOS / g["pasta"] / "saida" / a["nome"]
-            arqs.append({**{k: a.get(k) for k in ("nome", "rotulo", "tipo", "proporcao", "url", "mb")},
+            arqs.append({**{k: a.get(k) for k in ("nome", "rotulo", "tipo", "proporcao", "url", "mb", "alterado_em")},
                          "duracao_s": a.get("duracao"), "sha256": galeria.sha256(alvo)})
-        pastas.append({**{k: g[k] for k in ("pasta", "titulo", "pilar", "cenas", "falas", "completo")},
+        pastas.append({**{k: g.get(k) for k in ("pasta", "titulo", "pilar", "cenas", "falas", "completo",
+                                                 "produzido_em")},
                        "arquivos": arqs})
-    saida = {"ok": True, "episodios": pastas, "resumo": galeria.resumo()}
+    if ordem == "recentes":
+        pastas.sort(key=lambda g: g["produzido_em"] or "", reverse=True)
+    elif ordem == "antigos":
+        pastas.sort(key=lambda g: g["produzido_em"] or "9")
+    elif ordem == "titulo":
+        pastas.sort(key=lambda g: (g["titulo"] or "").casefold())
+    else:
+        pastas.sort(key=_dur_short, reverse=True)
+    saida = {"ok": True, "ordem": ordem, "episodios": pastas, "resumo": galeria.resumo()}
     if arquivados:
         saida["arquivados"] = galeria.listar_arquivados()
     return saida
@@ -1141,10 +1165,100 @@ def vetor() -> dict[str, Any]:
     """`acao_visual` do roteiro e o diretor de cena escolhem o movimento; o
     nome passa por `apelidos` (mastigar → comer). Quem é vetor não gasta
     imagem: o Desenhista pula esse personagem."""
-    from .servicos.vetor import escolha, movimentos, personagens as vp
+    from .servicos.vetor import escolha, movimentos, personagens as vp, render
     tipos = escolha.tipos()
     return {"ok": True,
             "personagens": [{"nome": n, "origem": (vp.spec(n) or {}).get("origem"),
-                             "em_uso": tipos.get(n) == "vetor"} for n in vp.disponiveis()],
+                             "em_uso": tipos.get(n) == "vetor",
+                             # "arte original": boneco com as peças da arte do canal (vetor/boneco_arte.py);
+                             # "simplificado": o vetor da etapa 1
+                             "desenho": "arte original" if render.boneco_da_arte(n) else "simplificado"}
+                            for n in escolha.disponiveis()],
             "tipo_por_personagem": tipos,
             "movimentos": sorted(movimentos.MOVIMENTOS), "apelidos": movimentos.APELIDOS}
+
+
+PECAS_ARTE = ("cabecas", "bracos", "roupa")
+
+
+@rota.get("/vetor/arte", response_model=Resposta, operation_id="agente_vetor_arte", responses=ERROS,
+          summary="Arte do canal vetorizada por partes: o que cada personagem já tem e o que falta")
+def vetor_arte() -> dict[str, Any]:
+    """Peças por personagem: cabeças (por expressão), braço + manga, roupa (sem as mangas) e pernas.
+    Com todas, o boneco da arte original entra nos vídeos de quem está como vetor. `falta` diz o que
+    rodar em POST /api/agente/vetor/arte/{slug}/vetorizar. Marcar axila (manga colada no corpo) e
+    tirar cabeça ("Não usar") são só do Julio, no painel."""
+    from .servicos.vetor import arte, boneco_arte
+    saida = []
+    for p in arte.personagens():
+        falta = [n for n, tem in (("cabecas", p["cabecas"]), ("bracos", p["bracos"] == 2),
+                                  ("roupa", p["roupa"])) if not tem]
+        saida.append({**p, "falta": falta, "boneco_completo": boneco_arte.carregar(p["slug"]) is not None})
+    return {"ok": True, "personagens": saida, "pecas": list(PECAS_ARTE),
+            "camadas": "quadril → pernas → pescoço → roupa → braço + manga → cabeça"}
+
+
+class PedidoVetorizarArte(BaseModel):
+    pecas: list[str] | None = None      # vazio: tudo o que falta
+
+
+@rota.post("/vetor/arte/{slug}/vetorizar", status_code=202, response_model=Resposta,
+           operation_id="agente_vetorizar_arte", responses=ERROS,
+           summary="Vetorizar a arte de um personagem (cabeças, braço + manga, roupa + pernas)")
+async def vetorizar_arte(slug: str, p: PedidoVetorizarArte | None = None,
+                         idempotency_key: str | None = Header(None)):
+    """Tarefa leve (acompanhe em GET /api/agente/trabalhos?tipo=tarefa). Roda as peças na ordem
+    cabeças → braços → roupa (a roupa já separa as pernas). Não apaga nada: cabeça tirada pelo
+    Julio continua de fora. Se a manga encosta no corpo sem vão, a tarefa falha pedindo a axila
+    marcada à mão: avise o Julio para marcar no painel (Vetorizar a arte › Marcar axilas)."""
+    import asyncio
+
+    from .servicos import tarefas
+    from .servicos.vetor import arte
+    pedidas = (p.pecas if p else None)
+    ruins = [x for x in (pedidas or []) if x not in PECAS_ARTE]
+    if ruins or pedidas == []:
+        raise ErroEstudio(422, "PECA_INVALIDA", f"Peça inválida: {', '.join(ruins) or '(nenhuma)'}.",
+                          f"Use uma ou mais destas: {', '.join(PECAS_ARTE)} (ou mande vazio: tudo o que falta).")
+    atual = next((x for x in arte.personagens() if x["slug"] == slug), None)
+    if atual is None:
+        raise ErroEstudio(404, "PERSONAGEM_SEM_ARTE", f"'{slug}' não tem arte para vetorizar.",
+                          "Liste com GET /api/agente/vetor/arte (use o slug, ex.: dona-sonia).")
+    falta = [n for n, tem in (("cabecas", atual["cabecas"]), ("bracos", atual["bracos"] == 2),
+                              ("roupa", atual["roupa"])) if not tem]
+    pecas = pedidas or falta
+    if not pecas:
+        raise ErroEstudio(409, "PECA_JA_EXISTE", f"{slug} já tem todas as peças.",
+                          "Nada a fazer. Refazer é do Julio, no painel (Banco de imagens › Vetorizar a arte).")
+    ja = [n for n, tem in (("cabecas", atual["cabecas"]), ("bracos", atual["bracos"] == 2),
+                           ("roupa", atual["roupa"])) if tem and n in pecas]
+    if ja:      # o agente vetoriza o que é novo; refazer o que o Julio já conferiu é dele, no painel
+        raise ErroEstudio(409, "PECA_JA_EXISTE", f"{slug} já tem: {', '.join(ja)}.",
+                          "Peça só o que está em `falta` (GET /api/agente/vetor/arte). Refazer é do Julio, "
+                          "no painel (Banco de imagens › Vetorizar a arte).")
+    ordem = [x for x in PECAS_ARTE if x in pecas]
+    funcoes = {"cabecas": arte.vetorizar_cabecas, "bracos": arte.vetorizar_bracos, "roupa": arte.vetorizar_roupa}
+
+    def rodar_tudo() -> dict[str, Any]:
+        feito: dict[str, Any] = {}
+        for peca in ordem:
+            man = funcoes[peca](slug)
+            if peca == "cabecas":
+                feito[peca] = {"cabecas": len(man["itens"]), "descartadas": sorted(man["descartados"])}
+            elif peca == "bracos":
+                feito[peca] = {l: {"sem_manga": d["sem_manga"], "marcada": d.get("marcada", False)}
+                               for l, d in man["lados"].items()}
+            else:
+                feito[peca] = {"pernas": man.get("pernas", False)}
+        return {"slug": slug, **feito}
+
+    async def fazer_em_fundo():
+        return await asyncio.to_thread(rodar_tudo)
+
+    def avisar(r):
+        eventos.publicar("arte.vetorizada", f"{slug}: arte vetorizada ({', '.join(ordem)}).", "bom", dados=r)
+
+    async def fazer():
+        t = tarefas.rodar(f"arte:{slug}", f"Vetorizar a arte de {slug}", fazer_em_fundo, ao_terminar=avisar)
+        return 202, {"ok": True, "tarefa": t, "pecas": ordem}
+    return await idempotente(idempotency_key, "vetorizar_arte", {"slug": slug, "pecas": ordem}, fazer)

@@ -14,6 +14,17 @@ from . import personagens
 TIPOS = ("imagem", "vetor")
 
 
+def disponiveis() -> list[str]:
+    """Quem pode ser desenhado em vetor: tem o vetor simplificado ou o boneco da arte original."""
+    from .render import boneco_da_arte
+    try:
+        with banco.conectar() as con:
+            nomes = [l["nome"] for l in con.execute("SELECT nome FROM personagem").fetchall()]
+    except Exception:
+        nomes = []
+    return sorted(set(personagens.disponiveis()) | {n for n in nomes if boneco_da_arte(n) is not None})
+
+
 def tipos() -> dict[str, str]:
     """{nome: "vetor"|"imagem"} já considerando se a versão vetorial existe."""
     try:
@@ -21,7 +32,7 @@ def tipos() -> dict[str, str]:
             linhas = con.execute("SELECT nome, arte_tipo FROM personagem").fetchall()
     except Exception:
         return {}
-    vetoriais = set(personagens.disponiveis())
+    vetoriais = set(disponiveis())
     return {l["nome"]: ("vetor" if l["arte_tipo"] == "vetor" and l["nome"] in vetoriais else "imagem")
             for l in linhas}
 

@@ -399,7 +399,7 @@ Chave fora das duas listas → 403 (lista branca, não lista negra).
     "texto": "Montagem falhou: ffmpeg saiu com código 1", "dados": {"como_resolver": "…"}}]}
 ```
 - Tabela `evento` no SQLite (id crescente, guarda 30 dias). **Não** reaproveite só o `registro.py` (está em memória e zera ao reiniciar). O `registro.anotar` continua para a tela; os pontos importantes chamam também `eventos.publicar(tipo, …)`.
-- Tipos: `servidor.ligou`, `trabalho.{na_fila,comecou,etapa,pronto,falhou,cancelado,interrompido}`, `tarefa.{comecou,pronto,falhou}`, `episodio.{criado,roteiro_escrito,roteiro_salvo,arquivado}`, `conformidade.reprovada`, `checkpoint.{pendente,aprovado,reprovado}`, `publicacao.{pedida,aprovada,reprovada,enviada,falhou,invalidada}`, `gasto.{teto_80,teto_atingido}`, `diagnostico.mudou`, `radar.coletado`, `ajustes.{alterado,migrados}`, `agenda.buraco`.
+- Tipos: `servidor.ligou`, `trabalho.{na_fila,comecou,etapa,pronto,falhou,cancelado,interrompido}`, `tarefa.{comecou,pronto,falhou}`, `episodio.{criado,roteiro_escrito,roteiro_salvo,arquivado}`, `conformidade.reprovada`, `checkpoint.{pendente,aprovado,reprovado}`, `publicacao.{pedida,aprovada,reprovada,enviada,falhou,invalidada}`, `gasto.{teto_80,teto_atingido}`, `diagnostico.mudou`, `radar.coletado`, `ajustes.{alterado,migrados}`, `agenda.buraco`, `arte.vetorizada`.
 - `desde` maior que `ultimo` (banco trocado) → devolve tudo a partir de 0 com `"reiniciado": true`.
 
 #### 23. `GET /api/agente/versao` [novo]

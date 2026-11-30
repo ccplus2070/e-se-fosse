@@ -39,7 +39,8 @@ Códigos de saída: **0** ok · **1** erro da API (veja `mensagem` e `como_resol
 
 - **8h:** `resumo`. Conte ao Julio os alertas.
 - **A cada hora:** `eventos` (guarda sozinho o último visto). Reaja a
-  `trabalho.falhou`, `checkpoint.reprovado`, `publicacao.*`, `gasto.teto_*`.
+  `trabalho.falhou`, `checkpoint.reprovado`, `publicacao.*`, `gasto.teto_*`,
+  `tarefa.falhou` (vetorizar a arte que pede axila marcada: avise o Julio).
 - **18h:** `agenda`. Se a regra 10 estiver violada, **proponha** episódios ao Julio.
   Só produza sozinho se ele tiver autorizado.
 
@@ -59,7 +60,7 @@ Códigos de saída: **0** ok · **1** erro da API (veja `mensagem` e `como_resol
 | `desenhar <id> [-Final] [-Refazer] [-Cenas 2,3]` · `desenhos <id>` | Desenhista e laudo |
 | `produzir <id> [-Final] [-Longo]` | rascunho ou final |
 | `laudo <id>` | tudo para recomendar a publicação |
-| `galeria` · `baixar <url> [-Para pasta]` · `arquivar <pasta>` · `restaurar <pasta>` | galeria |
+| `galeria [-Ordem recentes\|antigos\|titulo\|duracao]` · `baixar <url> [-Para pasta]` · `arquivar <pasta>` · `restaurar <pasta>` | galeria, com data/hora de cada vídeo |
 | `agenda [-Dias 7]` · `agendar <id> "2026-12-02 08:00"` | fila de 7 dias |
 | `pedir-publicacao <id> [-Formato short] [-Privacidade public] [-Quando "..."]` | pedido |
 | `publicacao <id>` · `enviar <id> <pedido>` · `cancelar-pedido <id> <pedido>` | publicação |
@@ -67,7 +68,8 @@ Códigos de saída: **0** ok · **1** erro da API (veja `mensagem` e `como_resol
 | `ajustes` · `ajustar chave=valor [chave=valor…]` | ajustes da lista branca |
 | `radar` · `radar -Coletar` · `radar -Temas 5` | radar de virais |
 | `banco [-Tipo vetor\|imagem] [-Personagem Léo] [-Busca x]` | banco de imagens |
-| `vetor` | personagens vetoriais, quem está em uso, movimentos e apelidos |
+| `vetor` | personagens vetoriais, quem está em uso, desenho (arte original ou simplificado), movimentos e apelidos |
+| `arte` · `arte <slug> -Vetorizar [-Pecas cabecas,bracos,roupa]` | peças da arte do canal por personagem; vetorizar só o que falta |
 | `versao` · `ligar` · `desligar` | utilidades |
 
 Fluxo completo de um episódio:
@@ -111,6 +113,13 @@ O que muda para você:
   lado). **Nos vídeos:** personagem marcado como vetor (Elenco) que tem todas as peças usa
   esse boneco no lugar do vetor simplificado, com os mesmos movimentos da biblioteca
   (vetor/boneco_arte.py); sem as peças, continua o simplificado.
+- **O que você pode fazer com a arte:** ver o que cada personagem tem (`arte`, GET
+  `/api/agente/vetor/arte`, campo `falta`) e vetorizar **só o que falta** — personagem novo
+  (`arte <slug> -Vetorizar`, POST `/api/agente/vetor/arte/{slug}/vetorizar`, 202 + tarefa,
+  evento `arte.vetorizada`). Refazer peça que já existe dá 409 `PECA_JA_EXISTE`: é do Julio,
+  no painel. Se a tarefa falhar pedindo "marque a axila à mão", avise o Julio: marcar axila e
+  tirar cabeça ("Não usar") são só dele. Depois de vetorizar, **mostre** ao Julio (Banco de
+  imagens) antes de sugerir que o personagem vire vetor.
 
 **Banco de imagens:** `.\estudio.ps1 banco [-Tipo vetor|imagem] [-Personagem Léo]`
 lista tudo o que já foi desenhado, com tipo, categoria, origem (código, vetorizado,

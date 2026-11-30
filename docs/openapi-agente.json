@@ -528,6 +528,26 @@
         "title": "PedidoTemas",
         "type": "object"
       },
+      "PedidoVetorizarArte": {
+        "properties": {
+          "pecas": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Pecas"
+          }
+        },
+        "title": "PedidoVetorizarArte",
+        "type": "object"
+      },
       "Resposta": {
         "additionalProperties": true,
         "description": "Sucesso: ok=true e os campos de cada rota.",
@@ -4470,6 +4490,7 @@
     },
     "/api/agente/galeria": {
       "get": {
+        "description": "`produzido_em` (ISO, hora local) é a data do vídeo mais novo do episódio; cada arquivo tem\n`alterado_em`. `ordem` ordena como a Galeria do painel: recentes (padrão), antigos, título\nou duração do Short (maior primeiro).",
         "operationId": "agente_galeria",
         "parameters": [
           {
@@ -4480,6 +4501,18 @@
               "default": false,
               "title": "Arquivados",
               "type": "boolean"
+            }
+          },
+          {
+            "description": "recentes|antigos|titulo|duracao (a mesma do painel)",
+            "in": "query",
+            "name": "ordem",
+            "required": false,
+            "schema": {
+              "default": "recentes",
+              "description": "recentes|antigos|titulo|duracao (a mesma do painel)",
+              "title": "Ordem",
+              "type": "string"
             }
           }
         ],
@@ -4594,7 +4627,7 @@
             "EstudioToken": []
           }
         ],
-        "summary": "Vídeos e capas com link, duração e sha256",
+        "summary": "Vídeos e capas com link, duração, data/hora e sha256",
         "tags": [
           "agente"
         ]
@@ -6620,6 +6653,292 @@
           }
         ],
         "summary": "Personagens vetoriais, quais estão em uso e os movimentos disponíveis",
+        "tags": [
+          "agente"
+        ]
+      }
+    },
+    "/api/agente/vetor/arte": {
+      "get": {
+        "description": "Peças por personagem: cabeças (por expressão), braço + manga, roupa (sem as mangas) e pernas.\nCom todas, o boneco da arte original entra nos vídeos de quem está como vetor. `falta` diz o que\nrodar em POST /api/agente/vetor/arte/{slug}/vetorizar. Marcar axila (manga colada no corpo) e\ntirar cabeça (\"Não usar\") são só do Julio, no painel.",
+        "operationId": "agente_vetor_arte",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Resposta"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "423": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            },
+            "description": "Locked"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "security": [
+          {
+            "EstudioToken": []
+          },
+          {
+            "EstudioAprovacao": [],
+            "EstudioToken": []
+          }
+        ],
+        "summary": "Arte do canal vetorizada por partes: o que cada personagem já tem e o que falta",
+        "tags": [
+          "agente"
+        ]
+      }
+    },
+    "/api/agente/vetor/arte/{slug}/vetorizar": {
+      "post": {
+        "description": "Tarefa leve (acompanhe em GET /api/agente/trabalhos?tipo=tarefa). Roda as peças na ordem\ncabeças → braços → roupa (a roupa já separa as pernas). Não apaga nada: cabeça tirada pelo\nJulio continua de fora. Se a manga encosta no corpo sem vão, a tarefa falha pedindo a axila\nmarcada à mão: avise o Julio para marcar no painel (Vetorizar a arte › Marcar axilas).",
+        "operationId": "agente_vetorizar_arte",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "slug",
+            "required": true,
+            "schema": {
+              "title": "Slug",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "idempotency-key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/PedidoVetorizarArte"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "P"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Resposta"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "423": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            },
+            "description": "Locked"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "security": [
+          {
+            "EstudioToken": []
+          },
+          {
+            "EstudioAprovacao": [],
+            "EstudioToken": []
+          }
+        ],
+        "summary": "Vetorizar a arte de um personagem (cabeças, braço + manga, roupa + pernas)",
         "tags": [
           "agente"
         ]
