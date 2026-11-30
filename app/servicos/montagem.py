@@ -114,6 +114,56 @@ def _quebrar(texto: str, fonte, largura_max: int, d: ImageDraw.ImageDraw) -> lis
     return linhas
 
 
+def _coracao(d: ImageDraw.ImageDraw, cx: float, cy: float, r: float, cor) -> None:
+    d.ellipse((cx - r, cy - r * 0.8, cx, cy + r * 0.2), fill=cor)
+    d.ellipse((cx, cy - r * 0.8, cx + r, cy + r * 0.2), fill=cor)
+    d.polygon([(cx - r * 0.98, cy - r * 0.15), (cx + r * 0.98, cy - r * 0.15), (cx, cy + r * 1.05)], fill=cor)
+
+
+def painel_comentario(quadro: Image.Image, f: "Formato", palavra: str, segundos: float,
+                      canal: str = "E Se Fosse?") -> Image.Image:
+    """Painel de comentário que sobe e "digita" a palavra pedida (CTA do fim do Short).
+
+    0–0,35 s sobe da borda; depois cada letra entra a cada 0,12 s com cursor
+    piscando; quando a palavra termina, um coração aparece no canto."""
+    largura = int(f.largura * (0.84 if f.vertical else 0.48))
+    altura = int(f.altura * (0.12 if f.vertical else 0.20))
+    x = (f.largura - largura) // 2
+    # no meio: a pergunta fica no alto e o mascote embaixo
+    alvo_y = int(f.altura * (0.43 if f.vertical else 0.40))
+    sobe = min(1.0, max(0.0, segundos / 0.35))
+    sobe = 1 - (1 - sobe) ** 3
+    y = int(f.altura + (alvo_y - f.altura) * sobe)
+
+    base = quadro.convert("RGBA")
+    camada = Image.new("RGBA", base.size, (0, 0, 0, 0))
+    d = ImageDraw.Draw(camada)
+    raio = int(altura * 0.22)
+    d.rounded_rectangle((x + 8, y + 10, x + largura + 8, y + altura + 10), raio, fill=(0, 0, 0, 90))
+    d.rounded_rectangle((x, y, x + largura, y + altura), raio, fill=(255, 255, 255, 250),
+                        outline=(26, 26, 26, 255), width=max(3, altura // 40))
+    av = int(altura * 0.56)
+    ax, ay = x + int(altura * 0.22), y + (altura - av) // 2
+    d.ellipse((ax, ay, ax + av, ay + av), fill=(255, 212, 59, 255), outline=(26, 26, 26, 255), width=3)
+    d.text((ax + av / 2, ay + av / 2), "?", font=_fonte(int(av * 0.62)), fill=(26, 26, 26), anchor="mm")
+
+    tx = ax + av + int(altura * 0.18)
+    d.text((tx, y + altura * 0.30), f"@voce · {canal}", font=_fonte(int(altura * 0.17), negrito=False),
+           fill=(110, 110, 110), anchor="lm")
+    digitar = max(0.0, segundos - 0.45)
+    n = min(len(palavra), int(digitar / 0.12))
+    texto = palavra[:n]
+    cursor = "|" if (n < len(palavra) or int(segundos * 2.5) % 2 == 0) else ""
+    fonte = _fonte_que_cabe(d, palavra + "|", int(altura * 0.36), largura - (tx - x) - int(altura * 0.6))
+    d.text((tx, y + altura * 0.66), texto + cursor, font=fonte, fill=(26, 26, 26), anchor="lm")
+    if n >= len(palavra) and palavra:
+        pop = min(1.0, (digitar - len(palavra) * 0.12) / 0.2)
+        r = altura * 0.13 * (0.6 + 0.4 * pop)
+        _coracao(d, x + largura - altura * 0.30, y + altura * 0.52, r, (235, 64, 90, 255))
+    base.alpha_composite(camada)
+    return base.convert("RGB")
+
+
 # --------------------------------------------------------------------------- #
 # Composição de um quadro
 # --------------------------------------------------------------------------- #
@@ -450,13 +500,16 @@ class Mixer:
             self.dados = np.pad(self.dados, (0, fim - len(self.dados)))
         self.dados[ini:fim] += onda * volume
 
-    def em_loop(self, onda: np.ndarray, inicio: float, fim: float, volume: float) -> None:
+    def em_loop(self, onda: np.ndarray, inicio: float, fim: float, volume: float,
+                rampa_s: float = 0.5) -> None:
         if len(onda) == 0:
             return
         total = int(TAXA * (fim - inicio))
+        if total <= 0:
+            return
         repetido = np.tile(onda, int(total / len(onda)) + 1)[:total]
-        # suaviza entrada e saída
-        rampa = min(len(repetido) // 8, TAXA // 2)
+        # suaviza entrada e saída (curta quando é emenda entre cenas: sem "buraco")
+        rampa = min(len(repetido) // 8, int(TAXA * rampa_s))
         if rampa > 0:
             repetido[:rampa] *= np.linspace(0, 1, rampa)
             repetido[-rampa:] *= np.linspace(1, 0, rampa)

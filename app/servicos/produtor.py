@@ -600,6 +600,54 @@ def _ator_vetorial(nome: str, i: int, t: float, bloco: dict, cena: dict,
             "escala": pos["escala"], "vetor": True}
 
 
+LOOP = 0.35          # segundos finais que emendam no primeiro quadro (loop do Short)
+EMENDA_SOM = 0.15    # sobreposição da música/ambiente entre cenas (sem buraco de som)
+WHIP = 0.16          # segundos do chicote de câmera na troca de cena
+CLARAO = 0.14        # segundos do flash branco
+
+_PALAVRAS_DO_PEDIDO = {"comenta", "comente", "escreve", "escreva", "digita", "digite", "manda",
+                       "mande", "responde", "responda", "aqui", "nos", "comentarios", "comentários",
+                       "e", "a", "o", "um", "uma", "se", "você", "voce", "pra", "para"}
+
+
+def palavra_do_comentario(comentario: str, pergunta: str = "") -> str:
+    """A palavra que o público deve comentar: "Comenta BANANA" -> "BANANA".
+
+    Prefere a palavra em MAIÚSCULA; senão a última palavra do pedido que não é
+    verbo de pedido. Vazio quando não há pedido (o painel não aparece)."""
+    import re as _re
+    texto = (comentario or "").strip()
+    if not texto:
+        return ""
+    palavras = _re.findall(r"[0-9A-Za-zÀ-ÿ]+", texto)
+    maiusculas = [p for p in palavras if len(p) > 1 and p.isupper()]
+    if maiusculas:
+        return maiusculas[-1][:18]
+    sobra = [p for p in palavras if p.lower() not in _PALAVRAS_DO_PEDIDO]
+    return (sobra[-1] if sobra else "").upper()[:18]
+
+
+def _suave_saida(x: float) -> float:
+    x = max(0.0, min(1.0, x))
+    return 1 - (1 - x) ** 3
+
+
+def _clarao(cena: dict, bloco: dict, t: float) -> float:
+    """Força do flash branco agora: no estalo da onomatopeia e quando entra um efeito."""
+    instantes = []
+    if cena.get("onomatopeia"):
+        instantes.append(bloco["inicio"] + 0.5 * (bloco["fim"] - bloco["inicio"]))
+    for fa in bloco.get("falas", []):
+        if fala_do_roteiro(cena, bloco, fa).get("efeito"):
+            instantes.append(fa["inicio"])
+    forca = 0.0
+    for ini in instantes:
+        x = (t - ini) / CLARAO
+        if 0 <= x <= 1:
+            forca = max(forca, 1 - x)
+    return forca
+
+
 def render_formato(roteiro: dict, linha: list[dict], personagens: dict[str, dict],
                    f: Formato, fps: int = montagem.FPS,
                    episodio_id: int | None = None,
@@ -625,30 +673,40 @@ def render_formato(roteiro: dict, linha: list[dict], personagens: dict[str, dict
     from .vetor import escolha as escolha_arte
     tipos_arte = escolha_arte.tipos()     # {nome: "vetor"|"imagem"}
 
+    def quadro_abertura(t: float, bloco: dict) -> Image.Image:
+        cena_cfg = roteiro["cenas"][0]
+        chave = (cena_cfg.get("cenario", "rua"), cena_cfg.get("hora", "dia"), f.nome)
+        base0 = cache_fundo.setdefault(chave, arte_cenario(chave[0], chave[1], f))
+        d0 = (t - bloco["inicio"]) / max(0.001, bloco["fim"] - bloco["inicio"])
+        fundo = camera.recortar(base0, f.largura, f.altura, 1.18 + 0.10 * d0, 0.5)
+        nome = roteiro.get("quadro0", {}).get("personagem") or list(personagens)[0]
+        if tipos_arte.get(nome) == "vetor":
+            from .vetor import render as vetor_render
+            rosto = recorte_rosto(vetor_render.imagem(nome, "tremer", t, "panico", "O",
+                                                      altura=1200))
+        else:
+            rosto = recorte_rosto(arte_personagem(nome, "panico", "D"))
+        # o rosto enche a tela (~40% da altura no celular), já reagindo
+        ator = {"imagem": rosto, "escala": 1.0,
+                "altura_rel": 0.60 if f.vertical else 0.70,
+                "x_rel": 0.5, "y_rel": 1.0, "contorno": True,
+                "pode_cortar": True, "sangra": 0.04}
+        return montagem.compor_quadro(
+            f, fundo, [ator], titulo=roteiro.get("quadro0", {}).get("texto", roteiro["titulo"]),
+            t=t, tremida=math.sin(t * 22) * 3)
+
+    abertura = next((b for b in linha if b["tipo"] == "quadro0"), None)
+    primeiro_quadro: list[Image.Image] = []
+
     for q in range(total):
         t = q / fps
         bloco = next((b for b in linha if b["inicio"] <= t < b["fim"]), linha[-1])
 
         if bloco["tipo"] == "quadro0":
-            cena_cfg = roteiro["cenas"][0]
-            chave = (cena_cfg.get("cenario", "rua"), cena_cfg.get("hora", "dia"), f.nome)
-            base0 = cache_fundo.setdefault(chave, arte_cenario(chave[0], chave[1], f))
-            d0 = (t - bloco["inicio"]) / max(0.001, bloco["fim"] - bloco["inicio"])
-            fundo = camera.recortar(base0, f.largura, f.altura, 1.18 + 0.10 * d0, 0.5)
-            nome = roteiro["quadro0"].get("personagem", list(personagens)[0])
-            if tipos_arte.get(nome) == "vetor":
-                from .vetor import render as vetor_render
-                rosto = recorte_rosto(vetor_render.imagem(nome, "tremer", t, "panico", "O",
-                                                          altura=1200))
-            else:
-                rosto = recorte_rosto(arte_personagem(nome, "panico", "D"))
-            ator = {"imagem": rosto, "escala": 1.0,
-                    "altura_rel": 0.60 if f.vertical else 0.70,
-                    "x_rel": 0.5, "y_rel": 1.0, "contorno": True,
-                    "pode_cortar": True, "sangra": 0.04}
-            yield montagem.compor_quadro(
-                f, fundo, [ator], titulo=roteiro["quadro0"].get("texto", roteiro["titulo"]),
-                t=t, tremida=math.sin(t * 22) * 3)
+            quadro = quadro_abertura(t, bloco)
+            if not primeiro_quadro:
+                primeiro_quadro.append(quadro)
+            yield quadro
             continue
 
         if bloco["tipo"] == "final":
@@ -667,22 +725,24 @@ def render_formato(roteiro: dict, linha: list[dict], personagens: dict[str, dict
                 else:
                     figura = arte_personagem(mascote, "feliz")
                 atores.append({"imagem": figura,
-                               "altura_rel": 0.46, "x_rel": 0.5, "y_rel": 0.99,
+                               "altura_rel": 0.40, "x_rel": 0.5, "y_rel": 0.99,
                                "contorno": True})
-            dentro = (t - bloco["inicio"]) / max(0.001, bloco["fim"] - bloco["inicio"])
-            # Um texto de cada vez: primeiro a pergunta, depois o gancho.
-            # Dois ao mesmo tempo acabavam se sobrepondo na tela.
-            if dentro <= 0.55:
-                titulo_final = bloco["comentario"] or ""
-                legenda_final = bloco["pergunta"]
-                cor = (255, 255, 255)
-            else:
-                titulo_final = ""
-                legenda_final = bloco["gancho"]
-                cor = (255, 212, 59)
-            yield montagem.compor_quadro(
-                f, fundo, atores, titulo=titulo_final,
-                legenda=legenda_final, cor_legenda=cor, t=t, tremida=0)
+            segundos = t - bloco["inicio"]
+            # CTA das aulas: um painel de comentário sobe e a palavra é digitada;
+            # quem assiste só precisa repetir UMA palavra. Sem "se inscreve".
+            palavra = palavra_do_comentario(bloco.get("comentario", ""), bloco.get("pergunta", ""))
+            legenda_final = bloco["pergunta"] if df <= 0.62 else (bloco["gancho"] or bloco["pergunta"])
+            cor = (255, 255, 255) if df <= 0.62 else (255, 212, 59)
+            quadro = montagem.compor_quadro(
+                f, fundo, atores, titulo="", legenda=legenda_final, cor_legenda=cor, t=t, tremida=0)
+            if palavra:
+                quadro = montagem.painel_comentario(quadro, f, palavra, segundos,
+                                                    canal=roteiro.get("canal_nome", "E Se Fosse?"))
+            # loop: os últimos instantes emendam no primeiro quadro do vídeo
+            falta = bloco["fim"] - t
+            if abertura is not None and primeiro_quadro and falta < LOOP:
+                quadro = Image.blend(quadro, primeiro_quadro[0], 1 - falta / LOOP)
+            yield quadro
             continue
 
         cena = bloco["cena"]
@@ -695,27 +755,35 @@ def render_formato(roteiro: dict, linha: list[dict], personagens: dict[str, dict
         acoes, objetos_cena = marcacoes[id(bloco)]
         duracao_cena = bloco["fim"] - bloco["inicio"]
 
-        # --- câmera: anda, dá zoom e corta dentro da própria cena --------
-        planos = bloco.setdefault(
-            "_planos", camera.planos_da_cena(cena, cena.get("id", 1), duracao_cena))
-        plano, p_plano, i_plano = camera.estado(planos, dentro)
-        zoom, pan, enquadramento = plano.em(p_plano)
+        # --- câmera: uma troca de imagem a cada ~1 s (ritmo dos virais) ---
+        # Corta em toda fala nova e, dentro da fala, alterna o close de quem
+        # fala com o plano médio. Cena encenada alterna médio e aberto.
+        acao = bloco.setdefault("_acao", camera.acao_da_cena(cena))
+        if "_tomadas" not in bloco:
+            encenada = bool(acoes or objetos_cena) or acao in ("atravessa", "caminha")
+            bloco["_tomadas"] = camera.tomadas_da_cena(
+                cena, bloco["inicio"], bloco["fim"], bloco["falas"], encenada,
+                len(no_ar_nomes(cena)))
+        tomada, _ = camera.tomada_em(bloco["_tomadas"], t)
+        plano = tomada.plano
+        zoom, pan, enquadramento = plano.em(tomada.p(t))
 
-        # Corte para quem fala: a partir da segunda fala da cena, a câmera
-        # fecha no rosto de quem está falando, como num desenho de verdade.
         falando_agora = next((fa for fa in bloco["falas"]
                               if fa["inicio"] <= t < fa["fim"]), None)
         indice_fala = bloco["falas"].index(falando_agora) if falando_agora else -1
-        fechar_no_falante = (not acoes and not objetos_cena and falando_agora is not None
-                             and indice_fala >= 1 and len(no_ar_nomes(cena)) > 1)
-        if fechar_no_falante:
-            dentro_fala = ((t - falando_agora["inicio"]) /
-                           max(0.001, falando_agora["fim"] - falando_agora["inicio"]))
-            plano_fala = camera.MOVIMENTOS["fala"][indice_fala % 2]
-            zoom, pan, enquadramento = plano_fala.em(dentro_fala)
-        acao = bloco.setdefault("_acao", camera.acao_da_cena(cena))
+        fechar_no_falante = tomada.foco is not None
+
+        # Zoom de impacto na palavra forte e no estalo da onomatopeia.
+        if cena.get("palavra_chave"):
+            zoom *= 1 + 0.10 * camera.pulso(dentro * duracao_cena, 0.24 * duracao_cena, 0.9)
+        if cena.get("onomatopeia"):
+            zoom *= 1 + 0.08 * camera.pulso(dentro * duracao_cena, 0.5 * duracao_cena, 0.5)
         travessias = bloco.setdefault("_travessias", camera.travessias_da_cena(cena))
 
+        # "whip": nos primeiros instantes da cena nova o cenário chega de lado
+        segundos_na_cena = t - bloco["inicio"]
+        if segundos_na_cena < WHIP and linha.index(bloco) > 1:
+            pan += (1 - _suave_saida(segundos_na_cena / WHIP)) * 0.45
         # o fundo anda menos que a frente: isso é o que dá profundidade
         fundo = camera.recortar(fundo_base, f.largura, f.altura, zoom,
                                 0.5 + (pan - 0.5) * 0.65)
@@ -724,7 +792,7 @@ def render_formato(roteiro: dict, linha: list[dict], personagens: dict[str, dict
         if fechar_no_falante:
             # no close, só quem fala aparece
             no_ar = [p for p in no_ar
-                     if (p["nome"] if isinstance(p, dict) else p) == falando_agora["personagem"]]
+                     if (p["nome"] if isinstance(p, dict) else p) == tomada.foco]
             if not no_ar:
                 no_ar = [p for p in cena.get("personagens", [])]
         if len(no_ar) > 2:
@@ -873,6 +941,10 @@ def render_formato(roteiro: dict, linha: list[dict], personagens: dict[str, dict
             base = quadro_final.convert("RGBA")
             base.alpha_composite(cartela, (0, int(f.altura * 0.74)))
             quadro_final = base.convert("RGB")
+        clarao = _clarao(cena, bloco, t)
+        if clarao > 0.01:
+            quadro_final = Image.blend(quadro_final, Image.new("RGB", quadro_final.size, (255, 255, 255)),
+                                       min(0.75, clarao * 0.75))
         yield quadro_final
 
 
@@ -895,28 +967,36 @@ def render_audio(roteiro: dict, linha: list[dict], personagens: dict[str, dict],
         if bloco["tipo"] == "final":
             mus = som("musicas", "coracao")
             if mus is not None:
-                mix.em_loop(mus, bloco["inicio"], bloco["fim"], 0.18)
+                mix.em_loop(mus, max(0.0, bloco["inicio"] - EMENDA_SOM), bloco["fim"], 0.18,
+                            rampa_s=EMENDA_SOM)
             s = som("efeitos", "plim")
             if s is not None:
                 mix.por(s, bloco["inicio"] + 1.6, 0.42)
             continue
         cena = bloco["cena"]
         mapa_amb = elenco_audio.escolher_ambiente(cena)
+        # Emenda entre cenas: cada camada começa um pouco antes e termina um
+        # pouco depois, com rampa curta. Antes cada uma sumia em 0,5 s e a
+        # seguinte entrava em 0,5 s: ~1 s de buraco a cada troca de cena (as
+        # aulas mostram que o som caindo 10 dB entre falas derruba a retenção).
+        ini_som = max(0.0, bloco["inicio"] - EMENDA_SOM)
+        fim_som = bloco["fim"] + EMENDA_SOM
         amb = som("ambientes", mapa_amb["camada"])
         if amb is not None:
-            mix.em_loop(amb, bloco["inicio"], bloco["fim"], mapa_amb["volume"])
+            mix.em_loop(amb, ini_som, fim_som, mapa_amb["volume"], rampa_s=EMENDA_SOM)
         n_cenas = sum(1 for b in linha if b["tipo"] == "cena")
         tr = elenco_audio.escolher_trilha(i - 1, n_cenas)
         mus = som("musicas", tr["faixa"])
         if mus is not None:
-            # a música cala meio segundo na pausa cômica
+            # na pausa cômica a música BAIXA (não some): o silêncio total era buraco
             if bloco["pausa"] and bloco["falas"]:
                 virada = bloco["falas"][-1]["inicio"]
                 corte = max(bloco["inicio"], virada - bloco["pausa"])
-                mix.em_loop(mus, bloco["inicio"], corte, tr["volume"])
-                mix.em_loop(mus, virada, bloco["fim"], tr["volume"])
+                mix.em_loop(mus, ini_som, corte, tr["volume"], rampa_s=EMENDA_SOM)
+                mix.em_loop(mus, corte, virada, tr["volume"] * 0.35, rampa_s=0.05)
+                mix.em_loop(mus, virada, fim_som, tr["volume"], rampa_s=EMENDA_SOM)
             else:
-                mix.em_loop(mus, bloco["inicio"], bloco["fim"], tr["volume"])
+                mix.em_loop(mus, ini_som, fim_som, tr["volume"], rampa_s=EMENDA_SOM)
         from .vetor import efeitos as efeitos_visuais
         sons_das_falas = {efeitos_visuais.EFEITOS[ef]["som"] for fala in bloco["falas"]
                           if (ef := efeitos_visuais.nome_do_efeito(fala_do_roteiro(cena, bloco, fala).get("efeito")))}
@@ -1187,6 +1267,22 @@ async def _produzir(roteiro: dict, pasta: Path, personagens: dict[str, dict],
         destino = saida / f"{nome}.mp4"
         await asyncio.to_thread(montagem.montar_video, quadros, trilha, destino)
         feitos[nome] = str(destino)
+
+    # Conferência automática (ritmo, close, tela parada, buraco de som, volume)
+    # antes da prévia chegar ao Julio. Nunca derruba a produção.
+    if "short" in feitos:
+        from . import conferencia_video
+        try:
+            laudo = await asyncio.to_thread(
+                conferencia_video.conferir, linha, Path(feitos["short"]), trilha)
+            conferencia_video.gravar(saida, laudo)
+            feitos["conferencia"] = {"avisos": laudo["avisos"],
+                                     "trocas_por_10s": laudo["ritmo"]["trocas_por_10s"],
+                                     "pct_close": laudo["ritmo"]["pct_close"]}
+            print(f"    conferência: {laudo['ritmo']['trocas_por_10s']} trocas/10 s, "
+                  f"{laudo['ritmo']['pct_close'] * 100:.0f}% close, {laudo['avisos']} aviso(s)")
+        except Exception as erro:
+            print(f"    conferência não rodou ({str(erro)[:80]})")
 
     capas = await asyncio.to_thread(gerar_capas, roteiro, saida)
     feitos["capas"] = [str(c) for c in capas]
