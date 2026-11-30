@@ -1,0 +1,114 @@
+"""Episódio: criar, escrever e gravar roteiro — um lugar só para a tela e o agente."""
+from __future__ import annotations
+
+import json
+import re
+from typing import Any
+
+from .. import banco, config
+from ..erros import ErroEstudio
+from . import checkpoints, conformidade, direcao, eventos, marcas
+
+PILARES = ("Escola", "Família", "Jogo", "Brasil", "Sátira")
+
+
+def elenco_valido() -> list[str]:
+    with banco.conectar() as con:
+        return [r["nome"] for r in con.execute("SELECT nome FROM personagem ORDER BY nome").fetchall()]
+
+
+def ler(eid: int) -> dict[str, Any]:
+    with banco.conectar() as con:
+        linha = con.execute("SELECT * FROM episodio WHERE id = ?", (eid,)).fetchone()
+    if linha is None:
+        raise ErroEstudio(404, "EPISODIO_NAO_EXISTE", f"Episódio {eid} não existe.",
+                          "Liste os episódios com GET /api/agente/episodios.")
+    return dict(linha)
+
+
+def criar(tema: str, pilar: str = "Escola", elenco: list[str] | None = None,
+          origem: str = "", rigoroso: bool = False) -> tuple[dict[str, Any], list[str]]:
+    """Cria o episódio. rigoroso=True (agente) valida pilar, elenco e regra 3.
+
+    Marca registrada no tema não recusa: vira o clichê (regra 2), com aviso.
+    """
+    from . import producao
+    tema = " ".join(str(tema or "").split())
+    if not tema:
+        raise ErroEstudio(400, "TEMA_VAZIO", "O tema está vazio.", "Mande um tema 'E se…?'.")
+    avisos: list[str] = []
+    elenco = list(elenco or [])
+    if rigoroso:
+        if pilar not in PILARES:
+            raise ErroEstudio(400, "PILAR_INVALIDO", f"Pilar '{pilar}' não existe.",
+                              f"Use um destes: {', '.join(PILARES)}.")
+        validos = elenco_valido()
+        fora = [n for n in elenco if n not in validos]
+        if fora:
+            raise ErroEstudio(400, "ELENCO_DESCONHECIDO", f"Personagem(ns) fora do elenco: {fora}.",
+                              f"Elenco válido: {', '.join(validos)}.", detalhes={"validos": validos})
+        for padrao, motivo in conformidade.DINHEIRO:
+            if re.search(padrao, tema, re.IGNORECASE):
+                raise ErroEstudio(422, "REGRA_3", f"O tema {motivo}: '{tema}'.",
+                                  "Nunca incentivar compra nem pedir dinheiro.", regra=3)
+        limpo, aviso = producao.limpar_tema(tema)
+        if aviso:
+            avisos.append(aviso)
+            if not config.carregar()["roteiro"].get("permitir_marcas"):
+                tema = limpo
+        elif marcas.achar(tema) and not config.carregar()["roteiro"].get("permitir_marcas"):
+            tema = marcas.trocar(tema)
+            avisos.append("Troquei a marca registrada pelo clichê (regra 2).")
+    ts = banco.agora()
+    with banco.conectar() as con:
+        cur = con.execute(
+            "INSERT INTO episodio (titulo, tema, pilar, passo, status, elenco, origem, criado_em, alterado_em)"
+            " VALUES (?,?,?,?,?,?,?,?,?)",
+            (tema, tema, pilar, 2, "rascunho", json.dumps(elenco, ensure_ascii=False), origem, ts, ts))
+        novo = dict(con.execute("SELECT * FROM episodio WHERE id = ?", (cur.lastrowid,)).fetchone())
+    novo["elenco"] = elenco
+    (config.EPISODIOS / str(novo["id"])).mkdir(parents=True, exist_ok=True)
+    eventos.publicar("episodio.criado", f"Episódio {novo['id']} criado: {tema}",
+                     episodio_id=novo["id"], dados={"pilar": pilar, "origem": origem, "avisos": avisos})
+    return novo, avisos
+
+
+def salvar_roteiro(eid: int, roteiro: dict[str, Any], por: str = "") -> None:
+    """Grava o roteiro revisado e zera as correções de direção (cenas novas)."""
+    direcao.gravar_roteiro(eid, roteiro)
+    direcao.gravar_ajustes(eid, [])
+    with banco.conectar() as con:
+        con.execute("UPDATE episodio SET passo = MAX(passo, 2), alterado_em = ? WHERE id = ?",
+                    (banco.agora(), eid))
+    checkpoints.reabrir(eid, "roteiro", "roteiro novo")
+    eventos.publicar("episodio.roteiro_salvo", f"Episódio {eid}: roteiro salvo"
+                     f"{' por ' + por if por else ''}.", episodio_id=eid,
+                     dados={"cenas": len(roteiro.get("cenas") or [])})
+
+
+async def escrever_roteiro(eid: int) -> dict[str, Any]:
+    """A IA escreve o roteiro do episódio (5 cenas) e ele fica para revisão."""
+    from . import producao, roteirista
+    ep = ler(eid)
+    tema, _aviso = producao.limpar_tema(ep["tema"] or ep["titulo"])
+    personagens = producao._elenco()
+    roteiro = await roteirista.escrever(tema, personagens, pilar=ep["pilar"] or "Escola", cenas=5,
+                                        tipo="short", anteriores=producao._anteriores())
+    roteiro.pop("_revisao", None)
+    if not roteiro.get("cenas"):
+        raise ErroEstudio(502, "ROTEIRO_VAZIO", "A IA não devolveu um roteiro válido.",
+                          "Tente de novo; se repetir, confira o provedor de roteiro.")
+    salvar_roteiro(eid, roteiro, "a IA")
+    parecer = conformidade.conferir_roteiro(roteiro)
+    eventos.publicar("episodio.roteiro_escrito",
+                     f"Episódio {eid}: roteiro escrito ({'conforme' if parecer['ok'] else 'com erros'}).",
+                     "bom" if parecer["ok"] else "aviso", episodio_id=eid,
+                     dados={"ok": parecer["ok"], "reprovadas": parecer["reprovadas"],
+                            "avisos": parecer["avisos"]})
+    if not parecer["ok"]:
+        eventos.publicar("conformidade.reprovada", f"Episódio {eid}: regras {parecer['reprovadas']}.",
+                         "aviso", episodio_id=eid, dados={"reprovadas": parecer["reprovadas"]})
+    mapa = direcao.retrato(eid)
+    mapa["novos_personagens"] = [p.get("nome") for p in roteiro.get("novos_personagens") or []]
+    mapa["conformidade"] = {k: parecer[k] for k in ("ok", "reprovadas", "manuais", "avisos")}
+    return mapa

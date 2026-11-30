@@ -220,3 +220,9 @@ Testes: `python -m pip install -r requirements-dev.txt` e `python -m pytest -q t
   outro processo responde 423. `GET /api/agente/resumo` responde "como está o
   estúdio?" numa chamada (saúde, fila, 7 dias, pipeline, gasto, alertas), sem
   esperar o diagnóstico, que fica em cache de 60 s (`?fresco=true` testa agora).
+- **PR 4 — conformidade e roteiro:** `servicos/conformidade.py` dá um parecer
+  regra por regra (ok, aviso, erro, manual, não se aplica; só erro reprova), sem
+  mexer no roteiro. API: criar episódio (marca vira clichê, dinheiro = 422 regra 3,
+  elenco e pilar conferidos, `Idempotency-Key`), escrever roteiro como tarefa
+  (evento `episodio.roteiro_escrito`), enviar roteiro pronto (reprovado não grava;
+  salvar reabre o checkpoint) e conferir um roteiro sem gravar.

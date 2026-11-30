@@ -478,3 +478,163 @@ async def resumo(fresco: bool = Query(False)) -> dict[str, Any]:
             "saude": saude, "fila": fila_r, "agenda_7_dias": agenda_r, "pipeline": pipeline,
             "gasto_hoje": gasto_r, "disco": {"livre_gb": livre}, "alertas": alertas,
             "ultimo_evento": eventos.ultimo()}
+
+
+# --------------------------------------------------------------------------- #
+# Episódios e roteiro
+# --------------------------------------------------------------------------- #
+
+class NovoEpisodioAgente(BaseModel):
+    tema: str
+    pilar: str = "Escola"
+    elenco: list[str] = []
+    origem: str = ""
+    escrever_roteiro: bool = False
+
+
+class RoteiroEnviado(BaseModel):
+    roteiro: dict[str, Any]
+    modo: str = "conferir_e_salvar"      # ou "so_conferir"
+
+
+class SoConferir(BaseModel):
+    roteiro: dict[str, Any]
+
+
+class EpisodioCriado(Resposta):
+    episodio: dict[str, Any]
+    avisos: list[str] = []
+    tarefa_roteiro: dict[str, Any] | None = None
+
+
+class Conformidade(Resposta):
+    fase: str
+    reprovadas: list[Any]
+    manuais: list[Any]
+    avisos: list[Any] = []
+    regras: list[dict[str, Any]]
+
+
+def _tarefa_roteiro(eid: int) -> dict[str, Any]:
+    from .servicos import episodios, tarefas
+    return tarefas.rodar(f"roteiro-{eid}", f"Roteiro do episódio {eid}",
+                         lambda: episodios.escrever_roteiro(eid), episodio_id=eid)
+
+
+@rota.post("/episodios", status_code=201, response_model=EpisodioCriado,
+           operation_id="agente_criar_episodio", responses=ERROS,
+           summary="Criar episódio a partir de um tema")
+async def criar_episodio(e: NovoEpisodioAgente, idempotency_key: str | None = Header(None)):
+    """Marca registrada vira o clichê (regra 2, com aviso). Pedido de compra ou
+    dinheiro recusa com 422 REGRA_3. Elenco e pilar são conferidos."""
+    from .servicos import episodios
+
+    async def fazer():
+        ep, avisos = episodios.criar(e.tema, e.pilar, e.elenco, e.origem, rigoroso=True)
+        tarefa = _tarefa_roteiro(ep["id"]) if e.escrever_roteiro else None
+        return 201, {"ok": True, "avisos": avisos, "tarefa_roteiro": tarefa,
+                     "episodio": {k: ep[k] for k in ("id", "tema", "titulo", "pilar", "status", "elenco")}}
+    return await idempotente(idempotency_key, "criar_episodio", e.model_dump(), fazer)
+
+
+class ListaEpisodios(Resposta):
+    episodios: list[dict[str, Any]]
+
+
+@rota.get("/episodios", response_model=ListaEpisodios, operation_id="agente_episodios",
+          responses=ERROS, summary="Lista de episódios")
+def listar_episodios(status: str = Query("", description="rascunho|pronto|publicado")) -> dict[str, Any]:
+    from .main import listar_episodios as listar
+    from .servicos import agenda
+    itens = []
+    for ep in listar():
+        if status and ep.get("status") != status:
+            continue
+        itens.append({k: ep.get(k) for k in ("id", "titulo", "tema", "pilar", "status", "elenco",
+                                              "youtube_id", "alterado_em")}
+                     | {"publicar_em": agenda.com_fuso(ep.get("publicar_em"))})
+    return {"ok": True, "episodios": itens}
+
+
+@rota.get("/episodios/{eid}", response_model=Resposta, operation_id="agente_episodio",
+          responses=ERROS, summary="Detalhe do episódio (roteiro, arquivos, publicação)")
+def ver_episodio(eid: int) -> dict[str, Any]:
+    from .painel_api import detalhe_episodio
+    from .servicos import agenda, episodios
+    episodios.ler(eid)
+    d = detalhe_episodio(eid)
+    d["publicar_em"] = agenda.com_fuso(d.get("publicar_em"))
+    return {"ok": True, "episodio": d}
+
+
+@rota.post("/episodios/{eid}/roteiro/escrever", status_code=202, response_model=Resposta,
+           operation_id="agente_escrever_roteiro", responses=ERROS,
+           summary="A IA escreve o roteiro (tarefa leve)")
+async def escrever_roteiro(eid: int, idempotency_key: str | None = Header(None)):
+    """Devolve 202 e a chave da tarefa. Ao terminar, sai o evento
+    episodio.roteiro_escrito com o resumo da conformidade."""
+    from .servicos import episodios
+    episodios.ler(eid)
+
+    async def fazer():
+        return 202, {"ok": True, "tarefa": _tarefa_roteiro(eid)}
+    return await idempotente(idempotency_key, f"escrever_roteiro:{eid}", {"eid": eid}, fazer)
+
+
+@rota.put("/episodios/{eid}/roteiro", response_model=Resposta, operation_id="agente_enviar_roteiro",
+          responses=ERROS, summary="Enviar um roteiro pronto (confere antes de salvar)")
+def enviar_roteiro(eid: int, corpo: RoteiroEnviado, pedido: Request) -> dict[str, Any]:
+    """Reprovado na conformidade = 422 e nada é salvo. A IA não reescreve:
+    o agente corrige e reenvia. Salvar reabre o checkpoint do roteiro."""
+    import copy
+
+    from .servicos import conformidade, episodios, roteirista
+    episodios.ler(eid)
+    if corpo.modo not in ("conferir_e_salvar", "so_conferir"):
+        raise ErroEstudio(400, "MODO_INVALIDO", f"Modo '{corpo.modo}' não existe.",
+                          "Use conferir_e_salvar ou so_conferir.")
+    parecer = conformidade.conferir_roteiro(corpo.roteiro)
+    normalizado = copy.deepcopy(corpo.roteiro)
+    rel = roteirista.conferir(normalizado, set(episodios.elenco_valido()))
+    if not parecer["ok"]:
+        raise ErroEstudio(422, "CONFORMIDADE_REPROVADA",
+                          f"{len(parecer['reprovadas'])} regra(s) reprovada(s): "
+                          f"{', '.join(str(r) for r in parecer['reprovadas'])}.",
+                          "Veja detalhes.conformidade.regras[*].correcao, corrija e reenvie.",
+                          detalhes={"conformidade": parecer})
+    if rel.get("erros"):
+        raise ErroEstudio(422, "ROTEIRO_INVALIDO", "; ".join(rel["erros"]),
+                          "Confira o formato na seção 5 do docs/PROMPT-AGENTES.md.",
+                          detalhes={"erros": rel["erros"]})
+    salvo = corpo.modo == "conferir_e_salvar"
+    if salvo:
+        episodios.salvar_roteiro(eid, normalizado, papel(pedido))
+    return {"ok": True, "salvo": salvo, "conformidade": parecer,
+            "avisos_normalizacao": rel.get("avisos", []), "roteiro_normalizado": normalizado}
+
+
+@rota.post("/conformidade", response_model=Conformidade, operation_id="agente_conformidade",
+           responses=ERROS, summary="Conferir um roteiro regra por regra (não grava nada)")
+def conferir(corpo: SoConferir) -> dict[str, Any]:
+    from .servicos import conformidade
+    return conformidade.conferir_roteiro(corpo.roteiro)
+
+
+@rota.get("/episodios/{eid}/conformidade", response_model=Conformidade,
+          operation_id="agente_conformidade_episodio", responses=ERROS,
+          summary="Conferir o que está salvo (roteiro ou pacote)")
+def conformidade_do_episodio(eid: int, fase: str = Query("roteiro", description="roteiro|pacote")):
+    """Grava parecer-conformidade.json na pasta do episódio."""
+    from .servicos import conformidade, trabalhos
+    roteiro, pasta = trabalhos.roteiro_e_pasta(eid)
+    if fase == "roteiro":
+        parecer = conformidade.conferir_roteiro(roteiro)
+    elif fase == "pacote" and hasattr(conformidade, "conferir_pacote"):
+        parecer = conformidade.conferir_pacote(eid)
+    else:
+        raise ErroEstudio(400, "FASE_INVALIDA", f"Fase '{fase}' não existe.", "Use roteiro ou pacote.")
+    conformidade.gravar_parecer(pasta if pasta.exists() else config.EPISODIOS / str(eid), parecer)
+    if not parecer["ok"]:
+        eventos.publicar("conformidade.reprovada", f"Episódio {eid} ({fase}): regras {parecer['reprovadas']}.",
+                         "aviso", episodio_id=eid, dados={"fase": fase, "reprovadas": parecer["reprovadas"]})
+    return parecer

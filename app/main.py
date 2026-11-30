@@ -236,20 +236,8 @@ def listar_episodios() -> list[dict]:
 
 @app.post("/api/episodios")
 def criar_episodio(e: NovoEpisodio) -> dict:
-    ts = banco.agora()
-    with banco.conectar() as con:
-        cur = con.execute(
-            "INSERT INTO episodio (titulo, tema, pilar, passo, status, elenco, origem, criado_em, alterado_em)"
-            " VALUES (?,?,?,?,?,?,?,?,?)",
-            (e.tema, e.tema, e.pilar, 2, "rascunho",
-             json.dumps(e.elenco, ensure_ascii=False), e.origem, ts, ts))
-        novo = con.execute("SELECT * FROM episodio WHERE id = ?", (cur.lastrowid,)).fetchone()
-    ep = banco.dic(novo) or {}
-    ep["elenco"] = json.loads(ep["elenco"] or "[]")
-    (config.EPISODIOS / str(ep["id"])).mkdir(parents=True, exist_ok=True)
-    from .servicos import eventos
-    eventos.publicar("episodio.criado", f"Episódio {ep['id']} criado: {ep.get('tema', '')}",
-                     episodio_id=ep["id"], dados={"pilar": ep.get("pilar"), "origem": ep.get("origem")})
+    from .servicos import episodios
+    ep, _avisos = episodios.criar(e.tema, e.pilar, e.elenco, e.origem)
     return ep
 
 
@@ -313,25 +301,9 @@ def corrigir_direcao(eid: int, corpo: CorrecaoDirecao) -> dict:
 @app.post("/api/episodios/{eid}/roteiro")
 async def escrever_roteiro(eid: int) -> dict:
     """Escreve o roteiro agora, sem produzir, para você revisar a direção."""
-    from .servicos import producao, roteirista
-
-    ep = _episodio_ou_404(eid)
-    tema, _aviso = producao.limpar_tema(ep["tema"] or ep["titulo"])
-    personagens = producao._elenco()
-    roteiro = await roteirista.escrever(
-        tema, personagens, pilar=ep["pilar"] or "Escola", cenas=5,
-        tipo="short", anteriores=producao._anteriores())
-    roteiro.pop("_revisao", None)
-    if not roteiro.get("cenas"):
-        raise HTTPException(502, "A IA não devolveu um roteiro válido. Tente de novo.")
-    direcao.gravar_roteiro(eid, roteiro)
-    direcao.gravar_ajustes(eid, [])       # cenas novas: correções antigas não valem
-    with banco.conectar() as con:
-        con.execute("UPDATE episodio SET passo = MAX(passo, 2), alterado_em = ?"
-                    " WHERE id = ?", (banco.agora(), eid))
-    mapa = direcao.retrato(eid)
-    mapa["novos_personagens"] = [p.get("nome") for p in roteiro.get("novos_personagens") or []]
-    return mapa
+    from .servicos import episodios
+    _episodio_ou_404(eid)
+    return await episodios.escrever_roteiro(eid)
 
 
 class PedidoDesenho(BaseModel):
