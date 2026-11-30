@@ -1,4 +1,4 @@
-"""Boca seguindo os fonemas da fala, sem binário externo.
+"""Boca seguindo os fonemas da fala (e o áudio, quando alinhado).
 
 Cada letra do texto vira uma forma de boca (as mesmas que personagens._boca
 desenha) e ocupa um tempo proporcional ao seu peso na frase: vogais seguram
@@ -9,8 +9,13 @@ frase, em vez de abrir e fechar no ritmo de uma senoide.
 """
 from __future__ import annotations
 
+import json
+import shutil
+import subprocess
 import unicodedata
 from functools import lru_cache
+from pathlib import Path
+from typing import Iterable
 
 # letra sem acento → forma da boca (X fechada, M lábios juntos, E entreaberta,
 # A aberta, O redonda)
@@ -73,3 +78,62 @@ def boca(texto: str, duracao: float, t: float) -> str:
         if inicio <= t < fim:
             return forma
     return "X"
+
+
+# --------------------------------------------------------------------------- #
+# Alinhamento de verdade (Rhubarb), quando o áudio foi analisado
+# --------------------------------------------------------------------------- #
+
+# Rhubarb: A/B = boca fechada, C/E = entreaberta, D/F = aberta, G/H = redonda,
+# X = parada. Vira as mesmas formas que o personagens._boca desenha.
+FORMAS_RHUBARB = {"A": "X", "B": "X", "C": "E", "D": "A", "E": "E",
+                  "F": "A", "G": "O", "H": "O", "X": "X"}
+TEMPO_RHUBARB = 180          # o Rhubarb decodifica o áudio inteiro; a fila não pode parar
+
+
+def alinhamento(caminho: Path) -> tuple[tuple[float, float, str], ...] | None:
+    """Lê o `mouthCues` do Rhubarb (arquivo .json ao lado do áudio).
+
+    Devolve None quando o arquivo não existe ou não é um alinhamento válido — aí
+    a boca volta a seguir o texto do roteiro. Não é erro: o Rhubarb é opcional.
+    """
+    try:
+        dados = json.loads(Path(caminho).read_text("utf-8"))
+        cues = dados["mouthCues"]
+        if not isinstance(cues, list):
+            return None
+        saida = []
+        for c in cues:
+            inicio, fim = float(c["start"]), float(c["end"])
+            forma = FORMAS_RHUBARB.get(str(c.get("value", "X")).strip().upper()[:1], "X")
+            saida.append((round(inicio, 3), round(fim, 3), forma))
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+    return tuple(saida) or None
+
+
+def boca_do_alinhamento(cues: Iterable[tuple[float, float, str]], t: float) -> str:
+    """Forma da boca no segundo `t`, direto do alinhamento do áudio."""
+    for inicio, fim, forma in cues:
+        if inicio <= t < fim:
+            return forma
+    return "X"
+
+
+def gerar(audio: Path, destino: Path | None = None) -> tuple[tuple[float, float, str], ...] | None:
+    """Roda o Rhubarb (se estiver instalado) e grava o .json ao lado do áudio.
+
+    Sem o binário, devolve None e o vídeo segue com os visemas do texto. O prazo
+    é o mesmo cuidado das outras chamadas externas: um Rhubarb pendurado não
+    pode segurar a fila.
+    """
+    exe = next((c for c in (shutil.which("rhubarb"), shutil.which("rhubarb-lip-sync")) if c), None)
+    if not exe:
+        return None
+    destino = destino or Path(audio).with_suffix(".json")
+    try:
+        subprocess.run([exe, "-f", "json", "-o", str(destino), str(audio)],
+                       timeout=TEMPO_RHUBARB, check=True, capture_output=True)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return alinhamento(destino)

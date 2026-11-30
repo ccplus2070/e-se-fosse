@@ -247,6 +247,28 @@ def _nivel_da_fala(fala: dict, t: float, cache: dict[Path, np.ndarray | None]) -
     return float(niveis[indice]) if indice < len(niveis) else 0.0
 
 
+_cache_alinhamento: dict[Path, tuple | None] = {}
+
+
+def _cues_da_fala(bloco: dict) -> tuple | None:
+    """Alinhamento do Rhubarb ao lado do áudio da fala (opcional e cacheado).
+
+    O Rhubarb é uma etapa à parte: quando o .json existe, a boca segue o som em
+    vez do texto; quando não existe, nada muda. Por quadro o custo é só a busca
+    no dicionário.
+    """
+    if bloco.get("cues"):
+        return bloco["cues"]
+    arquivo = bloco.get("arquivo")
+    if not arquivo:
+        return None
+    caminho = Path(arquivo).with_suffix(".json")
+    if caminho not in _cache_alinhamento:
+        from .vetor import fala as fonemas
+        _cache_alinhamento[caminho] = fonemas.alinhamento(caminho)
+    return _cache_alinhamento[caminho]
+
+
 def _funcao_boca():
     alvo = str(config.carregar()["imagem"].get("camada_boca") or "").strip()
     if not alvo or ":" not in alvo:
@@ -590,7 +612,8 @@ def _ator_vetorial(nome: str, i: int, t: float, bloco: dict, cena: dict,
     altura_px = max(128, min(2048, (alvo // 48 + 1) * 48))     # degraus: reaproveita o cache
     imagem = vetor_render.quadro_do_ator(nome, movimento, segundos, t, emocao, fala_agora,
                                          altura_px, objeto=objeto, efeito=efeito,
-                                         nivel_boca=nivel_boca, fala=falando)
+                                         nivel_boca=nivel_boca, fala=falando,
+                                         cues=_cues_da_fala(falando) if fala_agora else None)
     caixa = imagem.getbbox() or (0, 0, imagem.width, imagem.height)
     return {"imagem": imagem, "altura_rel": altura_rel, "x_rel": pos["x_rel"],
             "y_rel": pos["y_rel"], "giro": pos["giro"],
