@@ -63,7 +63,8 @@ def svg(nome: str, movimento: str = "parado", segundos: float = 0.0, expressao: 
             if progresso >= marco:
                 soltura = (movimentos.pose(movimento, gesto["duracao"] * marco),
                            min(1.0, (progresso - marco) / (1 - marco)))
-        return boneco_arte.svg(boneco, pose, expressao, boca, objetos.carregar(objeto), efeito, soltura)
+        return boneco_arte.svg(boneco, pose, expressao, boca, objetos.carregar(objeto), efeito,
+                               soltura, piscando)
     s = personagens.spec(nome)
     if s is None:
         raise KeyError(f"{nome} não tem versão vetorial")
@@ -98,7 +99,8 @@ _LIMITE = 160
 
 def imagem(nome: str, movimento: str = "parado", segundos: float = 0.0, expressao: str = "neutro",
            boca: str | None = None, piscando: bool = False, altura: int = 760,
-           objeto: str | None = None, efeito: tuple[str, float] | None = None) -> Image.Image:
+           objeto: str | None = None, efeito: tuple[str, float] | None = None,
+           _sem_smear: bool = False) -> Image.Image:
     """PNG RGBA da pose, no tamanho pedido (cache por quadro de 1/30 s)."""
     import resvg_py
     efeito = (efeito[0], round(efeito[1] * 30) / 30) if efeito else None
@@ -110,15 +112,40 @@ def imagem(nome: str, movimento: str = "parado", segundos: float = 0.0, expressa
     chave = (nome, movimento, tempo, expressao, boca, piscando, altura, objeto, efeito)
     if chave in _cache:
         _cache.move_to_end(chave)
-        return _cache[chave]
-    texto = svg(nome, movimento, tempo, expressao, boca, piscando,
-                objeto=objeto, efeito=efeito)
-    png = resvg_py.svg_to_bytes(svg_string=texto, height=altura)
-    img = Image.open(io.BytesIO(bytes(png))).convert("RGBA")
-    _cache[chave] = img
-    if len(_cache) > _LIMITE:
-        _cache.popitem(last=False)
-    return img
+        img = _cache[chave]
+    else:
+        texto = svg(nome, movimento, tempo, expressao, boca, piscando,
+                    objeto=objeto, efeito=efeito)
+        png = resvg_py.svg_to_bytes(svg_string=texto, height=altura)
+        img = Image.open(io.BytesIO(bytes(png))).convert("RGBA")
+        _cache[chave] = img
+        if len(_cache) > _LIMITE:
+            _cache.popitem(last=False)
+    if _sem_smear:
+        return img
+    return _com_arrasto(nome, movimento, tempo, expressao, boca, piscando, altura, objeto, efeito, img)
+
+
+def _com_arrasto(nome: str, movimento: str, tempo: float, expressao: str, boca: str | None,
+                 piscando: bool, altura: int, objeto: str | None,
+                 efeito: tuple[str, float] | None, img: Image.Image) -> Image.Image:
+    """Quadro com o anterior atrás, meio transparente: o arrasto do gesto rápido.
+
+    Só entra quando `movimentos.smear` diz que o osso varreu rápido; devagar a
+    imagem volta intacta. O quadro anterior já está no cache, então custa uma
+    composição, não um render novo. O arrasto não é cacheado: cada quadro tem o
+    seu, e o cache guarda só o desenho cru.
+    """
+    opacidade = movimentos.smear(movimento, tempo)
+    if opacidade <= 0 or tempo < 1 / FPS_CACHE:
+        return img
+    fantasma = imagem(nome, movimento, tempo - 1 / FPS_CACHE, expressao, boca, piscando,
+                      altura, objeto, efeito, _sem_smear=True).copy()
+    if fantasma.size != img.size:
+        return img
+    # mistura (e não cola atrás): o corpo é opaco, então um fantasma por baixo
+    # não apareceria. Um quadro anterior por cima é o que lê como arrasto.
+    return Image.blend(img, fantasma, opacidade)
 
 
 # boca falando: alterna formas no ritmo da fala (Rhubarb entra aqui depois)
@@ -126,15 +153,18 @@ _SEQ_BOCA = ("A", "E", "M", "O", "E", "A", "X", "E")
 
 
 def boca_falando(t: float, nivel: float | None = None, texto: str | None = None,
-                 duracao: float | None = None) -> str:
+                 duracao: float | None = None, cues=None) -> str:
     """Forma da boca agora.
 
-    Com o texto e a duração da fala, a boca segue os fonemas da frase (fala.py),
-    que é o que dá a leitura de "está falando isto". O nível do áudio cala a boca
-    no silêncio; sem texto, cai no nível e, sem nível, na sequência antiga.
+    Com o alinhamento do áudio (Rhubarb), a boca segue o som de verdade; sem ele,
+    segue os fonemas do texto (fala.py), que é o que dá a leitura de "está falando
+    isto". O nível do áudio cala a boca no silêncio; sem texto, cai no nível e,
+    sem nível, na sequência antiga.
     """
     if nivel is not None and nivel < 0.06:
         return "X"
+    if cues:
+        return fonemas.boca_do_alinhamento(cues, t)
     if texto and duracao and duracao > 0:
         return fonemas.boca(texto, duracao, t)
     if nivel is not None:
@@ -152,16 +182,18 @@ def piscando(nome: str, t: float) -> bool:
 def quadro_do_ator(nome: str, movimento: str, segundos: float, t: float, expressao: str,
                    falando: bool, altura: int = 760, objeto: str | None = None,
                    efeito: tuple[str, float] | None = None, nivel_boca: float | None = None,
-                   fala: dict[str, Any] | None = None) -> Image.Image:
+                   fala: dict[str, Any] | None = None, cues=None) -> Image.Image:
     """O que a montagem chama: pose + piscar + boca (+ objeto na mão e efeito), prontos.
 
     `fala`: a fala da cena (início, fim e texto) — com ela a boca segue os fonemas.
+    `cues`: alinhamento do áudio (fala.alinhamento), que vence o texto quando existe.
     """
     if not falando:
         boca = None
     elif fala:
         boca = boca_falando(t - float(fala.get("inicio", 0.0)), nivel_boca,
-                            fala.get("texto"), float(fala["fim"]) - float(fala["inicio"]))
+                            fala.get("texto"), float(fala["fim"]) - float(fala["inicio"]),
+                            cues)
     else:
         boca = boca_falando(t, nivel_boca)
     return imagem(nome, movimento, segundos, expressao, boca, piscando(nome, t), altura,
