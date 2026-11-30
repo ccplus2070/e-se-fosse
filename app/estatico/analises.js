@@ -12,8 +12,37 @@ const NOME_VAR = {
   final_cta: 'Final / comentário', duracao: 'Duração', horario: 'Horário', voz: 'Voz', personagem: 'Personagem', outra: 'Outra',
 };
 
+let ABA = 'youtube';   // submenu de Análises: youtube | tiktok
+
+function htmlAbas(ic) {
+  return `<div class="abas secao" role="tablist" style="margin-bottom:16px">
+    <button role="tab" data-an="aba" data-aba="youtube" aria-selected="${ABA === 'youtube'}">${ic('youtube', 'p')}YouTube</button>
+    <button role="tab" data-an="aba" data-aba="tiktok" aria-selected="${ABA === 'tiktok'}">${ic('play', 'p')}TikTok</button>
+  </div>`;
+}
+
+async function telaTiktok(ctx) {
+  const { ic, tela } = ctx;
+  tela.innerHTML = `
+    <header class="cabeca">
+      <div><h1>Análises · TikTok</h1><p>Envio dos Shorts como rascunho para o app do TikTok. Os números do TikTok entram aqui quando o app tiver o escopo <code>video.list</code>.</p></div>
+    </header>
+    ${htmlAbas(ic)}
+    <section class="cartao secao" id="an-tiktok"><p class="carregando">Lendo…</p></section>`;
+  tela.onclick = async (ev) => {
+    const el = ev.target.closest('[data-an]');
+    if (!el) return;
+    try {
+      if (el.dataset.an === 'aba') { ABA = el.dataset.aba; await telaAnalises(ctx); }
+      else if (el.dataset.an.startsWith('tt-')) await acaoTiktok(ctx, el);
+    } catch (e) { ctx.avisar(e.message, 'erro'); }
+  };
+  await secaoTiktok(ctx);
+}
+
 export async function telaAnalises(ctx) {
   const { api, esc, ic, alerta, vazio, tela } = ctx;
+  if (ABA === 'tiktok') return telaTiktok(ctx);
   const [a, eps, pub] = await Promise.all([api('/analises'), api('/episodios').catch(() => []),
     api('/publico/pedidos').catch(() => null)]);
   const c = a.canal;
@@ -22,9 +51,10 @@ export async function telaAnalises(ctx) {
 
   tela.innerHTML = `
     <header class="cabeca">
-      <div><h1>Análises</h1><p>O que decide um Short: <b>continuaram assistindo</b> (meta 80%), o segundo em que as pessoas saem, e o tema. Compare sempre com o normal do próprio canal.</p></div>
+      <div><h1>Análises · YouTube</h1><p>O que decide um Short: <b>continuaram assistindo</b> (meta 80%), o segundo em que as pessoas saem, e o tema. Compare sempre com o normal do próprio canal.</p></div>
       <div class="acoes"><button class="btn primario" data-an="sincronizar">${ic('girar', 'p')}Coletar do YouTube</button></div>
     </header>
+    ${htmlAbas(ic)}
     <div id="an-aviso"></div>
 
     <section class="grade grade-4">
@@ -123,6 +153,7 @@ export async function telaAnalises(ctx) {
       else if (el.dataset.an === 'salvar-ficha') await salvarFicha(ctx, id);
       else if (el.dataset.an === 'salvar-curva') await salvarCurva(ctx, id);
       else if (el.dataset.an === 'vizinhos') await compararVizinhos(ctx);
+      else if (el.dataset.an === 'aba') { ABA = el.dataset.aba; await telaAnalises(ctx); }
       else if (el.dataset.an === 'pub-coletar') await coletarPedidos(ctx, el);
       else if (el.dataset.an === 'pub-abrir') abrirPedido(ctx, Number(el.dataset.i), pub);
       else if (el.dataset.an === 'pub-aprovar') await aprovarPedido(ctx, Number(el.dataset.i), pub);
@@ -306,4 +337,53 @@ async function coletarPedidos(ctx, botao) {
   } finally {
     botao.disabled = false;
   }
+}
+
+// ---------------------------------------------------------------- TikTok (rascunho)
+export async function secaoTiktok(ctx) {
+  const { api, esc, ic, alerta } = ctx;
+  const caixa = document.getElementById('an-tiktok');
+  if (!caixa) return;
+  let e;
+  try { e = await api('/tiktok/estado'); } catch { caixa.innerHTML = ''; return; }
+  const eps = (await api('/episodios').catch(() => [])).filter((x) => x.status === 'pronto' || x.youtube_id);
+  caixa.innerHTML = `<div class="cartao-topo"><div><h2>TikTok</h2><p>O estúdio manda o Short como <b>rascunho</b> para a caixa de entrada do TikTok. Você abre o app, cola a legenda e publica.</p></div>
+      <span class="tag ${e.conectado ? 'verde' : 'laranja'}">${e.conectado ? `conectado${e.conta ? ` · ${esc(e.conta)}` : ''}` : 'não conectado'}</span></div>
+    ${!e.chaves ? `<div style="display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end">
+        <label style="flex:1;min-width:220px"><span class="dica">Client Key (Sandbox)</span><input id="tt-key" type="password" autocomplete="off"></label>
+        <label style="flex:1;min-width:220px"><span class="dica">Client Secret (Sandbox)</span><input id="tt-secret" type="password" autocomplete="off"></label>
+        <button class="btn primario" data-an="tt-chaves">Salvar chaves</button></div>
+        <p class="dica">As chaves vão para a pasta de chaves fora do projeto, como as outras. Nunca cole no chat.</p>`
+      : !e.conectado ? `<button class="btn primario" data-an="tt-conectar">${ic('externo', 'p')}Conectar TikTok</button>
+        <p class="dica">Abre o TikTok para autorizar. Ao aceitar, ele volta para o estúdio sozinho.</p>`
+      : `<div style="display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end">
+        <label style="flex:1;min-width:260px"><span class="dica">Episódio</span><select id="tt-ep">${eps.map((x) => `<option value="${x.id}">${esc(x.titulo)}</option>`).join('')}</select></label>
+        <button class="btn primario" data-an="tt-enviar" ${eps.length ? '' : 'disabled'}>${ic('enviar', 'p')}Enviar como rascunho</button></div>
+        <div id="tt-res"></div>`}`;
+}
+
+export async function acaoTiktok(ctx, el) {
+  const { api, esc, avisar } = ctx;
+  if (el.dataset.an === 'tt-chaves') {
+    const k = document.getElementById('tt-key').value.trim(), s = document.getElementById('tt-secret').value.trim();
+    if (!k || !s) throw new Error('Cole as duas chaves.');
+    await api('/ajustes/segredo', { metodo: 'PUT', corpo: { nome: 'tiktok_client_key', valor: k } });
+    await api('/ajustes/segredo', { metodo: 'PUT', corpo: { nome: 'tiktok_client_secret', valor: s } });
+    avisar('Chaves do TikTok salvas.', 'bom');
+  } else if (el.dataset.an === 'tt-conectar') {
+    const { url } = await api('/tiktok/conectar');
+    window.open(url, '_blank', 'noopener');
+    avisar('Autorize no TikTok. Depois volte aqui e atualize a página.', '');
+    return;
+  } else if (el.dataset.an === 'tt-enviar') {
+    el.disabled = true;
+    try {
+      const r = await api(`/tiktok/enviar/${document.getElementById('tt-ep').value}`, { metodo: 'POST' });
+      document.getElementById('tt-res').innerHTML = `<p class="dica" style="margin-top:10px">${esc(r.proximo_passo)}</p>
+        <textarea rows="5" readonly onclick="this.select()">${esc(r.legenda)}</textarea>`;
+      avisar('Enviado como rascunho para o TikTok.', 'bom');
+    } finally { el.disabled = false; }
+    return;
+  }
+  await secaoTiktok(ctx);
 }

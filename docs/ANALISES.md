@@ -125,3 +125,20 @@ Permissão: o login do Analytics passou a pedir também `youtube.readonly`. Toke
 continuam valendo para o Analytics; para os comentários, rode uma vez
 `.\.venv\Scripts\python.exe -m app.servicos.metricas_youtube autorizar` (agora ele mostra
 o nome do canal conectado).
+
+## 7. TikTok (rascunho) e o submenu de Análises
+
+Análises tem duas abas: **YouTube** (tudo acima) e **TikTok**.
+
+`servicos/tiktok.py` usa o caminho oficial (Content Posting API, escopo `video.upload`): o
+Short vai para a **caixa de entrada do TikTok como rascunho**; o Julio abre o app, cola a
+legenda que o estúdio sugere e publica. Publicar direto só depois da auditoria do app no TikTok.
+
+- Chaves `tiktok_client_key` e `tiktok_client_secret` (Sandbox) coladas na aba TikTok; vão
+  para a pasta de chaves fora do projeto.
+- Login OAuth v2: o TikTok volta para o site público
+  (`https://ccplus2070.github.io/taesefosse-site/retorno.html`, repositório `taesefosse-site`),
+  que repassa o código para `GET /api/tiktok/retorno` no PC (com checagem de `state`). O token
+  fica com as outras chaves e se renova sozinho.
+- Rotas: `GET /api/tiktok/estado`, `GET /api/tiktok/conectar`, `GET /api/tiktok/retorno`,
+  `POST /api/tiktok/enviar/{id}`, `GET /api/tiktok/legenda/{id}`. O agente não envia ao TikTok.
