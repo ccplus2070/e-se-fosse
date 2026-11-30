@@ -3,6 +3,16 @@
     python publicar.py dados/episodios/ep002-... --formato short
     python publicar.py dados/episodios/ep002-... --formato longo --publico
     python publicar.py dados/episodios/ep002-... --formato short --privacidade unlisted
+    python publicar.py dados/episodios/ep002-... --formato short --aprovar
+
+Travas (por que existem):
+  - Público ou não listado só com aprovação do Julio gravada em
+    saida/aprovacao-<formato>.json (--aprovar). A aprovação guarda o hash do
+    vídeo: se o vídeo for renderizado de novo, ela deixa de valer.
+  - Enquanto youtube.auditoria_aprovada for false em Ajustes, o Google trava
+    todo upload em privado; o script recusa --publico em vez de fingir.
+  - selfDeclaredMadeForKids é sempre False (canal de 10 a 16 anos).
+  - Título, descrição e tags passam pelo filtro de marca registrada.
 
 Por padrão sobe como PRIVADO: você confere no YouTube Studio e publica com um
 clique. Use --publico só quando quiser que entre no ar direto.
@@ -20,12 +30,15 @@ vídeo em saida/short.mp4 ou saida/longo.mp4.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import sys
+from datetime import datetime
 from pathlib import Path
 
 from app import config
+from app.servicos import marcas
 
 ESCOPOS = ["https://www.googleapis.com/auth/youtube.upload"]
 
@@ -79,6 +92,72 @@ def _metadados(pasta: Path) -> dict:
     return json.loads(arquivo.read_text("utf-8"))
 
 
+def _hash(video: Path) -> str:
+    h = hashlib.sha256()
+    with video.open("rb") as f:
+        for bloco in iter(lambda: f.read(1024 * 1024), b""):
+            h.update(bloco)
+    return h.hexdigest()
+
+
+def _arquivo_aprovacao(pasta: Path, formato: str) -> Path:
+    return pasta / "saida" / f"aprovacao-{formato}.json"
+
+
+def aprovar(pasta: Path, formato: str, responder=input) -> dict:
+    """Mostra o que vai ao ar e grava a aprovação humana com o hash do vídeo."""
+    meta = _metadados(pasta)
+    video = pasta / "saida" / f"{formato}.mp4"
+    if not video.exists():
+        raise SystemExit(f"Não existe {video}. Produza o render final antes de aprovar.")
+    print(f"\nTítulo:    {meta['titulo']}\nDescrição: {meta['descricao'][:300]}\n"
+          f"Vídeo:     {video}\n")
+    if str(responder("Assistiu ao vídeo e aprova a publicação? Digite 'sim': ")).strip().lower() != "sim":
+        raise SystemExit("Não aprovado. Nada foi gravado.")
+    registro = {"aprovado_em": datetime.now().isoformat(timespec="seconds"),
+                "formato": formato, "video_sha256": _hash(video), "titulo": meta["titulo"]}
+    _arquivo_aprovacao(pasta, formato).write_text(
+        json.dumps(registro, ensure_ascii=False, indent=2), "utf-8")
+    return registro
+
+
+def conferir_antes_de_subir(pasta: Path, formato: str, privacidade: str, meta: dict,
+                            video: Path) -> None:
+    """Tudo que barra o upload, com o que fazer. Roda antes de abrir o OAuth."""
+    cfg = config.carregar()
+    if cfg["canal"].get("feito_para_criancas"):
+        raise SystemExit(
+            "Ajustes diz feito_para_criancas=true, mas o canal é de 10 a 16 anos e a "
+            "regra é selfDeclaredMadeForKids=false. Corrija em Ajustes › canal.")
+    if privacidade != "private":
+        if not cfg["youtube"].get("auditoria_aprovada"):
+            raise SystemExit(
+                "O projeto do Google ainda não passou na auditoria da YouTube Data API: "
+                "o YouTube trava o vídeo em privado de qualquer jeito. Suba como privado "
+                "e publique pelo Studio, ou marque youtube.auditoria_aprovada quando o "
+                "Google aprovar.")
+        arq = _arquivo_aprovacao(pasta, formato)
+        if not arq.exists():
+            raise SystemExit(
+                f"Sem aprovação para ir ao ar. Rode: python publicar.py {pasta} "
+                f"--formato {formato} --aprovar  (ou suba como privado).")
+        aprov = json.loads(arq.read_text("utf-8"))
+        if aprov.get("video_sha256") != _hash(video):
+            raise SystemExit(
+                "O vídeo mudou depois da aprovação (outro render). Assista de novo e "
+                "rode --aprovar outra vez.")
+    if not cfg["roteiro"].get("permitir_marcas", False):
+        texto = " ".join([meta.get("titulo", ""), meta.get("descricao", ""),
+                          " ".join(meta.get("hashtags", []))])
+        citadas = marcas.achar(texto)
+        if citadas:
+            raise SystemExit(
+                f"Título, descrição ou tags citam marca registrada ({', '.join(citadas)}). "
+                f"Edite {pasta / 'saida' / 'publicacao.json'} e troque pelo clichê.")
+    if len(meta.get("titulo", "")) > 100:
+        raise SystemExit("Título com mais de 100 caracteres: o YouTube recusa.")
+
+
 def publicar(pasta: Path, formato: str, privacidade: str) -> dict:
     try:
         from googleapiclient.http import MediaFileUpload
@@ -89,6 +168,7 @@ def publicar(pasta: Path, formato: str, privacidade: str) -> dict:
     video = pasta / "saida" / f"{formato}.mp4"
     if not video.exists():
         raise SystemExit(f"Não existe {video}. Esse episódio não tem esse formato.")
+    conferir_antes_de_subir(pasta, formato, privacidade, meta, video)
 
     corpo = {
         "snippet": {
@@ -147,6 +227,8 @@ def main() -> None:
                    help="publica direto (o padrão é privado, para revisão)")
     p.add_argument("--privacidade", choices=("private", "unlisted", "public"),
                    default=None)
+    p.add_argument("--aprovar", action="store_true",
+                   help="grava a sua aprovação deste render (não sobe nada)")
     args = p.parse_args()
 
     pasta = Path(args.pasta)
@@ -154,6 +236,11 @@ def main() -> None:
         pasta = (config.EPISODIOS.parent.parent / pasta).resolve()
     if not pasta.exists():
         raise SystemExit(f"Pasta não encontrada: {pasta}")
+
+    if args.aprovar:
+        r = aprovar(pasta, args.formato)
+        print(f"aprovado: {r['titulo']} ({r['aprovado_em']})")
+        return
 
     privacidade = args.privacidade or ("public" if args.publico else "private")
     print(f"Publicando {args.formato} de {pasta.name} como {privacidade}…")

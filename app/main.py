@@ -19,6 +19,23 @@ ESTATICO = Path(__file__).parent / "estatico"
 
 app = FastAPI(title="Estúdio E Se Fosse", docs_url="/api/docs")
 
+# O painel não tem senha, então ele só atende pelo nome local (decisão do
+# Julio: só 127.0.0.1, sem exceção). Isso também impede um site malicioso
+# aberto no navegador de falar com o painel por "DNS rebinding".
+_HOSTS_LOCAIS = {"127.0.0.1", "localhost", "[::1]"}
+
+
+@app.middleware("http")
+async def _so_local(pedido, seguir):
+    host = (pedido.headers.get("host") or "").lower()
+    nome = host.rsplit(":", 1)[0] if not host.startswith("[") else host.split("]")[0] + "]"
+    if nome not in _HOSTS_LOCAIS:
+        return JSONResponse(
+            {"erro": f"O painel só atende em http://127.0.0.1:8810 (pedido veio como "
+                     f"'{nome}'). Ele não tem senha, por isso não abre pela rede."},
+            status_code=403)
+    return await seguir(pedido)
+
 
 @app.on_event("startup")
 def _iniciar() -> None:
@@ -26,6 +43,11 @@ def _iniciar() -> None:
     registro.ligar()
     config.garantir_pastas()
     banco.iniciar()
+    migrado = config.migrar()
+    if migrado:
+        registro.anotar(f"Ajustes migrados para a versão {migrado['para']} "
+                        f"(backup: {migrado['backup']}): {', '.join(migrado['mudou']) or 'nada mudou'}",
+                        "aviso", "ajustes")
 
 
 # --------------------------------------------------------------------------- #
@@ -326,6 +348,70 @@ async def escrever_roteiro(eid: int) -> dict:
     return mapa
 
 
+class PedidoDesenho(BaseModel):
+    rascunho: bool = True
+    refazer: bool = False
+
+
+def _roteiro_e_pasta(eid: int) -> tuple[dict, Path]:
+    from .servicos import produtor
+
+    ep = _episodio_ou_404(eid)
+    roteiro = direcao.ler_roteiro(eid)
+    if not roteiro:
+        try:
+            roteiro = json.loads(ep.get("roteiro") or "{}")
+        except json.JSONDecodeError:
+            roteiro = {}
+    if not roteiro.get("cenas"):
+        raise HTTPException(400, "Este episódio ainda não tem roteiro. Escreva o roteiro "
+                                 "(Episódios › Direção) antes de chamar o Desenhista.")
+    pasta = config.EPISODIOS / f"ep{eid:03d}-{produtor.apelido(roteiro.get('titulo', ''))[:40]}"
+    return roteiro, pasta
+
+
+@app.post("/api/episodios/{eid}/desenhar")
+async def chamar_desenhista(eid: int, p: PedidoDesenho) -> dict:
+    """NOVO. Põe o Desenhista na fila: folhas do elenco e 1 desenho por
+    personagem por cena, no ComfyUI, com autoconferência e redesenho."""
+    import asyncio
+
+    from .servicos import desenhista, producao
+    from .servicos.fila import fila
+
+    roteiro, pasta = _roteiro_e_pasta(eid)
+    trabalho = fila.novo(f"Desenhista: {roteiro.get('titulo', eid)}",
+                         etapas=[("desenhista", "Desenhista")], episodio_id=eid)
+
+    async def tarefa(t):
+        fila.comecar(t, "desenhista", "planejando os desenhos")
+        por_nome = {x["nome"]: x for x in producao._elenco()}
+
+        def andou(feitos: int, total: int, nome: str) -> None:
+            fila.andar(t, "desenhista", feitos / max(1, total), f"{nome} ({feitos}/{total})")
+
+        laudo = await asyncio.to_thread(desenhista.desenhar_episodio, roteiro, por_nome, pasta,
+                                        eid, p.rascunho, andou, p.refazer)
+        fila.terminar(t, "desenhista", f"{laudo['aprovadas']} de {laudo['total']} aprovadas")
+        return {"aprovadas": laudo["aprovadas"], "total": laudo["total"],
+                "reprovadas": laudo["reprovadas"], "gasto_gemini_usd": laudo["gasto_gemini_usd"]}
+
+    fila.enfileirar(trabalho, tarefa)
+    return trabalho.como_dict()
+
+
+@app.get("/api/episodios/{eid}/desenhos")
+def ver_desenhos(eid: int) -> dict:
+    """NOVO. O laudo do Desenhista: o que passou, o que reprovou e o que
+    ficou pendente para o Diretor de arte olhar."""
+    _roteiro, pasta = _roteiro_e_pasta(eid)
+    alvo = pasta / "desenhos" / "laudo-desenhista.json"
+    if not alvo.exists():
+        raise HTTPException(404, "O Desenhista ainda não rodou neste episódio. "
+                                 "Use POST /api/episodios/{id}/desenhar.")
+    return json.loads(alvo.read_text("utf-8"))
+
+
 def _episodio_ou_404(eid: int) -> dict:
     with banco.conectar() as con:
         linha = con.execute("SELECT * FROM episodio WHERE id = ?", (eid,)).fetchone()
@@ -422,12 +508,22 @@ def servir_arquivo(caminho: str, range: str | None = Header(default=None)):
     return _servir(caminho, range)
 
 
+# Nunca sai por /api/arquivo: o token do YouTube dá acesso ao canal, e o banco
+# e o log de gastos não são mídia. Antes, dados/youtube-token.json era servido
+# para qualquer um que alcançasse o painel.
+_NAO_SERVIR = ("youtube-token.json", "youtube-client.json", "estudio.db",
+               "gastos.jsonl", ".trabalho-pesado.lock", ".env")
+
+
 def _servir(caminho: str, intervalo: str | None = None):
     """Serve o arquivo. Vídeo precisa de 'Range' para o navegador poder
     avançar, pausar e tocar o áudio sem engasgar."""
     base = config.DADOS.resolve()
     alvo = (config.DADOS / caminho).resolve()
-    if not str(alvo).startswith(str(base)) or not alvo.exists() or not alvo.is_file():
+    # is_relative_to e não startswith: "dados-velhos/" começa com "dados".
+    if (not alvo.is_relative_to(base) or not alvo.exists() or not alvo.is_file()
+            or alvo.name.lower() in _NAO_SERVIR or alvo.name.lower().startswith("youtube-")
+            or alvo.suffix.lower() in (".db", ".sqlite", ".lock")):
         raise HTTPException(404, "Arquivo não encontrado.")
 
     tipos = {".mp4": "video/mp4", ".webm": "video/webm", ".png": "image/png",
@@ -498,6 +594,13 @@ async def ver_diagnostico() -> dict:
     """O que está funcionando de verdade, testado agora."""
     from .servicos import diagnostico
     return await diagnostico.tudo()
+
+
+@app.get("/api/gastos")
+def ver_gastos() -> dict:
+    """O que o registrar_gasto contou: hoje, teto, total e por episódio."""
+    from .servicos import gastos
+    return gastos.resumo()
 
 
 @app.get("/api/ajustes/testar-voz")

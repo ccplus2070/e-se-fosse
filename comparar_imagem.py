@@ -42,7 +42,7 @@ def main() -> None:
     saida = Path("comparacao")
     saida.mkdir(exist_ok=True)
 
-    caminho = comfyui.caminho_disponivel()
+    caminho = comfyui.caminho_disponivel(permitir_sdxl=True)   # só para comparar
     print(f"ComfyUI: {caminho['detalhe']}\n")
 
     linhas = [("referência", referencia, 0.0)]
@@ -54,7 +54,7 @@ def main() -> None:
                       f"Now: {acao}. {imagem_ia.NO_CHAO} {imagem_ia.FUNDO_LIMPO}")
             t0 = time.time()
             try:
-                img = comfyui.gerar(prompt, referencia=referencia)
+                img = comfyui.gerar(prompt, referencia=referencia, permitir_sdxl=True)
                 seg = time.time() - t0
                 img.save(saida / f"{chave}-comfyui.png")
                 linhas.append((f"{chave} · ComfyUI", img, seg))

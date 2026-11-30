@@ -104,11 +104,17 @@ fala — “Mel sai correndo pela sala” não faz a professora correr ao dizer
 pelos dois últimos degraus; e o diretor não grava mais o prompt deduzido no
 roteiro, para o palpite não congelar.
 
-Cada fala do falante vira um desenho próprio
-(`momento-e<episódio>-<cena>-f<fala>.png`), reaproveitado nas próximas produções.
-O id do episódio no nome evita que o episódio 2 herde o desenho do episódio 1.
-São **uma imagem por fala**, então o custo de arte sobe; para desligar, use
-`"dirigir_por_fala": false` em `config.json`.
+**Regra 18: uma imagem por personagem por cena.** Na etapa "Desenhos de cada
+cena" o **Desenhista** (`app/servicos/desenhista.py`) desenha no ComfyUI o fundo
+de cada cena e um desenho por personagem por cena
+(`dados/episodios/<ep>/desenhos/cena-XX-<personagem>.png`), confere e redesenha.
+A montagem usa esse MESMO desenho na cena inteira, mesmo que o personagem fale 3
+vezes; o movimento vem da animação e da câmera. A boca entra depois como camada
+por cima (`imagem.camada_boca`, para o Rhubarb), sem trocar o desenho.
+
+O jeito antigo da v2 (um desenho novo por fala, `momento-e<ep>-<cena>-f<fala>.png`)
+só volta com `"voltar_desenho_por_fala": true` em Ajustes › imagem. A chave antiga
+`dirigir_por_fala` é ignorada de propósito.
 
 ### Revisar a direção antes de produzir (painel)
 
@@ -181,3 +187,18 @@ dados/
 ```
 
 Chaves de API ficam no cofre do Windows (serviço `e-se-fosse`), nunca em arquivo.
+
+## Grok Bot (integração em andamento, branch `grokbot`)
+
+Plano em `IMPLEMENTACOES-GROKBOT.md`; mitigações explicadas em `docs/MITIGACOES.md`.
+Testes: `python -m pip install -r requirements-dev.txt` e `python -m pytest -q testes`.
+
+- **PR 0 — mitigações:** Edge TTS como voz padrão e reserva; ComfyUI primeiro e
+  Gemini só de reserva, com teto em US$ (`imagem.teto_usd_dia`) **e** limite de
+  imagens por dia (o que bater primeiro), num contador único (`dados/gastos.jsonl`;
+  o antigo `gasto_imagens.json` migra sozinho); trava de licença do FLUX (9B e
+  [dev] fora do render final) nos dois fluxos (`imagem.fluxo_klein`: `v3` testado
+  ou `oficial`); Desenhista com 1 imagem por personagem por cena, juntando o `arte`
+  do roteiro com a ação mais forte; lista única de marcas; trava entre processos;
+  painel só em 127.0.0.1; `config.migrar()` aplica as decisões ao `config.json`
+  gravado, com backup.

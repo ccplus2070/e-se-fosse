@@ -19,10 +19,12 @@ from pathlib import Path
 from typing import Any
 
 from .. import config
+from . import marcas
 
 CENARIOS_VALIDOS = ["sala-de-aula", "corredor-escola", "recreio", "rua", "casa", "quarto", "praca"]
 EMOCOES = ["neutro", "feliz", "panico", "surpresa", "triste", "bravo", "empolgado"]
 CAMERAS = ["close", "medio", "aberto"]
+MAX_PALAVRAS_FALA = 14
 
 
 class ErroRoteiro(RuntimeError):
@@ -257,10 +259,9 @@ async def _pela_api(prompt: str, modelo: str) -> dict:
 # Conferência: o painel não aceita roteiro fora das regras
 # --------------------------------------------------------------------------- #
 
+# As marcas vêm de marcas.py (a mesma lista do tema e da arte). Antes eram só
+# três aqui e vinte em producao.py: "Pokémon" no roteiro passava.
 PROIBIDO = [
-    (r"\broblox\b", "cita marca registrada"),
-    (r"\bminecraft\b", "cita marca registrada"),
-    (r"\bfortnite\b", "cita marca registrada"),
     (r"inscrev", "pede inscrição no meio do vídeo"),
     (r"\bme d[áa] (dinheiro|grana|pix|robux)", "pede dinheiro"),
     (r"\bcompr[ae]\b.*\bagora\b", "incentiva compra"),
@@ -294,6 +295,10 @@ def conferir(roteiro: dict, nomes_validos: set[str]) -> dict[str, Any]:
     for padrao, motivo in PROIBIDO:
         if re.search(padrao, texto_todo):
             erros.append(motivo)
+    citadas = marcas.achar(texto_todo)
+    if citadas and not config.carregar()["roteiro"].get("permitir_marcas", False):
+        erros.append(f"cita marca registrada ({', '.join(citadas)}): troque pelo clichê "
+                     f"(ex.: {marcas.MARCAS[citadas[0]]})")
 
     falas_personagem = falas_narrador = sem_acao = 0
     tem_mascote = False
@@ -324,8 +329,9 @@ def conferir(roteiro: dict, nomes_validos: set[str]) -> dict[str, Any]:
                 avisos.append(f"cena {cena['id']}: fala de '{nome}' removida")
                 continue
             texto = " ".join(str(fala.get("texto", "")).split())
-            if len(texto.split()) > 16:
-                texto = " ".join(texto.split()[:16]) + "…"
+            # 14 palavras é a regra (é legenda na tela); antes cortava em 16.
+            if len(texto.split()) > MAX_PALAVRAS_FALA:
+                texto = " ".join(texto.split()[:MAX_PALAVRAS_FALA]) + "…"
                 avisos.append(f"cena {cena['id']}: fala encurtada")
             if not texto:
                 continue
@@ -372,8 +378,12 @@ def conferir(roteiro: dict, nomes_validos: set[str]) -> dict[str, Any]:
         avisos.append(f"{sem_acao} fala(s) sem acao_visual: o diretor vai deduzir")
 
     total = falas_personagem + falas_narrador
-    if total and falas_personagem / total < 0.6:
-        avisos.append(f"narrador fala demais ({falas_narrador} de {total})")
+    minimo = float(config.carregar()["roteiro"].get("min_falas_personagem", 0.6))
+    if total and falas_personagem / total < minimo:
+        # Era só aviso, então roteiro com narrador demais passava e o vídeo
+        # virava "narrado". Agora é erro: a IA recebe o motivo e reescreve.
+        erros.append(f"narrador fala demais ({falas_narrador} de {total}); "
+                     f"pelo menos {int(minimo * 100)}% das falas são de personagens")
     if not tem_mascote and roteiro.get("mascote"):
         avisos.append("a mascote não aparece em nenhuma fala")
     if not any(c.get("piada") for c in roteiro["cenas"]):

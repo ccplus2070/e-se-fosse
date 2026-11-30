@@ -3,45 +3,18 @@ from __future__ import annotations
 
 import asyncio
 import json
-import re
-import unicodedata
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
 from .. import banco, config
-from . import direcao, diretor, imagem_ia, produtor, roteirista, voz
+from . import direcao, diretor, imagem_ia, marcas, produtor, roteirista, trava, voz
 from .fila import Trabalho, fila
 
-# Obras registradas que não podem aparecer no tema. O painel troca pelo clichê,
-# que é o que a paródia pode usar sem risco de bloqueio por direitos autorais.
-MARCAS = {
-    "harry potter": "uma escola de magia",
-    "hogwarts": "uma escola de magia",
-    "roblox": "um jogo de blocos online",
-    "minecraft": "um jogo de blocos",
-    "fortnite": "um jogo de batalha online",
-    "free fire": "um jogo de batalha online",
-    "pokemon": "um jogo de monstrinhos de bolso",
-    "pokémon": "um jogo de monstrinhos de bolso",
-    "among us": "um jogo de impostor na nave",
-    "naruto": "um anime de ninja",
-    "dragon ball": "um anime de luta",
-    "marvel": "um filme de super-herói",
-    "vingadores": "um time de super-heróis",
-    "batman": "um herói morcego",
-    "homem-aranha": "um herói que escala parede",
-    "star wars": "uma guerra nas estrelas",
-    "jurassic park": "um parque de dinossauro",
-    "stranger things": "uma cidade com um mundo ao contrário",
-    "disney": "um castelo de princesa",
-    "frozen": "uma rainha do gelo",
-}
-
-
-def _sem_acento(t: str) -> str:
-    t = unicodedata.normalize("NFKD", t or "")
-    return "".join(c for c in t if not unicodedata.combining(c)).lower()
+# Obras registradas: a lista mora em marcas.py, a mesma da conferência do
+# roteiro e do prompt de imagem. Fica o nome aqui para quem já importava.
+MARCAS = marcas.MARCAS
+_sem_acento = marcas.sem_acento
 
 
 def limpar_tema(tema: str) -> tuple[str, str]:
@@ -51,13 +24,10 @@ def limpar_tema(tema: str) -> tuple[str, str]:
     de marca derrubam o vídeo antes de alguém julgar se é paródia. Por isso o
     padrão é trocar pelo clichê. Em Ajustes dá para liberar e assumir o risco.
     """
-    achadas = []
-    base = _sem_acento(tema)
-    limpo = tema
-    for marca, clichê in MARCAS.items():
-        if _sem_acento(marca) in base:
-            achadas.append(marca)
-            limpo = re.sub(re.escape(marca), clichê, limpo, flags=re.IGNORECASE)
+    # Palavra inteira e com ou sem acento: antes "pokémon" não casava (a busca
+    # era sem acento, a troca com acento) e o nome ficava no tema.
+    achadas = marcas.achar(tema)
+    limpo = marcas.trocar(tema)
     if not achadas:
         return tema, ""
 
@@ -102,7 +72,22 @@ def _proximo_horario(longo: bool) -> datetime:
 
 async def produzir_episodio(t: Trabalho, episodio_id: int, *,
                             rascunho: bool = True, longo: bool = False) -> dict[str, Any]:
-    """Leva o episódio do tema até o vídeo pronto e agendado."""
+    """Leva o episódio do tema até o vídeo pronto e agendado.
+
+    Segura a trava de trabalho pesado: se o `produzir.py` estiver rodando no
+    terminal, o trabalho falha na hora com o motivo, em vez de os dois
+    renders disputarem a placa.
+    """
+    marca = imagem_ia.RENDER_FINAL.set(not rascunho)
+    try:
+        with trava.trabalho_pesado(f"episódio {episodio_id} (painel)"):
+            return await _produzir_episodio(t, episodio_id, rascunho=rascunho, longo=longo)
+    finally:
+        imagem_ia.RENDER_FINAL.reset(marca)
+
+
+async def _produzir_episodio(t: Trabalho, episodio_id: int, *,
+                             rascunho: bool = True, longo: bool = False) -> dict[str, Any]:
     with banco.conectar() as con:
         linha = con.execute("SELECT * FROM episodio WHERE id = ?", (episodio_id,)).fetchone()
     if linha is None:
@@ -116,6 +101,13 @@ async def produzir_episodio(t: Trabalho, episodio_id: int, *,
         fila.terminar(t, "tema", aviso)
     else:
         fila.terminar(t, "tema", f"“{tema}”")
+
+    # Render final: confere a voz ANTES de gastar com imagem. Se o motor do
+    # VoiceStudio for não comercial, falha aqui, sem ter pago nenhum desenho.
+    if not rascunho:
+        escolha = await voz.provedor_do_episodio(rascunho=False)
+        if escolha.get("aviso"):
+            fila.andar(t, "tema", 1.0, f"{aviso or tema} · voz: {escolha['aviso']}")
 
     personagens = _elenco()
 
@@ -193,32 +185,55 @@ async def produzir_episodio(t: Trabalho, episodio_id: int, *,
             fila.andar(t, "arte", (i + 1) / len(faltando), f"desenhei {nome}")
         fila.terminar(t, "arte", ", ".join(faltando))
 
-    # ------------------- o diretor marca a ação de cada fala e desenha
+    # ------------------------------------- Desenhos de cada cena (Desenhista)
     pasta = config.EPISODIOS / f"ep{episodio_id:03d}-{produtor.apelido(roteiro['titulo'])[:40]}"
-    fila.comecar(t, "momentos", "o diretor está marcando as ações")
 
     # As correções do painel entram aqui: outra ação, outro prompt ou
-    # "não desenhe esta imagem".
+    # "não desenhe esta imagem". O diretor marca a ação; o Desenhista usa.
     ajustes = direcao.ler_ajustes(episodio_id)
     diretor.planejar(roteiro, ajustes)
-    sem_imagem = sum(1 for c in roteiro["cenas"] for f in c.get("falas", [])
-                     if f.get("_sem_momento"))
+    por_fala = produtor.desenho_por_fala_ligado()
 
     def _andou(feitos: int, total: int, nome: str) -> None:
         fila.andar(t, "momentos", feitos / max(1, total), f"{nome} ({feitos}/{total})")
 
-    try:
-        feito_mom = await asyncio.to_thread(
-            produtor.gerar_momentos, roteiro, por_nome, pasta, _andou,
-            episodio_id=episodio_id)
-        detalhe = f"{feito_mom['gerados']} ações desenhadas"
-        if feito_mom.get("pulados"):
-            detalhe += f" · {feito_mom['pulados']} sem imagem (você desligou)"
-        fila.terminar(t, "momentos", detalhe)
-    except Exception as erro:
-        fila.terminar(t, "momentos", f"sem desenhos de ação: {str(erro)[:60]}")
-    if sem_imagem:
-        fila.andar(t, "momentos", 1.0, f"{sem_imagem} fala(s) usando a pose")
+    if por_fala:
+        # Jeito antigo da v2, só com imagem.voltar_desenho_por_fala ligado.
+        fila.comecar(t, "momentos", "modo antigo: um desenho por fala (quebra a regra 18)")
+        sem_imagem = sum(1 for c in roteiro["cenas"] for f in c.get("falas", [])
+                         if f.get("_sem_momento"))
+        try:
+            feito_mom = await asyncio.to_thread(
+                produtor.gerar_momentos, roteiro, por_nome, pasta, _andou,
+                episodio_id=episodio_id)
+            detalhe = f"{feito_mom['gerados']} ações desenhadas"
+            if feito_mom.get("pulados"):
+                detalhe += f" · {feito_mom['pulados']} sem imagem (você desligou)"
+            fila.terminar(t, "momentos", detalhe)
+        except Exception as erro:
+            fila.terminar(t, "momentos", f"sem desenhos de ação: {str(erro)[:60]}")
+        if sem_imagem:
+            fila.andar(t, "momentos", 1.0, f"{sem_imagem} fala(s) usando a pose")
+    else:
+        # Regra 18: o Desenhista faz 1 imagem por personagem por cena e o
+        # fundo de cada cena, confere e redesenha. A montagem usa só essas.
+        fila.comecar(t, "momentos", "o Desenhista está desenhando cada cena")
+        from . import desenhista
+        try:
+            laudo = await asyncio.to_thread(desenhista.desenhar_episodio, roteiro, por_nome,
+                                            pasta, episodio_id, rascunho, _andou)
+        except imagem_ia.ErroLicencaImagem:
+            raise                      # a mensagem já diz qual modelo instalar
+        except Exception as erro:
+            # Teto do Gemini, ComfyUI fora: segue com as poses do elenco e avisa.
+            fila.terminar(t, "momentos", f"sem desenhos de cena (usando as poses): {str(erro)[:80]}")
+        else:
+            detalhe = f"{laudo['aprovadas']} de {laudo['total']} aprovadas"
+            if laudo["reprovadas"]:
+                detalhe += f" · {len(laudo['reprovadas'])} para o Diretor de arte revisar"
+            if laudo["gasto_gemini_usd"]:
+                detalhe += f" · Gemini US$ {laudo['gasto_gemini_usd']:.2f}"
+            fila.terminar(t, "momentos", detalhe)
 
     # ------------------------------------------- vozes, som, cenas, montagem
     n_falas = sum(len(c.get("falas", [])) for c in roteiro["cenas"])
@@ -230,7 +245,7 @@ async def produzir_episodio(t: Trabalho, episodio_id: int, *,
 
     feito = await produtor.produzir(roteiro, pasta, por_nome,
                                    rascunho=rascunho, momentos=False,
-                                   episodio_id=episodio_id)
+                                   episodio_id=episodio_id, desenhar=False)
 
     fila.terminar(t, "vozes", f"{feito['falas']} falas geradas")
     fila.terminar(t, "som", "ambiente, trilha e efeitos")

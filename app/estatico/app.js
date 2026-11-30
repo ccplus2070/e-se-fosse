@@ -1859,8 +1859,16 @@ function desenharAjustes() {
   if (AJUSTES.aba === 'producao') {
     corpo.innerHTML = `<section class="cartao" style="max-width:760px">
       <h2 style="margin-bottom:14px">Produção</h2>
-      <div style="margin-bottom:16px">${interruptor('p-fala', 'Um desenho por fala (diretor de cena)', cfg.imagem.dirigir_por_fala !== false)}
-        <p class="dica" style="margin:6px 0 0">Cada fala ganha o desenho da ação (comer a banana, apontar). Desligado, as falas usam as poses do kit: custa bem menos.</p></div>
+      <div style="margin-bottom:16px">${interruptor('p-fala', 'Voltar ao modo antigo: um desenho novo a cada fala', cfg.imagem.voltar_desenho_por_fala === true)}
+        <p class="dica" style="margin:6px 0 0">Desligado (recomendado, regra 18): o Desenhista faz 1 desenho por personagem por cena, juntando a transformação do roteiro com a ação mais forte; as outras ações viram movimento. Ligado, cada fala ganha um desenho próprio: o personagem “pisca” entre falas e o custo de arte multiplica.</p></div>
+      <div class="linha-campos" style="margin-bottom:6px">
+        <div class="campo"><label for="p-teto">Teto de gasto pago por dia (US$)</label>
+          <input type="number" min="0" step="0.5" id="p-teto" value="${Number(cfg.imagem.teto_usd_dia ?? 10)}">
+          <span class="dica">Vale junto com o limite de imagens: o que bater primeiro para o Gemini.</span></div>
+        <div class="campo"><label for="p-fluxo">Fluxo do FLUX.2 [klein]</label>
+          <select id="p-fluxo"><option value="v3"${cfg.imagem.fluxo_klein !== 'oficial' ? ' selected' : ''}>Testado (20 passos)</option>
+            <option value="oficial"${cfg.imagem.fluxo_klein === 'oficial' ? ' selected' : ''}>Oficial da ComfyUI (4 passos, mais rápido)</option></select></div>
+      </div>
       <div class="cartao" style="box-shadow:none;background:var(--superficie-2);margin-bottom:16px">
         <span class="sobre">Desenho grátis primeiro, Gemini só de reserva</span>
         <div style="margin-bottom:12px">${interruptor('p-reserva', 'Usar o Gemini (pago) quando o desenho local falhar', cfg.imagem.gemini_reserva !== false)}
@@ -1884,7 +1892,7 @@ function desenharAjustes() {
   // ---------------------------------------------------------------- diagnóstico
   const lista = (g) => `<section class="cartao"><h2 style="margin-bottom:10px">${esc(g.titulo)}</h2>
     <div class="lista">${g.itens.map((i) => `<div class="lista-item"><div class="corpo"><strong>${esc(i.nome)}</strong><span class="dica" style="white-space:normal">${esc(i.detalhe)}</span></div>${SELO[i.estado] || ''}</div>`).join('')}</div></section>`;
-  corpo.innerHTML = `<div class="grade grade-2" style="align-items:start">${lista(diag.grupos.producao)}${lista(diag.grupos.youtube)}</div>`;
+  corpo.innerHTML = `<div class="grade grade-2" style="align-items:start">${lista(diag.grupos.producao)}${diag.grupos.custos ? lista(diag.grupos.custos) : ''}${lista(diag.grupos.youtube)}</div>`;
 }
 
 ACOES['salvar-ajuste'] = async (b) => {
@@ -1905,7 +1913,8 @@ ACOES['salvar-ajuste'] = async (b) => {
   } else if (g === 'producao') {
     dados = {
       imagem: {
-        dirigir_por_fala: $('#p-fala').checked, estilo: $('#p-estilo').value.trim(), comfyui_url: $('#p-comfy').value.trim(),
+        voltar_desenho_por_fala: $('#p-fala').checked, estilo: $('#p-estilo').value.trim(), comfyui_url: $('#p-comfy').value.trim(),
+        teto_usd_dia: Math.max(0, Number($('#p-teto').value) || 0), fluxo_klein: $('#p-fluxo').value,
         gemini_reserva: $('#p-reserva').checked, limite_diario_gemini: Math.max(0, Number($('#p-limite').value) || 0),
       },
       voz: { base_url: $('#p-voz').value.trim(), modelo: $('#p-modvoz').value.trim() },

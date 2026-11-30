@@ -11,9 +11,13 @@ services:
     image: e-se-fosse/estudio
     container_name: e-se-fosse
     restart: unless-stopped
+    # Painel preso ao 127.0.0.1 do notebook: aberto na rede, sem senha, dava
+    # para ler o token do YouTube e apagar episódios. O Windows chega por túnel
+    # ssh (iniciar.ps1). ESTUDIO_BIND=0.0.0.0 abre para a rede, e então o
+    # servidor exige ESTUDIO_LAN=1 + ESTUDIO_TOKEN (ver docs/GROKBOT.md).
     ports:
-      - "8810:8810"              # painel, para a rede local
-      - "127.0.0.1:8812:8812"    # login do YouTube: só pelo túnel ssh
+      - "${ESTUDIO_BIND:-127.0.0.1}:8810:8810"   # painel
+      - "127.0.0.1:8812:8812"                    # login do YouTube: só pelo túnel ssh
     volumes:
       - ./dados:/app/dados                 # episódios, elenco, trilhas, banco
       - ./segredos:/app/segredos           # chaves de API (o painel grava aqui)

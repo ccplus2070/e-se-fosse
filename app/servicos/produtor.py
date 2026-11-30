@@ -16,7 +16,7 @@ import numpy as np
 from PIL import Image, ImageDraw
 
 from .. import config
-from . import arte, camera, diretor, elenco_audio, imagem_ia, montagem, som_sintetico, voz
+from . import arte, camera, diretor, elenco_audio, imagem_ia, montagem, som_sintetico, trava, voz
 from .montagem import LONGO, RASCUNHO_LONGO, RASCUNHO_SHORT, SHORT, Formato
 
 CORES_LEGENDA = [(255, 255, 255), (255, 212, 59), (142, 230, 255), (255, 154, 200),
@@ -169,6 +169,80 @@ def arte_momento(nome: str, cena: dict[str, Any], linha: int | None = None,
     return img
 
 
+def desenho_por_fala_ligado() -> bool:
+    """Só volta ao desenho por fala se você ligou a chave NOVA de propósito.
+
+    A chave antiga `dirigir_por_fala` é ignorada: ela ficou gravada como true
+    no config.json de quem salvou os Ajustes e quebraria a regra 18 calada.
+    """
+    return bool(config.carregar()["imagem"].get("voltar_desenho_por_fala", False))
+
+
+_cache_desenho: dict[tuple[str, str], Image.Image | None] = {}
+
+
+def desenho_da_cena(nome: str, cena: dict[str, Any], pasta: Path | None) -> Image.Image | None:
+    """O desenho do Desenhista para este personagem nesta cena (regra 18).
+
+    Fica em <episódio>/desenhos/cena-XX-<personagem>.png e vale a cena INTEIRA:
+    3 falas do mesmo personagem usam a mesma imagem; o movimento vem da
+    animação (balanço, giro, câmera), não de outro desenho.
+    """
+    if pasta is None:
+        return None
+    alvo = pasta / "desenhos" / f"cena-{int(cena.get('id', 0)):02d}-{apelido(nome)}.png"
+    chave = (str(alvo), "")
+    if chave not in _cache_desenho:
+        _cache_desenho[chave] = Image.open(alvo).convert("RGBA") if alvo.exists() else None
+    return _cache_desenho[chave]
+
+
+def fundo_da_cena(cena: dict[str, Any], pasta: Path | None, f: Formato) -> Image.Image:
+    """Fundo desenhado pelo Desenhista para a cena; sem ele, o cenário genérico.
+
+    O Desenhista entrega 16:9; aqui ele é recortado para cobrir o quadro do
+    formato (o Short corta as laterais), e a câmera anda por cima como antes.
+    """
+    if pasta is not None:
+        alvo = pasta / "desenhos" / f"cena-{int(cena.get('id', 0)):02d}-fundo.png"
+        if alvo.exists():
+            return _cobrir(Image.open(alvo).convert("RGBA"), f.largura, f.altura)
+    return arte_cenario(cena.get("cenario", "rua"), cena.get("hora", "dia"), f)
+
+
+def _funcao_boca():
+    alvo = str(config.carregar()["imagem"].get("camada_boca") or "").strip()
+    if not alvo or ":" not in alvo:
+        return None
+    import importlib
+    modulo, nome = alvo.split(":", 1)
+    try:
+        return getattr(importlib.import_module(modulo), nome)
+    except (ImportError, AttributeError) as erro:
+        raise RuntimeError(f"imagem.camada_boca = '{alvo}' não carregou ({erro}). "
+                           "Corrija em Ajustes › imagem ou deixe vazio.") from None
+
+
+def com_boca(imagem: Image.Image, nome: str, fala: dict[str, Any] | None, t: float,
+             desenhar_boca=None) -> Image.Image:
+    """Gancho da boca (Rhubarb, depois). Hoje, sem gancho, devolve o mesmo desenho.
+
+    A boca é uma CAMADA por cima do desenho da cena. Se o gancho devolver
+    outro tamanho (ou seja, outro desenho), o resultado é descartado: trocar
+    o desenho inteiro para mexer a boca é exatamente o que a regra 18 proíbe.
+    """
+    if desenhar_boca is None or fala is None:
+        return imagem
+    try:
+        nova = desenhar_boca(imagem, nome=nome, fala=fala, t=t)
+    except Exception as erro:            # boca nunca derruba um render
+        print(f"    (camada da boca falhou para {nome}: {erro}; segue sem boca)")
+        return imagem
+    if not isinstance(nova, Image.Image) or nova.size != imagem.size:
+        return imagem
+    return nova
+
+
 _cache_travessia: dict[str, Image.Image | None] = {}
 
 
@@ -222,9 +296,60 @@ def _cobrir(img: Image.Image, larg: int, alt: int) -> Image.Image:
 # Vozes
 # --------------------------------------------------------------------------- #
 
-async def gerar_vozes(roteiro: dict, personagens: dict[str, dict], pasta: Path) -> list[dict]:
+def _origem_voz(wav: Path) -> dict[str, Any] | None:
+    """De onde veio um áudio já gravado (provedor, motor, se é comercial)."""
+    alvo = wav.with_suffix(".origem.json")
+    if not alvo.exists():
+        return None
+    try:
+        return json.loads(alvo.read_text("utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return None
+
+
+def _pode_reaproveitar(wav: Path, escolha: dict[str, Any], rascunho: bool) -> bool:
+    """Rascunho reaproveita qualquer áudio. O render final, não.
+
+    Antes, o .wav do rascunho (feito no Edge ou num motor não comercial)
+    era reaproveitado no render final só porque o arquivo existia, e a voz
+    "de rascunho" ia ao ar. Agora o final só reaproveita áudio com origem
+    anotada, comercial e do mesmo provedor escolhido para o episódio.
+    """
+    if not wav.exists():
+        return False
+    if rascunho:
+        return True
+    origem = _origem_voz(wav)
+    return bool(origem and origem.get("comercial")
+                and origem.get("provedor") == escolha["provedor"])
+
+
+async def gerar_vozes(roteiro: dict, personagens: dict[str, dict], pasta: Path,
+                      rascunho: bool = False) -> list[dict]:
     """Gera um arquivo por fala e devolve a lista com duração."""
     pasta.mkdir(parents=True, exist_ok=True)
+    # A voz do episódio é decidida uma vez só (e o motor é conferido aqui).
+    escolha = await voz.provedor_do_episodio(rascunho)
+    if escolha.get("aviso"):
+        print(f"    voz: {escolha['aviso']}")
+    try:
+        return await _gerar_vozes_com(roteiro, personagens, pasta, escolha, rascunho)
+    except voz.ErroVoz as erro:
+        # Caiu no meio (o VoiceStudio reinicia em laço): refaz o episódio
+        # INTEIRO no Edge, em vez de misturar duas vozes no mesmo personagem.
+        if escolha["provedor"] == "edge" or not config.carregar()["voz"].get("cair_para_edge", True):
+            raise
+        print(f"    voz {escolha['provedor']} caiu no meio ({str(erro)[:70]}); "
+              "refazendo todas as falas no Edge")
+        escolha = {"provedor": "edge", "comercial": True, "motor": "edge-tts",
+                   "aviso": f"{escolha['provedor']} caiu no meio da produção"}
+        return await _gerar_vozes_com(roteiro, personagens, pasta, escolha, rascunho,
+                                      refazer=True)
+
+
+async def _gerar_vozes_com(roteiro: dict, personagens: dict[str, dict], pasta: Path,
+                           escolha: dict[str, Any], rascunho: bool,
+                           refazer: bool = False) -> list[dict]:
     falas: list[dict] = []
     indice = 0
     for cena in roteiro["cenas"]:
@@ -238,18 +363,17 @@ async def gerar_vozes(roteiro: dict, personagens: dict[str, dict], pasta: Path) 
                 texto = elenco_audio.fala_de_animal(texto, perfil.especie)["texto"]
             mp3 = pasta / f"{indice:02d}-{apelido(nome)}.mp3"
             wav = mp3.with_suffix(".wav")
-            if not wav.exists():
-                # Usa o provedor escolhido em Ajustes (VoiceStudio/ElevenLabs).
-                # O edge fica só como reserva para a produção não parar.
-                provedor = config.carregar()["voz"].get("provedor", "edge")
-                try:
-                    await voz.falar(texto, perfil, mp3, provedor=provedor)
-                except Exception as erro:
-                    if provedor == "edge":
-                        raise
-                    print(f"    voz {provedor} falhou ({str(erro)[:70]}); usando edge")
-                    await voz.falar(texto, perfil, mp3, provedor="edge")
+            if refazer or not _pode_reaproveitar(wav, escolha, rascunho):
+                # Sem troca de provedor por fala: quem decide é o episódio.
+                usado = await voz.falar(texto, perfil, mp3, provedor=escolha["provedor"],
+                                        cair_para_edge=False)
                 montagem.mp3_para_wav(mp3, wav)
+                wav.with_suffix(".origem.json").write_text(json.dumps({
+                    "provedor": usado.get("provedor", escolha["provedor"]),
+                    "motor": escolha.get("motor", ""),
+                    "comercial": bool(escolha.get("comercial")),
+                    "rascunho": rascunho,
+                }, ensure_ascii=False), "utf-8")
             falas.append({
                 "cena": cena["id"], "personagem": nome, "texto": fala["texto"],
                 "arquivo": wav, "duracao": montagem.duracao_wav(wav),
@@ -322,9 +446,34 @@ def no_ar_nomes(cena: dict) -> list[str]:
     return [p["nome"] if isinstance(p, dict) else p for p in cena.get("personagens", [])]
 
 
+def imagem_do_ator(nome: str, cena: dict[str, Any], emocao: str, t: float, acao: str,
+                   pasta: Path | None, episodio_id: int | None = None,
+                   indice_fala: int = -1, fala_agora: bool = False,
+                   por_fala: bool = False) -> Image.Image:
+    """Escolhe o desenho do personagem num quadro.
+
+    Regra 18: o desenho é o mesmo na cena inteira (o do Desenhista). Só a
+    sequência de caminhada (quadros feitos para isso) anima o corpo. Com
+    `voltar_desenho_por_fala` ligado, volta o comportamento antigo da v2.
+    """
+    seq = camera.SEQUENCIA_DA_ACAO.get(acao) if acao in ("caminha", "atravessa") else None
+    andando = arte_sequencia(nome, seq, t) if seq else None
+    if andando is not None:
+        return andando
+    if por_fala:
+        return ((arte_momento(nome, cena, indice_fala, episodio_id)
+                 if fala_agora and indice_fala >= 0 else None)
+                or arte_momento(nome, cena, episodio_id=episodio_id)
+                or arte_personagem(nome, emocao, "C"))
+    return (desenho_da_cena(nome, cena, pasta)
+            or arte_momento(nome, cena, episodio_id=episodio_id)
+            or arte_personagem(nome, emocao, "C"))
+
+
 def render_formato(roteiro: dict, linha: list[dict], personagens: dict[str, dict],
                    f: Formato, fps: int = montagem.FPS,
-                   episodio_id: int | None = None) -> Iterator[Image.Image]:
+                   episodio_id: int | None = None,
+                   pasta: Path | None = None) -> Iterator[Image.Image]:
     """Gera um quadro por vez.
 
     Antes devolvia a lista inteira: a 30 fps um Short passava de 3 GB e o
@@ -338,6 +487,8 @@ def render_formato(roteiro: dict, linha: list[dict], personagens: dict[str, dict
     relogio_ini, relogio_fim = 8 * 60 + 30, 18 * 60
 
     cache_fundo: dict[tuple, Image.Image] = {}
+    por_fala = desenho_por_fala_ligado()
+    desenhar_boca = _funcao_boca()
 
     for q in range(total):
         t = q / fps
@@ -390,8 +541,10 @@ def render_formato(roteiro: dict, linha: list[dict], personagens: dict[str, dict
             continue
 
         cena = bloco["cena"]
-        chave = (cena.get("cenario", "rua"), cena.get("hora", "dia"), f.nome)
-        fundo_base = cache_fundo.setdefault(chave, arte_cenario(chave[0], chave[1], f))
+        chave = ("cena", cena.get("id"), cena.get("cenario", "rua"), cena.get("hora", "dia"), f.nome)
+        if chave not in cache_fundo:
+            cache_fundo[chave] = fundo_da_cena(cena, pasta, f)
+        fundo_base = cache_fundo[chave]
 
         dentro = (t - bloco["inicio"]) / max(0.001, bloco["fim"] - bloco["inicio"])
         duracao_cena = bloco["fim"] - bloco["inicio"]
@@ -439,16 +592,14 @@ def render_formato(roteiro: dict, linha: list[dict], personagens: dict[str, dict
                 emocao = falando.get("emocao", "neutro")
 
             pos = camera.posicao_ator(i, len(no_ar), acao, dentro, fala_agora)
-            # UMA imagem por personagem na cena inteira. Trocar de desenho para
-            # mexer a boca fazia o personagem piscar, porque cada desenho da IA
-            # sai um pouco diferente. O movimento vem da animação, abaixo.
-            seq = camera.SEQUENCIA_DA_ACAO.get(acao) if acao in ("caminha", "atravessa") else None
-            # Quem fala ganha o desenho da AÇÃO daquela fala; o resto usa a cena.
-            imagem = ((arte_sequencia(nome, seq, t) if seq else None)
-                      or (arte_momento(nome, cena, indice_fala, episodio_id)
-                          if fala_agora and indice_fala >= 0 else None)
-                      or arte_momento(nome, cena, episodio_id=episodio_id)
-                      or arte_personagem(nome, emocao, "C"))
+            # UMA imagem por personagem na cena inteira (regra 18), a do
+            # Desenhista. Trocar de desenho a cada fala fazia o personagem
+            # piscar. O movimento vem da animação, abaixo; a boca, quando o
+            # Rhubarb entrar, é uma camada por cima (com_boca).
+            imagem = imagem_do_ator(nome, cena, emocao, t, acao, pasta, episodio_id,
+                                    indice_fala, fala_agora, por_fala)
+            if fala_agora:
+                imagem = com_boca(imagem, nome, falando, t, desenhar_boca)
 
             # Quem fala balança no ritmo da fala; quem ouve só respira.
             # É isso que dá vida sem precisar trocar o desenho.
@@ -730,9 +881,12 @@ def gerar_momentos(roteiro: dict, personagens: dict[str, dict], pasta: Path,
         if visual:
             acao = f"{visual}. In this moment: {acao}"
         chave = chave_momento(f"{cena.get('id', 0):02d}-f{i}", episodio_id)
+        objeto = (fala.get("_direcao") or {}).get("objeto") or ""
         try:
             alvo = imagem_ia.momento_da_cena(
-                p, config.PERSONAGENS / apelido(nome), chave, acao)
+                p, config.PERSONAGENS / apelido(nome), chave, acao,
+                nomes=list(personagens), objetos=[objeto] if objeto else [],
+                episodio_id=episodio_id)
         except imagem_ia.ErroImagem:
             alvo = None
         if alvo:
@@ -752,13 +906,37 @@ async def produzir(roteiro: dict, pasta: Path, personagens: dict[str, dict],
                    rascunho: bool = False,
                    formatos: tuple[str, ...] | None = None,
                    momentos: bool | None = None,
-                   episodio_id: int | None = None) -> dict[str, Any]:
+                   episodio_id: int | None = None,
+                   desenhar: bool = True) -> dict[str, Any]:
+    """Produz o episódio segurando a trava de trabalho pesado.
+
+    A trava vale entre processos: o painel e o `produzir.py` no terminal não
+    renderizam juntos (disputariam a placa e as mesmas pastas).
+    """
+    marca = imagem_ia.RENDER_FINAL.set(not rascunho)
+    try:
+        with trava.trabalho_pesado(f"render de {roteiro.get('titulo', pasta.name)}"):
+            return await _produzir(roteiro, pasta, personagens, rascunho, formatos,
+                                   momentos, episodio_id, desenhar)
+    finally:
+        imagem_ia.RENDER_FINAL.reset(marca)
+
+
+async def _produzir(roteiro: dict, pasta: Path, personagens: dict[str, dict],
+                    rascunho: bool = False,
+                    formatos: tuple[str, ...] | None = None,
+                    momentos: bool | None = None,
+                    episodio_id: int | None = None,
+                    desenhar: bool = True) -> dict[str, Any]:
+    """momentos=True força o desenho por fala antigo; desenhar=False pula o
+    Desenhista (o painel já chamou ele na etapa "Desenhos de cada cena")."""
     # Uma produção não guarda os desenhos da anterior na memória.
     _cache_momento.clear()
+    _cache_desenho.clear()
     # O diretor marca a ação de cada fala antes de qualquer desenho ou render.
     diretor.planejar(roteiro)
     if momentos is None:
-        momentos = bool(config.carregar()["imagem"].get("dirigir_por_fala", True))
+        momentos = desenho_por_fala_ligado()
     if formatos is None:
         # Roteiro curto só vira Short. O 16:9 seria o MESMO vídeo de 50 s e o
         # YouTube trata como conteúdo duplicado. O longo precisa de roteiro
@@ -778,7 +956,19 @@ async def produzir(roteiro: dict, pasta: Path, personagens: dict[str, dict],
             gerar_momentos, roteiro, personagens, pasta, episodio_id=episodio_id)
         print(f"    diretor: {feitos_mom['gerados']} ações desenhadas"
               + (f" ({feitos_mom['erros']} sem arte)" if feitos_mom["erros"] else ""))
-    falas = await gerar_vozes(roteiro, personagens, pasta / "audio")
+    elif desenhar:
+        from . import desenhista
+        try:
+            laudo = await asyncio.to_thread(desenhista.desenhar_episodio, roteiro, personagens,
+                                            pasta, episodio_id, rascunho)
+        except imagem_ia.ErroLicencaImagem:
+            raise                      # a mensagem já diz qual modelo instalar
+        except Exception as erro:      # teto do Gemini, ComfyUI fora: segue com as poses
+            print(f"    desenhista: sem desenhos de cena ({str(erro)[:120]}); usando as poses")
+        else:
+            print(f"    desenhista: {laudo['aprovadas']} de {laudo['total']} aprovadas"
+                  + (f" ({len(laudo['reprovadas'])} para revisar)" if laudo["reprovadas"] else ""))
+    falas = await gerar_vozes(roteiro, personagens, pasta / "audio", rascunho=rascunho)
     linha = montar_linha(roteiro, falas)
     # Daqui para baixo é trabalho pesado de CPU. Em outra linha de execução,
     # para o painel continuar respondendo e a linha do tempo não congelar.
@@ -791,7 +981,7 @@ async def produzir(roteiro: dict, pasta: Path, personagens: dict[str, dict],
     for nome in formatos:
         f = pares[nome]
         quadros = render_formato(roteiro, linha, personagens, f,
-                                 episodio_id=episodio_id)
+                                 episodio_id=episodio_id, pasta=pasta)
         destino = saida / f"{nome}.mp4"
         await asyncio.to_thread(montagem.montar_video, quadros, trilha, destino)
         feitos[nome] = str(destino)
@@ -803,7 +993,7 @@ async def produzir(roteiro: dict, pasta: Path, personagens: dict[str, dict],
     f0 = pares.get("short", SHORT)
     q0 = await asyncio.to_thread(
         lambda: next(render_formato(roteiro, linha[:1], personagens, f0,
-                                    episodio_id=episodio_id)))
+                                    episodio_id=episodio_id, pasta=pasta)))
     q0.save(saida / "quadro0.png")
     feitos["quadro0"] = str(saida / "quadro0.png")
 

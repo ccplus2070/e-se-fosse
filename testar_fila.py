@@ -6,6 +6,7 @@ import time
 
 import httpx
 
+# O estúdio unificado roda na 8810.
 BASE = "http://127.0.0.1:8810"
 
 
