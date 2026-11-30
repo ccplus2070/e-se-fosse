@@ -1241,8 +1241,68 @@ async function abaPublicar(corpo, d) {
         }).join('')}
         <p class="dica" style="margin:14px 0 0">Na primeira vez: salve a credencial OAuth do Google Cloud como <code>dados/youtube-client.json</code>. O navegador abre para você autorizar.</p>
       </section>
+    </div>
+    <section class="cartao secao" id="ep-pedidos"><p class="carregando">Lendo os pedidos de publicação…</p></section>`;
+  carregarPedidos(d, formatos);
+}
+
+const COR_PEDIDO = { aguardando_aprovacao: 'amarela', aprovado: 'verde', enviando: 'amarela', enviado: 'azul',
+  falhou: 'vermelha', reprovado: 'vermelha', cancelado: '', invalidado: 'laranja' };
+
+async function carregarPedidos(d, formatos) {
+  const caixa = $('#ep-pedidos');
+  if (!caixa) return;
+  let dados;
+  try { dados = await api(`/episodios/${d.id}/publicacao`); } catch (e) { caixa.innerHTML = alerta('erro', 'alerta', esc(e.message)); return; }
+  const pedidos = dados.pedidos || [];
+  caixa.innerHTML = `
+    <div class="cartao-topo"><div><h2>Pedidos de publicação</h2>
+      <p>O Grok Bot (ou você) pede; só você aprova, preso ao vídeo exato: outro render invalida a aprovação.</p></div></div>
+    ${pedidos.length ? `<div class="lista">${pedidos.map((p) => `
+      <div class="lista-item" style="flex-wrap:wrap">
+        <div class="corpo"><strong>#${p.id} · ${p.formato === 'short' ? 'Short' : 'Longo'} · ${esc({ private: 'privado', unlisted: 'não listado', public: 'público' }[p.privacidade] || p.privacidade)}${p.publicar_em ? ` · agendado ${quando(p.publicar_em)}` : ''}</strong>
+          <span class="dica">pedido por ${esc(p.criado_por || '?')} · vídeo ${esc(p.video_sha256.slice(0, 12))}…${p.erro ? ` · <span class="erro-txt">${esc(p.erro)}</span>` : ''}${p.video_id ? ` · YouTube ${esc(p.video_id)}` : ''}</span></div>
+        <span class="tag ${COR_PEDIDO[p.estado] || ''}">${esc(p.estado.replace('_', ' '))}</span>
+        ${p.estado === 'aguardando_aprovacao' ? `
+          <button class="btn p primario" data-acao="pub-aprovar" data-id="${p.id}" data-sha="${esc(p.video_sha256)}" data-titulo="${esc(p.titulo)}">${ic('check', 'p')}Aprovar publicação</button>
+          <button class="btn p fantasma" data-acao="pub-decidir" data-id="${p.id}" data-acao-pub="reprovar">Reprovar</button>` : ''}
+        ${p.estado === 'aprovado' ? `<button class="btn p primario" data-acao="pub-decidir" data-id="${p.id}" data-acao-pub="enviar">${ic('enviar', 'p')}Enviar agora</button>` : ''}
+        ${['aguardando_aprovacao', 'aprovado'].includes(p.estado) ? `<button class="btn p fantasma" data-acao="pub-decidir" data-id="${p.id}" data-acao-pub="cancelar">Cancelar</button>` : ''}
+      </div>`).join('')}</div>` : '<p class="dica">Nenhum pedido ainda.</p>'}
+    <div class="acoes" style="margin-top:14px;flex-wrap:wrap">
+      <select id="ped-formato" style="width:auto">${formatos.map((f) => `<option value="${f}">${f === 'short' ? 'Short' : 'Longo'}</option>`).join('')}</select>
+      <select id="ped-priv" style="width:auto"><option value="private">Privado</option><option value="unlisted">Não listado</option><option value="public">Público</option></select>
+      <input type="datetime-local" id="ped-quando" style="width:auto" title="Opcional: o YouTube publica sozinho nessa hora">
+      <button class="btn p" data-acao="pub-pedir">${ic('mais', 'p')}Pedir publicação</button>
     </div>`;
 }
+ACOES['pub-pedir'] = async (b) => {
+  const corpo = { formato: $('#ped-formato').value, privacidade: $('#ped-priv').value, publicar_em: $('#ped-quando').value || null };
+  if (await ocupado(b, () => api(`/episodios/${GAVETA.id}/publicacao/pedidos`, { metodo: 'POST', corpo }), 'conferindo…')) {
+    avisar('Pedido criado. Assista à prévia e aprove.', 'bom');
+    desenharAbaEpisodio();
+  }
+};
+ACOES['pub-aprovar'] = async (b) => {
+  if (!await perguntar({ titulo: 'Aprovar esta publicação?', texto: `“${b.dataset.titulo}”\nVocê assistiu ao vídeo que está aqui agora? A aprovação vale só para ele (hash ${b.dataset.sha.slice(0, 12)}…).`, sim: 'Assisti e aprovo' })) return;
+  if (await ocupado(b, () => api(`/episodios/${GAVETA.id}/publicacao/pedidos/${b.dataset.id}/aprovar`, { metodo: 'POST', corpo: { video_sha256: b.dataset.sha } }))) {
+    avisar('Publicação aprovada.', 'bom');
+    desenharAbaEpisodio();
+  }
+};
+ACOES['pub-decidir'] = async (b) => {
+  const acao = b.dataset.acaoPub;
+  let nota = '';
+  if (acao === 'reprovar') {
+    nota = await pedirToken('Reprovar publicação', 'O que precisa mudar?', { senha: false });
+    if (!nota) return;
+  }
+  if (await ocupado(b, () => api(`/episodios/${GAVETA.id}/publicacao/pedidos/${b.dataset.id}/${acao}`, { metodo: 'POST', corpo: { nota } }))) {
+    avisar({ reprovar: 'Pedido reprovado.', enviar: 'Envio começou.', cancelar: 'Pedido cancelado.' }[acao], 'bom');
+    GAVETA.dados = await api(`/episodios/${GAVETA.id}`);
+    desenharAbaEpisodio();
+  }
+};
 ACOES['publicar'] = async (b) => {
   const f = b.dataset.formato;
   const priv = $(`#priv-${f}`).value;

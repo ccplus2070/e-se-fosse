@@ -122,20 +122,28 @@ def aprovar(pasta: Path, formato: str, responder=input) -> dict:
 
 
 def conferir_antes_de_subir(pasta: Path, formato: str, privacidade: str, meta: dict,
-                            video: Path) -> None:
-    """Tudo que barra o upload, com o que fazer. Roda antes de abrir o OAuth."""
+                            video: Path, publicar_em: str | None = None,
+                            simular: bool = False) -> None:
+    """Tudo que barra o upload, com o que fazer. Roda antes de abrir o OAuth.
+
+    publicar_em (agendamento nativo do YouTube) conta como ir ao ar: exige a
+    mesma auditoria e a mesma aprovação de "público".
+    simular=True confere sem a aprovação (o pedido de publicação roda antes
+    de o Julio aprovar).
+    """
     cfg = config.carregar()
     if cfg["canal"].get("feito_para_criancas"):
         raise SystemExit(
             "Ajustes diz feito_para_criancas=true, mas o canal é de 10 a 16 anos e a "
             "regra é selfDeclaredMadeForKids=false. Corrija em Ajustes › canal.")
-    if privacidade != "private":
+    if privacidade != "private" or publicar_em:
         if not cfg["youtube"].get("auditoria_aprovada"):
             raise SystemExit(
                 "O projeto do Google ainda não passou na auditoria da YouTube Data API: "
-                "o YouTube trava o vídeo em privado de qualquer jeito. Suba como privado "
-                "e publique pelo Studio, ou marque youtube.auditoria_aprovada quando o "
-                "Google aprovar.")
+                "o YouTube trava o vídeo em privado de qualquer jeito (e não aceita "
+                "agendamento). Suba como privado e publique pelo Studio, ou marque "
+                "youtube.auditoria_aprovada quando o Google aprovar.")
+    if (privacidade != "private" or publicar_em) and not simular:
         arq = _arquivo_aprovacao(pasta, formato)
         if not arq.exists():
             raise SystemExit(
@@ -158,7 +166,32 @@ def conferir_antes_de_subir(pasta: Path, formato: str, privacidade: str, meta: d
         raise SystemExit("Título com mais de 100 caracteres: o YouTube recusa.")
 
 
-def publicar(pasta: Path, formato: str, privacidade: str) -> dict:
+def corpo_do_upload(meta: dict, privacidade: str, publicar_em: str | None = None) -> dict:
+    """O que vai para o YouTube. selfDeclaredMadeForKids é SEMPRE False (regra 1).
+
+    Com publicar_em, o vídeo sobe privado com status.publishAt: o próprio
+    YouTube publica na hora marcada (agendamento nativo).
+    """
+    status: dict = {"privacyStatus": privacidade, "selfDeclaredMadeForKids": False}
+    if publicar_em:
+        quando = datetime.fromisoformat(str(publicar_em).replace("Z", "+00:00"))
+        if quando.tzinfo is None:
+            quando = quando.astimezone()
+        status.update(privacyStatus="private", publishAt=quando.isoformat(timespec="seconds"))
+    return {
+        "snippet": {
+            "title": meta["titulo"],
+            "description": meta["descricao"],
+            "tags": [h.lstrip("#") for h in meta.get("hashtags", [])],
+            "categoryId": "1",            # Film & Animation
+            "defaultLanguage": "pt-BR",
+            "defaultAudioLanguage": "pt-BR",
+        },
+        "status": status,
+    }
+
+
+def publicar(pasta: Path, formato: str, privacidade: str, publicar_em: str | None = None) -> dict:
     try:
         from googleapiclient.http import MediaFileUpload
     except ImportError as erro:
@@ -168,22 +201,9 @@ def publicar(pasta: Path, formato: str, privacidade: str) -> dict:
     video = pasta / "saida" / f"{formato}.mp4"
     if not video.exists():
         raise SystemExit(f"Não existe {video}. Esse episódio não tem esse formato.")
-    conferir_antes_de_subir(pasta, formato, privacidade, meta, video)
+    conferir_antes_de_subir(pasta, formato, privacidade, meta, video, publicar_em)
 
-    corpo = {
-        "snippet": {
-            "title": meta["titulo"],
-            "description": meta["descricao"],
-            "tags": [h.lstrip("#") for h in meta.get("hashtags", [])],
-            "categoryId": "1",            # Film & Animation
-            "defaultLanguage": "pt-BR",
-            "defaultAudioLanguage": "pt-BR",
-        },
-        "status": {
-            "privacyStatus": privacidade,
-            "selfDeclaredMadeForKids": False,
-        },
-    }
+    corpo = corpo_do_upload(meta, privacidade, publicar_em)
 
     youtube = _servico()
     pedido = youtube.videos().insert(
@@ -213,7 +233,8 @@ def publicar(pasta: Path, formato: str, privacidade: str) -> dict:
             print(f"  capa não enviada: {str(erro)[:100]}")
 
     registro = {"video_id": video_id, "url": url, "formato": formato,
-                "privacidade": privacidade, "titulo": meta["titulo"]}
+                "privacidade": corpo["status"]["privacyStatus"], "titulo": meta["titulo"],
+                "publish_at": corpo["status"].get("publishAt")}
     (pasta / "saida" / f"publicado-{formato}.json").write_text(
         json.dumps(registro, ensure_ascii=False, indent=2), "utf-8")
     return registro

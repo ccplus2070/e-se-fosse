@@ -234,3 +234,11 @@ Testes: `python -m pip install -r requirements-dev.txt` e `python -m pytest -q t
   comerciais. Desenhista pela API (todas as cenas ou só algumas), laudo único
   (`…/laudo`), conformidade do pacote (regras 1–3, 10, 13–19 e duração) e
   galeria com sha256. Na tela: cartão "Aprovações" no Resumo do episódio.
+- **PR 6 — agenda e publicação:** `servicos/agenda.py` é a lógica única de
+  horários (painel, produção, `piloto.py` e API). Publicação em três passos:
+  pedido (o agente pode; confere o pacote e as travas sem abrir o OAuth),
+  aprovação (só o Julio, presa ao sha256 do vídeo; outro render invalida) e envio
+  (só pedido aprovado). `publicar_em` sobe privado com `publishAt` (agendamento do
+  próprio YouTube); sem auditoria do Google, público/agendado = 422.
+  `selfDeclaredMadeForKids` sempre `false`. Tela: "Aprovar publicação" na aba
+  Publicar. Também: acentos do `piloto.py` corrigidos.

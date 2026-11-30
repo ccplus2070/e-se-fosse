@@ -15,10 +15,11 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel
 
 from . import banco, config
+from .erros import ErroEstudio
 from .servicos import direcao, galeria, registro, tarefas
 
 rota = APIRouter(prefix="/api")
@@ -302,11 +303,20 @@ def remover_episodio(eid: int, confirmar: str = "") -> dict:
 
 
 @rota.post("/episodios/{eid}/publicar")
-async def publicar_episodio(eid: int, p: PedidoPublicar) -> dict:
+async def publicar_episodio(eid: int, p: PedidoPublicar, request: Request) -> dict:
+    """Envio direto pela tela. Privado é livre (o Julio publica pelo Studio);
+    público ou não listado exige a aprovação gravada pelo pedido de publicação
+    (o publicar.py confere o hash). O agente não usa esta rota: só pedidos."""
     if p.formato not in ("short", "longo"):
         raise HTTPException(400, "Formato precisa ser short ou longo.")
     if p.privacidade not in ("private", "unlisted", "public"):
         raise HTTPException(400, "Privacidade inválida.")
+    papel = getattr(request.state, "papel", "painel")
+    if papel == "agente" and not (p.privacidade == "private" and
+                                  config.carregar()["publicacao"].get("agente_pode_subir_privado")):
+        raise ErroEstudio(403, "PUBLICAR_POR_PEDIDO",
+                          "O agente só publica por pedido aprovado pelo Julio.",
+                          "Use POST /api/agente/episodios/{id}/publicacao/pedidos.")
     _episodio(eid)
     pasta = _pasta_do_episodio(eid)
     if not pasta or not (pasta / "saida" / f"{p.formato}.mp4").exists():
@@ -321,7 +331,53 @@ async def publicar_episodio(eid: int, p: PedidoPublicar) -> dict:
         return r
 
     return tarefas.rodar(f"publicar-{eid}-{p.formato}",
-                         f"Publicar {p.formato} do episódio {eid}", enviar)
+                         f"Publicar {p.formato} do episódio {eid}", enviar, episodio_id=eid)
+
+
+# --------------------------------------------------------------------------- #
+# Pedidos de publicação pela tela (o Julio aprova aqui)
+# --------------------------------------------------------------------------- #
+
+class PedidoPublicacao(BaseModel):
+    formato: str = "short"
+    privacidade: str = "private"
+    publicar_em: str | None = None
+
+
+class AprovacaoPublicacao(BaseModel):
+    video_sha256: str = ""
+    nota: str = ""
+
+
+@rota.get("/episodios/{eid}/publicacao")
+def ver_publicacao(eid: int) -> dict:
+    from .servicos import publicacao
+    _episodio(eid)
+    return publicacao.listar(eid)
+
+
+@rota.post("/episodios/{eid}/publicacao/pedidos")
+def pedir_publicacao(eid: int, p: PedidoPublicacao, request: Request) -> dict:
+    from .servicos import publicacao
+    _episodio(eid)
+    return publicacao.pedir(eid, p.formato, p.privacidade, p.publicar_em,
+                            getattr(request.state, "papel", "painel"))
+
+
+@rota.post("/episodios/{eid}/publicacao/pedidos/{pid}/{acao}")
+async def decidir_publicacao(eid: int, pid: int, acao: str, a: AprovacaoPublicacao,
+                             request: Request) -> dict:
+    from .servicos import publicacao
+    papel = getattr(request.state, "papel", "painel")
+    if acao == "aprovar":
+        return publicacao.aprovar(eid, pid, a.video_sha256, papel)
+    if acao == "reprovar":
+        return publicacao.reprovar(eid, pid, a.nota, papel)
+    if acao == "enviar":
+        return publicacao.enviar(eid, pid)
+    if acao == "cancelar":
+        return publicacao.cancelar(eid, pid)
+    raise HTTPException(400, "Ação: aprovar, reprovar, enviar ou cancelar.")
 
 
 # --------------------------------------------------------------------------- #

@@ -55,19 +55,9 @@ def _anteriores() -> list[str]:
 
 
 def _proximo_horario(longo: bool) -> datetime:
-    cfg = config.carregar()["canal"]
-    h, m = (int(x) for x in (cfg["hora_longo"] if longo else cfg["horario_short"]).split(":"))
-    with banco.conectar() as con:
-        ocupados = {r["publicar_em"] for r in con.execute(
-            "SELECT publicar_em FROM episodio WHERE publicar_em IS NOT NULL").fetchall()}
-    dias = {"seg": 0, "ter": 1, "qua": 2, "qui": 3, "sex": 4, "sab": 5, "dom": 6}
-    permitidos = {dias[d] for d in cfg["dias_longo"]} if longo else set(range(7))
-    quando = datetime.now().replace(hour=h, minute=m, second=0, microsecond=0)
-    for _ in range(60):
-        quando += timedelta(days=1)
-        if quando.weekday() in permitidos and quando.isoformat(timespec="minutes") not in ocupados:
-            return quando
-    return quando
+    """Próxima vaga livre na agenda (a lógica única fica em agenda.py)."""
+    from . import agenda
+    return agenda.proximo_horario(longo)
 
 
 async def produzir_episodio(t: Trabalho, episodio_id: int, *,

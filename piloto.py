@@ -1,20 +1,20 @@
-﻿"""Piloto automÃ¡tico: do nada ao vÃ­deo pronto, sem intervenÃ§Ã£o.
+"""Piloto automático: do nada ao vídeo pronto, sem intervenção.
 
-    python piloto.py                    1 episÃ³dio: tema novo -> vÃ­deo
-    python piloto.py --quantos 3        3 episÃ³dios seguidos
+    python piloto.py                    1 episódio: tema novo -> vídeo
+    python piloto.py --quantos 3        3 episódios seguidos
     python piloto.py --radar            pega o tema dos virais do dia
-    python piloto.py --pilar SÃ¡tira     forÃ§a o pilar
-    python piloto.py --longo            vÃ­deo longo de 5 a 6 min
+    python piloto.py --pilar Sátira     força o pilar
+    python piloto.py --longo            vídeo longo de 5 a 6 min
     python piloto.py --tema "E se ..."  tema fixo
-    python piloto.py --rascunho         resoluÃ§Ã£o menor, mais rÃ¡pido
+    python piloto.py --rascunho         resolução menor, mais rápido
 
 O que ele faz sozinho, em ordem:
-  1. escolhe o tema (radar, pilar da vez ou o que vocÃª mandou);
+  1. escolhe o tema (radar, pilar da vez ou o que você mandou);
   2. escreve o roteiro e confere contra as regras do canal;
   3. escala a voz de cada personagem;
   4. desenha o que faltar de arte;
   5. gera falas, som, cenas e monta Short e longo;
-  6. gera as trÃªs capas e agenda no calendÃ¡rio.
+  6. gera as três capas e agenda no calendário.
 """
 from __future__ import annotations
 
@@ -29,7 +29,7 @@ from pathlib import Path
 from app import banco, config
 from app.servicos import imagem_ia, produtor, radar, roteirista, voz
 
-PILARES = ["Escola", "Jogo", "FamÃ­lia", "SÃ¡tira", "Brasil"]
+PILARES = ["Escola", "Jogo", "Família", "Sátira", "Brasil"]
 
 
 def elenco() -> list[dict]:
@@ -45,40 +45,28 @@ def ja_feitos() -> list[str]:
 
 
 def proximo_pilar() -> str:
-    """Gira entre os pilares, para o canal nÃ£o ficar sÃ³ de um assunto."""
+    """Gira entre os pilares, para o canal não ficar só de um assunto."""
     with banco.conectar() as con:
         n = con.execute("SELECT COUNT(*) c FROM episodio").fetchone()["c"]
     return PILARES[n % len(PILARES)]
 
 
 def proximo_horario(longo: bool) -> datetime:
-    """Encaixa no calendÃ¡rio: Short todo dia Ã s 8h, longo nos dias definidos."""
-    cfg = config.carregar()["canal"]
-    hora_txt = cfg["hora_longo"] if longo else cfg["horario_short"]
-    h, m = (int(x) for x in hora_txt.split(":"))
-    with banco.conectar() as con:
-        ocupados = {r["publicar_em"] for r in
-                    con.execute("SELECT publicar_em FROM episodio "
-                                "WHERE publicar_em IS NOT NULL").fetchall()}
-    dias_semana = {"seg": 0, "ter": 1, "qua": 2, "qui": 3, "sex": 4, "sab": 5, "dom": 6}
-    permitidos = {dias_semana[d] for d in cfg["dias_longo"]} if longo else set(range(7))
-    quando = datetime.now().replace(hour=h, minute=m, second=0, microsecond=0)
-    for _ in range(60):
-        quando += timedelta(days=1)
-        if quando.weekday() in permitidos and quando.isoformat(timespec="minutes") not in ocupados:
-            return quando
-    return quando
+    """Encaixa no calendário: Short todo dia às 8h, longo nos dias definidos.
+    A lógica é a mesma do painel e da API do agente (app/servicos/agenda.py)."""
+    from app.servicos import agenda
+    return agenda.proximo_horario(longo)
 
 
 async def um_episodio(args, personagens: list[dict], n: int, total: int) -> dict:
     inicio = time.time()
-    print(f"\n{'=' * 60}\nEPISÃ“DIO {n} de {total}")
+    print(f"\n{'=' * 60}\nEPISÓDIO {n} de {total}")
 
     # 1. tema -------------------------------------------------------------
     pilar = args.pilar or proximo_pilar()
     tema, origem = args.tema or "", ""
     if args.radar and not tema:
-        print("  radar: procurando viraisâ€¦")
+        print("  radar: procurando virais…")
         try:
             await radar.coletar(descobrir=True)
             ideias = await radar.temas_do_radar(personagens, quantos=3)
@@ -91,10 +79,10 @@ async def um_episodio(args, personagens: list[dict], n: int, total: int) -> dict
         except Exception as erro:
             print(f"  radar falhou ({str(erro)[:80]}); seguindo sem ele")
     if not tema:
-        print(f"  pilar da vez: {pilar} â€” a IA escolhe o tema")
+        print(f"  pilar da vez: {pilar} — a IA escolhe o tema")
 
     # 2. roteiro ----------------------------------------------------------
-    print("  escrevendo o roteiroâ€¦")
+    print("  escrevendo o roteiro…")
     roteiro = await roteirista.escrever(
         tema, personagens, pilar=pilar,
         cenas=14 if args.longo else 5,
@@ -102,13 +90,13 @@ async def um_episodio(args, personagens: list[dict], n: int, total: int) -> dict
         anteriores=ja_feitos())
     rel = roteiro.pop("_revisao", {})
     print(f"  \"{roteiro['titulo']}\"")
-    print(f"  {len(roteiro['cenas'])} cenas Â· "
+    print(f"  {len(roteiro['cenas'])} cenas · "
           f"{rel.get('falas_personagem', 0)} falas de personagem / "
           f"{rel.get('falas_narrador', 0)} do narrador")
     for aviso in rel.get("avisos", [])[:3]:
         print(f"  aviso: {aviso}")
 
-    # 3. personagens novos que a histÃ³ria inventou --------------------------
+    # 3. personagens novos que a história inventou --------------------------
     por_nome = {p["nome"]: p for p in personagens}
     for novo in roteiro.get("novos_personagens") or []:
         if novo["nome"] in por_nome:
@@ -140,14 +128,14 @@ async def um_episodio(args, personagens: list[dict], n: int, total: int) -> dict
         p = por_nome.get(nome)
         if not p:
             continue
-        print(f"  desenhando {nome}â€¦")
+        print(f"  desenhando {nome}…")
         try:
             imagem_ia.kit_personagem(p, pasta, poses=("neutro", "feliz", "panico"), bocas=("A", "D"))
         except imagem_ia.ErroImagem as erro:
             print(f"    sem IA ({str(erro)[:60]}); usando o desenho de reserva")
 
-    # 4. produÃ§Ã£o ----------------------------------------------------------
-    print("  gerando vozes, som e vÃ­deoâ€¦")
+    # 4. produção ----------------------------------------------------------
+    print("  gerando vozes, som e vídeo…")
     pasta = config.EPISODIOS / f"auto-{datetime.now():%Y%m%d-%H%M%S}"
     feito = await produtor.produzir(roteiro, pasta, por_nome, rascunho=args.rascunho)
 
@@ -163,14 +151,14 @@ async def um_episodio(args, personagens: list[dict], n: int, total: int) -> dict
              json.dumps(sorted(usados), ensure_ascii=False), origem,
              quando.isoformat(timespec="minutes"), agora, agora))
 
-    print(f"  pronto em {round(time.time() - inicio)}s Â· {feito['duracao']}s de vÃ­deo")
+    print(f"  pronto em {round(time.time() - inicio)}s · {feito['duracao']}s de vídeo")
     print(f"  pasta: {pasta.name}")
     print(f"  agendado: {quando:%d/%m %H:%M}")
     return feito
 
 
 async def principal() -> None:
-    p = argparse.ArgumentParser(description="Piloto automÃ¡tico do EstÃºdio E Se Fosse")
+    p = argparse.ArgumentParser(description="Piloto automático do Estúdio E Se Fosse")
     p.add_argument("--quantos", type=int, default=1)
     p.add_argument("--radar", action="store_true")
     p.add_argument("--pilar", default="")
@@ -192,9 +180,9 @@ async def principal() -> None:
             feitos += 1
         except Exception as erro:
             print(f"  FALHOU: {type(erro).__name__}: {str(erro)[:200]}")
-        args.tema = ""  # sÃ³ o primeiro usa o tema fixo
+        args.tema = ""  # só o primeiro usa o tema fixo
 
-    print(f"\n{'=' * 60}\n{feitos} de {args.quantos} episÃ³dios prontos.")
+    print(f"\n{'=' * 60}\n{feitos} de {args.quantos} episódios prontos.")
     print("Veja em http://127.0.0.1:8810/#/galeria")
 
 

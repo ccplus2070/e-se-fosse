@@ -861,3 +861,133 @@ def restaurar(pasta: str) -> dict[str, Any]:
     except (FileNotFoundError, FileExistsError, ValueError) as erro:
         raise ErroEstudio(409, "NAO_DA_PARA_RESTAURAR", str(erro), "Confira o nome da pasta.") from erro
     return {"ok": True, **(r or {})}
+
+
+# --------------------------------------------------------------------------- #
+# Agenda (regra 10) e publicação (pedido → aprovação do Julio → envio)
+# --------------------------------------------------------------------------- #
+
+class AgendaPedido(BaseModel):
+    publicar_em: str | None = None
+    limpar: bool = False
+
+
+class PedidoPublicacaoAgente(BaseModel):
+    formato: str = "short"
+    privacidade: str = "private"
+    publicar_em: str | None = None
+
+
+class AprovacaoAgente(BaseModel):
+    video_sha256: str = ""
+    nota: str = ""
+
+
+@rota.get("/agenda", response_model=Resposta, operation_id="agente_agenda", responses=ERROS,
+          summary="Fila de 7 dias, buracos, prontos sem data e sugestão")
+def ver_agenda(dias: int = Query(7, ge=1, le=60)) -> dict[str, Any]:
+    from datetime import datetime as _dt
+
+    from .servicos import agenda
+    f = agenda.fila_7_dias(dias)
+    with banco.conectar() as con:
+        sem_data = banco.dics(con.execute(
+            "SELECT id, titulo, pilar FROM episodio WHERE publicar_em IS NULL AND status = 'pronto' "
+            "ORDER BY alterado_em").fetchall())
+    # sugestão: cada pronto sem data na próxima vaga livre, na ordem
+    sugestao = []
+    ocupadas: set[str] = set()
+    depois = None
+    for ep in sem_data:
+        quando = agenda.proximo_horario(False, depois)
+        while quando.isoformat(timespec="minutes") in ocupadas:
+            quando = agenda.proximo_horario(False, quando)
+        ocupadas.add(quando.isoformat(timespec="minutes"))
+        depois = quando
+        sugestao.append({"episodio_id": ep["id"], "publicar_em": agenda.com_fuso(quando.isoformat(timespec="minutes"))})
+    return {"ok": True, "regra10": {"minimo_dias": f["minimo_dias"], "cobertos": f["dias_cobertos"],
+                                     "status": f["regra10"]},
+            "buracos": f["buracos"], "dias": f["dias"], "prontos_sem_data": sem_data,
+            "sugestao": sugestao, "agora": _dt.now().astimezone().isoformat(timespec="seconds")}
+
+
+@rota.put("/episodios/{eid}/agenda", response_model=Resposta, operation_id="agente_agendar",
+          responses=ERROS, summary="Agendar (ou tirar da agenda)")
+def agendar(eid: int, a: AgendaPedido) -> dict[str, Any]:
+    """Recusa horário no passado (400) e vaga ocupada (409)."""
+    from datetime import datetime as _dt
+
+    from .servicos import agenda, episodios
+    episodios.ler(eid)
+    if a.limpar:
+        with banco.conectar() as con:
+            con.execute("UPDATE episodio SET publicar_em = NULL, alterado_em = ? WHERE id = ?",
+                        (banco.agora(), eid))
+        return {"ok": True, "publicar_em": None}
+    if not a.publicar_em:
+        raise ErroEstudio(400, "SEM_HORARIO", "Mande publicar_em ou limpar=true.",
+                          "Ex.: {\"publicar_em\": \"2026-12-02T08:00-03:00\"}.")
+    try:
+        quando = agenda.sem_fuso(a.publicar_em)
+    except ValueError as erro:
+        raise ErroEstudio(400, "HORARIO_INVALIDO", f"Horário inválido: {a.publicar_em}.",
+                          "Use ISO 8601, ex.: 2026-12-02T08:00-03:00.") from erro
+    if _dt.fromisoformat(quando) <= _dt.now():
+        raise ErroEstudio(400, "HORARIO_NO_PASSADO", f"{a.publicar_em} já passou.",
+                          "Escolha um horário futuro (veja a sugestão em GET /api/agente/agenda).")
+    with banco.conectar() as con:
+        outro = con.execute("SELECT id, titulo FROM episodio WHERE publicar_em = ? AND id != ?",
+                            (quando, eid)).fetchone()
+        if outro:
+            raise ErroEstudio(409, "VAGA_OCUPADA", f"Esse horário já é do episódio {outro['id']} "
+                              f"({outro['titulo']}).", "Escolha outra vaga.")
+        con.execute("UPDATE episodio SET publicar_em = ?, alterado_em = ? WHERE id = ?",
+                    (quando, banco.agora(), eid))
+    return {"ok": True, "publicar_em": agenda.com_fuso(quando)}
+
+
+@rota.get("/episodios/{eid}/publicacao", response_model=Resposta, operation_id="agente_publicacao",
+          responses=ERROS, summary="Pedidos de publicação e o que já subiu")
+def ver_publicacao(eid: int) -> dict[str, Any]:
+    from .servicos import episodios, publicacao
+    episodios.ler(eid)
+    return {"ok": True, **publicacao.listar(eid)}
+
+
+@rota.post("/episodios/{eid}/publicacao/pedidos", status_code=201, response_model=Resposta,
+           operation_id="agente_pedir_publicacao", responses=ERROS,
+           summary="Pedir publicação (o Julio aprova no painel)")
+def pedir_publicacao(eid: int, p: PedidoPublicacaoAgente, pedido: Request) -> dict[str, Any]:
+    """Confere o pacote e as travas do upload sem abrir o OAuth. Sem auditoria
+    do Google, público/não listado/agendado = 422."""
+    from .servicos import episodios, publicacao
+    episodios.ler(eid)
+    return {"ok": True, "pedido": publicacao.pedir(eid, p.formato, p.privacidade, p.publicar_em,
+                                                   papel(pedido))}
+
+
+@rota.post("/episodios/{eid}/publicacao/pedidos/{pid}/aprovar", response_model=Resposta,
+           operation_id="agente_aprovar_publicacao", responses=ERROS,
+           summary="Aprovar um pedido (só o Julio, com X-Estudio-Aprovacao)")
+def aprovar_publicacao(eid: int, pid: int, a: AprovacaoAgente, pedido: Request) -> dict[str, Any]:
+    from .servicos import publicacao
+    return {"ok": True, "pedido": publicacao.aprovar(eid, pid, a.video_sha256, papel(pedido))}
+
+
+@rota.post("/episodios/{eid}/publicacao/pedidos/{pid}/enviar", status_code=202, response_model=Resposta,
+           operation_id="agente_enviar_publicacao", responses=ERROS,
+           summary="Enviar um pedido já aprovado pelo Julio")
+async def enviar_publicacao(eid: int, pid: int, idempotency_key: str | None = Header(None)):
+    from .servicos import publicacao
+
+    async def fazer():
+        return 202, {"ok": True, "tarefa": publicacao.enviar(eid, pid)}
+    return await idempotente(idempotency_key, f"enviar:{eid}:{pid}", {"pid": pid}, fazer)
+
+
+@rota.post("/episodios/{eid}/publicacao/pedidos/{pid}/cancelar", response_model=Resposta,
+           operation_id="agente_cancelar_publicacao", responses=ERROS,
+           summary="Cancelar um pedido antes do envio")
+def cancelar_publicacao(eid: int, pid: int) -> dict[str, Any]:
+    from .servicos import publicacao
+    return {"ok": True, "pedido": publicacao.cancelar(eid, pid)}
