@@ -247,3 +247,7 @@ Testes: `python -m pip install -r requirements-dev.txt` e `python -m pytest -q t
   /api/agente/ajustes` só com a lista branca (o resto é do Julio); radar pela API
   (coletar como tarefa, temas já filtrados por marca e compra); métricas do
   YouTube por entrada manual, com agregados por episódio e pilar.
+- **PR 8 — CLI e documentação:** `.\estudio.ps1 <comando>` (PowerShell puro, modo
+  local ou notebook com túnel, `-Json` para o Grok Bot); `docs/GROKBOT.md` diz o que
+  o Grok Bot pode e não pode; `docs/openapi-agente.json` é o contrato
+  (`python exportar_openapi.py` regenera); checklist em `docs/ACEITACAO-GROKBOT.md`.

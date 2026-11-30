@@ -648,6 +648,31 @@ from .painel_api import rota as _rota_painel  # noqa: E402
 app.include_router(_rota_painel)
 app.include_router(_rota_agente)
 
+
+def _openapi_com_tokens():
+    """OpenAPI com os headers do estúdio declarados (tokens e idempotência)."""
+    if app.openapi_schema:
+        return app.openapi_schema
+    from fastapi.openapi.utils import get_openapi
+    esquema = get_openapi(title=app.title, version="3.1.0", routes=app.routes)
+    esquema.setdefault("components", {})["securitySchemes"] = {
+        "EstudioToken": {"type": "apiKey", "in": "header", "name": "X-Estudio-Token",
+                         "description": "Token do agente (ESTUDIO_TOKEN). Obrigatório em /api/agente/* "
+                                        "quando o estúdio tem token."},
+        "EstudioAprovacao": {"type": "apiKey", "in": "header", "name": "X-Estudio-Aprovacao",
+                             "description": "Token humano (ESTUDIO_TOKEN_HUMANO): só o Julio. "
+                                            "O Grok Bot nunca usa."},
+    }
+    for caminho, ops in esquema.get("paths", {}).items():
+        if caminho.startswith("/api/agente"):
+            for op in ops.values():
+                op["security"] = [{"EstudioToken": []}, {"EstudioToken": [], "EstudioAprovacao": []}]
+    app.openapi_schema = esquema
+    return esquema
+
+
+app.openapi = _openapi_com_tokens
+
 if ESTATICO.exists():
     app.mount("/", StaticFiles(directory=ESTATICO, html=True), name="estatico")
 

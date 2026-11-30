@@ -15,7 +15,8 @@ except Exception:  # pragma: no cover
     keyring = None
 
 RAIZ = Path(__file__).resolve().parent.parent
-DADOS = RAIZ / "dados"
+# ESTUDIO_DADOS troca a pasta de dados (testes do CLI, outra instalação)
+DADOS = Path(__import__("os").environ.get("ESTUDIO_DADOS") or RAIZ / "dados")
 EPISODIOS = DADOS / "episodios"
 PERSONAGENS = DADOS / "personagens"
 VOZES = DADOS / "vozes"
