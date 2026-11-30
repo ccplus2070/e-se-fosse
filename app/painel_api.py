@@ -570,18 +570,81 @@ class EdicaoPersonagem(BaseModel):
     voz_sexo: str | None = None
     voz_idade: str | None = None
     mascote: bool | None = None
+    arte_tipo: str | None = None          # "imagem" (IA) | "vetor" (esqueleto animado)
 
 
 @rota.patch("/personagens/{pid}")
-def editar_personagem(pid: int, e: EdicaoPersonagem) -> dict:
+def editar_personagem(pid: int, e: EdicaoPersonagem, request: Request) -> dict:
     dados = {k: v for k, v in e.model_dump().items() if v is not None}
     if "mascote" in dados:
         dados["mascote"] = int(dados["mascote"])
     with banco.conectar() as con:
-        if con.execute("SELECT id FROM personagem WHERE id = ?", (pid,)).fetchone() is None:
+        linha = con.execute("SELECT nome FROM personagem WHERE id = ?", (pid,)).fetchone()
+        if linha is None:
             raise HTTPException(404, "Personagem não encontrado.")
+    if "arte_tipo" in dados:
+        from .servicos.vetor import escolha, personagens as vetor_personagens
+        if getattr(request.state, "papel", "painel") == "agente":
+            raise ErroEstudio(403, "AJUSTE_SO_JULIO", "Trocar o tipo de arte de um personagem é só com o Julio.",
+                              "Peça ao Julio: muda o visual do canal.")
+        if dados["arte_tipo"] not in escolha.TIPOS:
+            raise ErroEstudio(400, "ARTE_TIPO_INVALIDO", f"Tipo '{dados['arte_tipo']}' não existe.",
+                              "Use imagem ou vetor.")
+        if dados["arte_tipo"] == "vetor" and linha["nome"] not in vetor_personagens.disponiveis():
+            raise ErroEstudio(409, "SEM_VETOR", f"{linha['nome']} ainda não tem versão vetorial.",
+                              "Vetorize o personagem primeiro (etapa 2) ou mantenha imagem.")
+    with banco.conectar() as con:
         if dados:
             sets = ", ".join(f"{k} = ?" for k in dados)
             con.execute(f"UPDATE personagem SET {sets} WHERE id = ?", [*dados.values(), pid])
         linha = con.execute("SELECT * FROM personagem WHERE id = ?", (pid,)).fetchone()
     return banco.dic(linha) or {}
+
+
+# --------------------------------------------------------------------------- #
+# Desenho vetorial e banco de imagens
+# --------------------------------------------------------------------------- #
+
+@rota.get("/vetor/movimentos")
+def vetor_movimentos() -> dict:
+    """Quadros-chave de todos os movimentos (a prévia animada do painel usa)."""
+    from .servicos.vetor import movimentos
+    return movimentos.catalogo()
+
+
+@rota.get("/vetor/personagens")
+def vetor_personagens() -> dict:
+    from .servicos.vetor import escolha, personagens as vp
+    tipos = escolha.tipos()
+    return {"personagens": [{"nome": n, "origem": (vp.spec(n) or {}).get("origem"),
+                             "em_uso": tipos.get(n) == "vetor"} for n in vp.disponiveis()]}
+
+
+@rota.get("/vetor/personagens/{nome}")
+def vetor_personagem(nome: str) -> dict:
+    """Esqueleto, partes e rostos em SVG: o painel anima no navegador."""
+    from .servicos.vetor import render
+    try:
+        return render.info(nome)
+    except KeyError:
+        raise HTTPException(404, f"{nome} não tem versão vetorial.")
+
+
+@rota.get("/vetor/svg/{nome}")
+def vetor_svg(nome: str, movimento: str = "parado", t: float = 0.0, expressao: str = "neutro"):
+    """Uma pose em SVG (miniatura do banco de imagens)."""
+    from fastapi.responses import Response
+
+    from .servicos.vetor import render
+    try:
+        texto = render.svg(nome, movimento, t, expressao)
+    except KeyError:
+        raise HTTPException(404, f"{nome} não tem versão vetorial.")
+    return Response(texto, media_type="image/svg+xml", headers={"cache-control": "no-cache"})
+
+
+@rota.get("/banco-imagens")
+def banco_imagens(tipo: str = "", categoria: str = "", personagem: str = "", episodio: str = "",
+                  busca: str = "") -> dict:
+    from .servicos import banco_imagens as bi
+    return bi.consultar(tipo, categoria, personagem, episodio, busca)

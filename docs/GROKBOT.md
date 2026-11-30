@@ -66,12 +66,42 @@ Códigos de saída: **0** ok · **1** erro da API (veja `mensagem` e `como_resol
 | `gastos [-Dias 7]` · `metricas [-Episodio id]` · `registrar-metricas -Arquivo m.json` | gastos e métricas |
 | `ajustes` · `ajustar chave=valor [chave=valor…]` | ajustes da lista branca |
 | `radar` · `radar -Coletar` · `radar -Temas 5` | radar de virais |
+| `banco [-Tipo vetor\|imagem] [-Personagem Léo] [-Busca x]` | banco de imagens |
+| `vetor` | personagens vetoriais, quem está em uso, movimentos e apelidos |
 | `versao` · `ligar` · `desligar` | utilidades |
 
 Fluxo completo de um episódio:
 `criar` → `roteiro -Escrever` → `conferir` → `aprovar <id> roteiro` → `desenhar` →
 `desenhos` → `aprovar <id> arte` → `produzir` (rascunho) → `laudo` → (Julio aprova a
 prévia) → `produzir -Final` → `pedir-publicacao` → (Julio aprova no painel) → `enviar`.
+
+## 4b. Desenho: vetor ou imagem
+
+Cada personagem é desenhado de um de dois jeitos (escolha do Julio, no painel, em
+Elenco › personagem › "Como é desenhado"):
+
+| Tipo | O que é | Custo | Quem gera |
+|---|---|---|---|
+| **vetor** | esqueleto comum animado por código: o corpo aponta, cai, come, pula; pisca e mexe a boca | zero | o próprio estúdio, a cada quadro |
+| **imagem** | desenho gerado por IA (1 imagem por personagem por cena) | ComfyUI grátis; Gemini pago | o Desenhista |
+
+O que muda para você:
+
+- **Personagem vetorial não passa pelo Desenhista** e não gasta imagem. O laudo e a
+  conformidade (regra 18) contam isso: vetor é o mesmo personagem sempre, por construção.
+- O **movimento** do vetor vem da `acao_visual` de cada fala (via diretor de cena).
+  Escreva `acao_visual` começando pelo verbo em inglês: `pointing…`, `falling…`,
+  `eating…`, `jumping…`, `shouting…`. Veja os movimentos e apelidos em
+  `.\estudio.ps1 vetor -Json`.
+- Você **não troca** o tipo de arte de um personagem (403 `AJUSTE_SO_JULIO`): muda o
+  visual do canal. Se achar que um personagem deveria virar vetor, sugira ao Julio.
+- Personagem novo: por enquanto nasce como **imagem**. A vetorização (o Gemini desenha
+  uma folha de partes e o estúdio vetoriza sobre o esqueleto comum) é a próxima etapa.
+
+**Banco de imagens:** `.\estudio.ps1 banco [-Tipo vetor|imagem] [-Personagem Léo]`
+lista tudo o que já foi desenhado, com tipo, categoria, origem (código, vetorizado,
+ComfyUI, Gemini), licença, personagem e episódio. Use antes de pedir desenho novo:
+muitas vezes já existe.
 
 ## 5. O Grok Bot PODE
 
@@ -80,7 +110,8 @@ Ler tudo (menos segredos); criar episódio; escrever, enviar e conferir roteiro;
 chamar o Desenhista; produzir rascunho; produzir final com os checkpoints aprovados;
 agendar; **pedir** publicação; enviar um pedido **já aprovado pelo Julio**; arquivar e
 restaurar; coletar o radar; registrar métricas; mudar ajustes da lista branca
-(`ajustes` mostra quais); cancelar e repetir trabalhos.
+(`ajustes` mostra quais); cancelar e repetir trabalhos; consultar o banco de imagens
+e os movimentos vetoriais.
 
 ## 6. O Grok Bot NÃO PODE
 
@@ -89,7 +120,8 @@ restaurar; coletar o radar; registrar métricas; mudar ajustes da lista branca
 - apagar qualquer coisa (episódio, galeria, canal do radar);
 - ler, gravar ou mostrar chaves (`segredos/`, cofre do Windows, `.env`, `youtube-*.json`);
 - mudar ajustes fora da lista branca (`feito_para_criancas`, `permitir_marcas`, teto,
-  voz, provedor de imagem, aprovações, publicação, YouTube);
+  voz, provedor de imagem, aprovações, publicação, YouTube) nem o tipo de arte
+  (vetor/imagem) de um personagem;
 - usar `--sem-conferir`;
 - abrir o painel para a rede ou para a internet;
 - disparar mais de um trabalho pesado (a fila já faz um por vez);

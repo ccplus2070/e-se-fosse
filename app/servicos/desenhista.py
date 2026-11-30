@@ -287,10 +287,14 @@ def planejar_episodio(roteiro: dict[str, Any], personagens: dict[str, dict],
                       pasta: Path, episodio_id: int | None = None) -> list[Pedido]:
     from .produtor import apelido
 
+    from .vetor import escolha
+    vetoriais = {n for n, tipo in escolha.tipos().items() if tipo == "vetor"}
     nomes = [n for n in personagens if n]
     pedidos: list[Pedido] = []
+    # personagem vetorial não precisa de imagem: o esqueleto anima ele
     usados = sorted({p["nome"] for c in roteiro.get("cenas", []) for p in c.get("personagens", [])
-                     if p.get("nome") and str(p.get("nome")).lower() != "narrador"})
+                     if p.get("nome") and str(p.get("nome")).lower() != "narrador"
+                     and p.get("nome") not in vetoriais})
     for nome in usados:
         ficha = personagens.get(nome) or {"nome": nome}
         folha = config.PERSONAGENS / apelido(nome) / "referencia.png"
@@ -318,7 +322,7 @@ def planejar_episodio(roteiro: dict[str, Any], personagens: dict[str, dict],
             episodio_id=episodio_id))
         for p in cena.get("personagens", []):
             nome = p.get("nome")
-            if not nome or str(nome).lower() == "narrador":
+            if not nome or str(nome).lower() == "narrador" or nome in vetoriais:
                 continue
             acao = imagem_ia.limpar_prompt_arte(
                 _acao_da_cena(cena, nome, p.get("emocao", "neutro")), nomes, proprio=nome)

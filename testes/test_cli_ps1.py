@@ -100,6 +100,15 @@ def test_uso_errado_sai_com_4(servidor):
     assert cli(servidor, "aprovar").returncode == 4
 
 
+def test_banco_e_vetor_pelo_cli(servidor):
+    r = cli(servidor, "banco", "-Tipo", "vetor", "-Personagem", "Léo", "-Json")
+    assert r.returncode == 0
+    itens = json.loads(texto(r))["itens"]
+    assert itens and all(i["tipo"] == "vetor" and i["personagem"] == "Léo" for i in itens)
+    r = cli(servidor, "vetor")
+    assert r.returncode == 0 and "Movimentos:" in texto(r)
+
+
 def test_fora_do_ar_sai_com_2():
     r = cli(f"http://127.0.0.1:{_porta_livre()}", "resumo")
     assert r.returncode == 2

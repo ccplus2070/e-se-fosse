@@ -27,6 +27,7 @@ param(
     [string]$Cenas = '', [switch]$Longo, [string]$Para = '.', [int]$Dias = 7,
     [string]$Formato = 'short', [string]$Privacidade = 'private', [string]$Quando = '',
     [int]$Episodio = 0, [switch]$Fresco, [switch]$Coletar, [int]$Temas = 0, [string]$Chave = '',
+    [string]$Tipo = '', [string]$Personagem = '', [string]$Busca = '',
     [Parameter(ValueFromRemainingArguments = $true)][string[]]$Resto = @()
 )
 $ErrorActionPreference = 'Stop'
@@ -138,7 +139,7 @@ switch ($Comando) {
         Write-Output '  episodio, criar, roteiro, conferir, checkpoints, aprovar, reprovar, desenhar, desenhos, produzir,'
         Write-Output '  laudo, galeria, baixar, arquivar, restaurar, agenda, agendar, pedir-publicacao, publicacao,'
         Write-Output '  enviar, cancelar-pedido, gastos, metricas, registrar-metricas, ajustes, ajustar, radar,'
-        Write-Output '  versao, ligar, desligar. Detalhes: docs/GROKBOT.md'
+        Write-Output '  banco, vetor, versao, ligar, desligar. Detalhes: docs/GROKBOT.md'
         exit 0
     }
     'ligar' {
@@ -248,6 +249,22 @@ switch ($Comando) {
         if ($Coletar) { Saida (Invoke-Estudio POST '/api/agente/radar/coletar' @{} (Chave-Idem 'radar')) { param($d) 'Radar coletando (evento radar.coletado ao terminar).' } }
         if ($Temas -gt 0) { Saida (Invoke-Estudio POST '/api/agente/radar/temas' @{ quantos = $Temas }) { param($d) foreach ($t in $d.temas) { "$($t.tema) [$($t.pilar)] · formato: $($t.formato)" } } }
         Saida (Invoke-Estudio GET '/api/agente/radar') { param($d) "Ranking de $($d.data) ($($d.idade_dias) dia(s)): $(@($d.ranking).Count) vídeos" }
+    }
+    'banco' {
+        $q = @()
+        if ($Tipo) { $q += "tipo=$Tipo" }
+        if ($Personagem) { $q += "personagem=$([uri]::EscapeDataString($Personagem))" }
+        if ($Busca) { $q += "busca=$([uri]::EscapeDataString($Busca))" }
+        Saida (Invoke-Estudio GET "/api/agente/banco-imagens$(if ($q) { '?' + ($q -join '&') })") {
+            param($d) "Banco: $($d.resumo.total) itens · vetor $($d.resumo.vetor) · imagem $($d.resumo.imagem)"
+            foreach ($i in @($d.itens) | Select-Object -First 40) { "  [$($i.tipo)] $($i.categoria): $($i.nome)$(if ($i.personagem) { ' · ' + $i.personagem })$(if ($i.episodio) { ' · ' + $i.episodio }) ($($i.origem))" }
+        }
+    }
+    'vetor' {
+        Saida (Invoke-Estudio GET '/api/agente/vetor') {
+            param($d) foreach ($p in $d.personagens) { "$($p.nome): $(if ($p.em_uso) { 'EM USO (vetor)' } else { 'disponível, hoje como imagem' }) · $($p.origem)" }
+            "Movimentos: $($d.movimentos -join ', ')"
+        }
     }
     default { Sair 4 "Comando desconhecido: $Comando. Veja: .\estudio.ps1 ajuda" }
 }

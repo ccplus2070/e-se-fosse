@@ -1153,6 +1153,181 @@
         ]
       }
     },
+    "/api/agente/banco-imagens": {
+      "get": {
+        "description": "Cada item: tipo (vetor|imagem), categoria, personagem, episódio,\norigem (código, vetorizado, ComfyUI, Gemini), licença e url.",
+        "operationId": "agente_banco_imagens",
+        "parameters": [
+          {
+            "description": "vetor|imagem",
+            "in": "query",
+            "name": "tipo",
+            "required": false,
+            "schema": {
+              "default": "",
+              "description": "vetor|imagem",
+              "title": "Tipo",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "categoria",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Categoria",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "personagem",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Personagem",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "episodio",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Episodio",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "busca",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Busca",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Resposta"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "423": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            },
+            "description": "Locked"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "security": [
+          {
+            "EstudioToken": []
+          },
+          {
+            "EstudioAprovacao": [],
+            "EstudioToken": []
+          }
+        ],
+        "summary": "Tudo o que já foi desenhado: vetor ou imagem, origem e licença",
+        "tags": [
+          "agente"
+        ]
+      }
+    },
     "/api/agente/conformidade": {
       "post": {
         "operationId": "agente_conformidade",
@@ -6324,6 +6499,127 @@
           }
         ],
         "summary": "Versão do código, do banco e da API do agente",
+        "tags": [
+          "agente"
+        ]
+      }
+    },
+    "/api/agente/vetor": {
+      "get": {
+        "description": "`acao_visual` do roteiro e o diretor de cena escolhem o movimento; o\nnome passa por `apelidos` (mastigar → comer). Quem é vetor não gasta\nimagem: o Desenhista pula esse personagem.",
+        "operationId": "agente_vetor",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Resposta"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "423": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            },
+            "description": "Locked"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "security": [
+          {
+            "EstudioToken": []
+          },
+          {
+            "EstudioAprovacao": [],
+            "EstudioToken": []
+          }
+        ],
+        "summary": "Personagens vetoriais, quais estão em uso e os movimentos disponíveis",
         "tags": [
           "agente"
         ]

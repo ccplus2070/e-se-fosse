@@ -103,7 +103,7 @@ def conectar() -> Iterator[sqlite3.Connection]:
 
 # Esquema 4 (API do agente): eventos persistentes, idempotência, checkpoints
 # humanos, pedidos de publicação, métricas e a tabela trabalho usada de verdade.
-ESQUEMA_VERSAO = 4
+ESQUEMA_VERSAO = 5
 
 ESQUEMA_4 = """
 CREATE TABLE IF NOT EXISTS meta (
@@ -190,12 +190,18 @@ _COLUNAS_TRABALHO = {
 }
 
 
+# Esquema 5: cada personagem escolhe como é desenhado ("imagem" = IA, como
+# antes; "vetor" = esqueleto vetorial animado por código).
+_COLUNAS_PERSONAGEM = {"arte_tipo": "TEXT NOT NULL DEFAULT 'imagem'"}
+
+
 def _migrar(con: sqlite3.Connection) -> None:
     con.executescript(ESQUEMA_4)
-    existentes = {r["name"] for r in con.execute("PRAGMA table_info(trabalho)").fetchall()}
-    for coluna, tipo in _COLUNAS_TRABALHO.items():
-        if coluna not in existentes:
-            con.execute(f"ALTER TABLE trabalho ADD COLUMN {coluna} {tipo}")
+    for tabela, colunas in (("trabalho", _COLUNAS_TRABALHO), ("personagem", _COLUNAS_PERSONAGEM)):
+        existentes = {r["name"] for r in con.execute(f"PRAGMA table_info({tabela})").fetchall()}
+        for coluna, tipo in colunas.items():
+            if coluna not in existentes:
+                con.execute(f"ALTER TABLE {tabela} ADD COLUMN {coluna} {tipo}")
     con.execute("INSERT INTO meta (chave, valor) VALUES ('esquema_banco', ?) "
                 "ON CONFLICT(chave) DO UPDATE SET valor = excluded.valor", (str(ESQUEMA_VERSAO),))
 

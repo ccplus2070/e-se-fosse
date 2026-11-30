@@ -251,3 +251,12 @@ Testes: `python -m pip install -r requirements-dev.txt` e `python -m pytest -q t
   local ou notebook com túnel, `-Json` para o Grok Bot); `docs/GROKBOT.md` diz o que
   o Grok Bot pode e não pode; `docs/openapi-agente.json` é o contrato
   (`python exportar_openapi.py` regenera); checklist em `docs/ACEITACAO-GROKBOT.md`.
+
+## Desenho vetorial (branch `vetor`)
+
+Cada personagem é **imagem** (IA, como antes) ou **vetor** (esqueleto comum animado
+por código: aponta, cai, come, pula; pisca e mexe a boca; custo zero). Troque em
+Elenco › personagem › "Como é desenhado". A tela **Banco de imagens** mostra tudo o
+que já foi desenhado, com o tipo, a origem e a licença, e anima os vetores no
+navegador com os mesmos quadros-chave do vídeo. Próxima etapa: personagem novo pelo
+Gemini, vetorizado sobre o mesmo esqueleto.

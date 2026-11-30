@@ -321,9 +321,12 @@ def conferir_pacote(eid: int) -> dict[str, Any]:
         from . import trabalhos
         roteiro, pasta_r = trabalhos.roteiro_e_pasta(eid)
         from .produtor import apelido
+        from .vetor import escolha
+        tipos = escolha.tipos()   # vetor = mesmo personagem sempre: cumpre a regra 18 por construção
         faltam = [f"cena {c.get('id')}: {p.get('nome')}" for c in roteiro.get("cenas", [])
                   for p in c.get("personagens", [])
                   if str(p.get("nome", "")).lower() != "narrador"
+                  and tipos.get(p.get("nome")) != "vetor"
                   and not (pasta_r / "desenhos" / f"cena-{int(c.get('id', 0)):02d}-{apelido(p.get('nome', ''))}.png").exists()]
         modo_antigo = cfg["imagem"].get("voltar_desenho_por_fala")
         if modo_antigo:

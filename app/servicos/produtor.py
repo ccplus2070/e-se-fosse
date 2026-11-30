@@ -470,6 +470,37 @@ def imagem_do_ator(nome: str, cena: dict[str, Any], emocao: str, t: float, acao:
             or arte_personagem(nome, emocao, "C"))
 
 
+# O personagem vetorial ocupa ~575 das 760 unidades de altura da área de
+# desenho (o resto é folga para pulo e braço levantado). Compensar tudo deixava
+# o vetor maior que os personagens de imagem; este valor iguala no olho.
+_FOLGA_VETOR = 1.12
+
+
+def _ator_vetorial(nome: str, i: int, t: float, bloco: dict, cena: dict,
+                   falando: dict | None, emocao: str, pos: dict, enquadramento: float,
+                   f: Formato, fala_agora: bool) -> dict[str, Any]:
+    from .vetor import render as vetor_render
+    if falando:
+        movimento = falando.get("movimento") or "fala"
+        segundos = t - falando["inicio"]
+    elif cena.get("_reacao"):
+        movimento, segundos = "reacao", t - bloco["inicio"]
+    else:
+        movimento, segundos = "parado", t + i * 0.7     # cada um respira no seu tempo
+    altura_rel = enquadramento * PORTE.get(nome, 1.0) * _FOLGA_VETOR
+    alvo = int(f.altura * altura_rel * pos["escala"] * 1.06)
+    altura_px = max(128, min(2048, (alvo // 48 + 1) * 48))     # degraus: reaproveita o cache
+    imagem = vetor_render.quadro_do_ator(nome, movimento, segundos, t, emocao, fala_agora,
+                                         altura_px)
+    caixa = imagem.getbbox() or (0, 0, imagem.width, imagem.height)
+    return {"imagem": imagem, "altura_rel": altura_rel, "x_rel": pos["x_rel"],
+            "y_rel": pos["y_rel"], "fase": i * 1.7, "giro": pos["giro"],
+            "caixa": (caixa[0] / imagem.width, caixa[1] / imagem.height,
+                      caixa[2] / imagem.width, caixa[3] / imagem.height),
+            "contorno": fala_agora, "etiqueta": nome,
+            "escala": pos["escala"] * (1.04 if fala_agora else 1.0), "vetor": True}
+
+
 def render_formato(roteiro: dict, linha: list[dict], personagens: dict[str, dict],
                    f: Formato, fps: int = montagem.FPS,
                    episodio_id: int | None = None,
@@ -489,6 +520,8 @@ def render_formato(roteiro: dict, linha: list[dict], personagens: dict[str, dict
     cache_fundo: dict[tuple, Image.Image] = {}
     por_fala = desenho_por_fala_ligado()
     desenhar_boca = _funcao_boca()
+    from .vetor import escolha as escolha_arte
+    tipos_arte = escolha_arte.tipos()     # {nome: "vetor"|"imagem"}
 
     for q in range(total):
         t = q / fps
@@ -501,7 +534,12 @@ def render_formato(roteiro: dict, linha: list[dict], personagens: dict[str, dict
             d0 = (t - bloco["inicio"]) / max(0.001, bloco["fim"] - bloco["inicio"])
             fundo = camera.recortar(base0, f.largura, f.altura, 1.18 + 0.10 * d0, 0.5)
             nome = roteiro["quadro0"].get("personagem", list(personagens)[0])
-            rosto = recorte_rosto(arte_personagem(nome, "panico", "D"))
+            if tipos_arte.get(nome) == "vetor":
+                from .vetor import render as vetor_render
+                rosto = recorte_rosto(vetor_render.imagem(nome, "tremer", t, "panico", "O",
+                                                          altura=1200))
+            else:
+                rosto = recorte_rosto(arte_personagem(nome, "panico", "D"))
             ator = {"imagem": rosto, "escala": 1.0,
                     "altura_rel": 0.60 if f.vertical else 0.70,
                     "x_rel": 0.5, "y_rel": 1.0, "contorno": True, "fase": 0,
@@ -521,7 +559,12 @@ def render_formato(roteiro: dict, linha: list[dict], personagens: dict[str, dict
             mascote = roteiro.get("mascote")
             atores = []
             if mascote:
-                atores.append({"imagem": arte_personagem(mascote, "feliz"),
+                if tipos_arte.get(mascote) == "vetor":
+                    from .vetor import render as vetor_render
+                    figura = vetor_render.imagem(mascote, "pular", t, "feliz", altura=900)
+                else:
+                    figura = arte_personagem(mascote, "feliz")
+                atores.append({"imagem": figura,
                                "altura_rel": 0.46, "x_rel": 0.5, "y_rel": 0.99,
                                "contorno": True, "fase": 0})
             dentro = (t - bloco["inicio"]) / max(0.001, bloco["fim"] - bloco["inicio"])
@@ -592,6 +635,14 @@ def render_formato(roteiro: dict, linha: list[dict], personagens: dict[str, dict
                 emocao = falando.get("emocao", "neutro")
 
             pos = camera.posicao_ator(i, len(no_ar), acao, dentro, fala_agora)
+            vetorial = tipos_arte.get(nome) == "vetor"
+            if vetorial:
+                # Personagem vetorial: o corpo é animado pose a pose pelo
+                # esqueleto (quadros-chave com suavização), com piscar e boca.
+                ator = _ator_vetorial(nome, i, t, bloco, cena, falando if fala_agora else None,
+                                      emocao, pos, enquadramento, f, fala_agora)
+                atores.append(ator)
+                continue
             # UMA imagem por personagem na cena inteira (regra 18), a do
             # Desenhista. Trocar de desenho a cada fala fazia o personagem
             # piscar. O movimento vem da animação, abaixo; a boca, quando o

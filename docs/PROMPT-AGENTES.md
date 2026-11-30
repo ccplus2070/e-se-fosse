@@ -149,6 +149,13 @@ GET /api/trabalhos/3          # repetir a cada 2 s
 | Ler/gravar ajustes (gravar: só o Julio) | `GET` / `PUT /api/ajustes` |
 | Guardar chave de API (só o Julio) | `PUT /api/ajustes/segredo` |
 | Baixar vídeo ou capa | `GET /api/arquivo/{caminho}` |
+| Banco de imagens (vetor e imagem) | `GET /api/banco-imagens?tipo=vetor` |
+| Movimentos do esqueleto vetorial | `GET /api/vetor/movimentos` |
+
+**Vetor ou imagem:** cada personagem é desenhado por IA (imagem) ou pelo esqueleto
+vetorial animado (vetor), à escolha do Julio. As regras de imagem (11 a 16) valem
+para os dois; no vetor, a 13 (pés no chão), a 16 (traço) e a 18 (uma imagem por
+personagem por cena) são garantidas pelo código.
 
 **Trabalho pesado é um por vez:** o painel tem fila. Não dispare várias produções
 ao mesmo tempo esperando paralelismo.

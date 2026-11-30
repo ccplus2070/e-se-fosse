@@ -152,7 +152,11 @@ async def _produzir_episodio(t: Trabalho, episodio_id: int, *,
     # ---------------------------------------------------------------- arte
     usados = sorted({p["nome"] for c in roteiro["cenas"] for p in c.get("personagens", [])})
     faltando = []
+    from .vetor import escolha
+    vetoriais = {n for n, tipo in escolha.tipos().items() if tipo == "vetor"}
     for nome in usados:
+        if nome in vetoriais:          # vetor: o esqueleto anima, não há kit de imagens
+            continue
         pasta = config.PERSONAGENS / produtor.apelido(nome)
         if not (pasta / "referencia.png").exists() and not list(pasta.glob("*-*.png")):
             faltando.append(nome)

@@ -1119,3 +1119,32 @@ def ver_metricas(episodio_id: int | None = Query(None), desde: str = Query(""),
                  ate: str = Query("")) -> dict[str, Any]:
     from .servicos import metricas
     return {"ok": True, **metricas.consultar(episodio_id, desde, ate)}
+
+
+# --------------------------------------------------------------------------- #
+# Banco de imagens e desenho vetorial (leitura)
+# --------------------------------------------------------------------------- #
+
+@rota.get("/banco-imagens", response_model=Resposta, operation_id="agente_banco_imagens",
+          responses=ERROS, summary="Tudo o que já foi desenhado: vetor ou imagem, origem e licença")
+def banco_imagens(tipo: str = Query("", description="vetor|imagem"), categoria: str = Query(""),
+                  personagem: str = Query(""), episodio: str = Query(""), busca: str = Query("")) -> dict[str, Any]:
+    """Cada item: tipo (vetor|imagem), categoria, personagem, episódio,
+    origem (código, vetorizado, ComfyUI, Gemini), licença e url."""
+    from .servicos import banco_imagens as bi
+    return {"ok": True, **bi.consultar(tipo, categoria, personagem, episodio, busca)}
+
+
+@rota.get("/vetor", response_model=Resposta, operation_id="agente_vetor", responses=ERROS,
+          summary="Personagens vetoriais, quais estão em uso e os movimentos disponíveis")
+def vetor() -> dict[str, Any]:
+    """`acao_visual` do roteiro e o diretor de cena escolhem o movimento; o
+    nome passa por `apelidos` (mastigar → comer). Quem é vetor não gasta
+    imagem: o Desenhista pula esse personagem."""
+    from .servicos.vetor import escolha, movimentos, personagens as vp
+    tipos = escolha.tipos()
+    return {"ok": True,
+            "personagens": [{"nome": n, "origem": (vp.spec(n) or {}).get("origem"),
+                             "em_uso": tipos.get(n) == "vetor"} for n in vp.disponiveis()],
+            "tipo_por_personagem": tipos,
+            "movimentos": sorted(movimentos.MOVIMENTOS), "apelidos": movimentos.APELIDOS}
