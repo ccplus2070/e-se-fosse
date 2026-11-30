@@ -14,7 +14,8 @@ const NOME_VAR = {
 
 export async function telaAnalises(ctx) {
   const { api, esc, ic, alerta, vazio, tela } = ctx;
-  const [a, eps] = await Promise.all([api('/analises'), api('/episodios').catch(() => [])]);
+  const [a, eps, pub] = await Promise.all([api('/analises'), api('/episodios').catch(() => []),
+    api('/publico/pedidos').catch(() => null)]);
   const c = a.canal;
   const vids = a.videos;
   const recentes = eps.filter((e) => e.status !== 'rascunho').slice(0, 8);
@@ -41,6 +42,8 @@ export async function telaAnalises(ctx) {
 
     ${a.alertas.length ? `<section class="secao">${a.alertas.map((al) => alerta(NIVEL[al.nivel] || 'info', al.nivel === 'bom' ? 'check' : 'alerta',
       `<b>${esc(al.titulo)}</b> ${esc(al.texto)}`)).join('')}</section>` : ''}
+
+    ${secaoPedidos(ctx, pub)}
 
     <section class="cartao secao">
       <div class="cartao-topo"><div><h2>Vídeos publicados</h2><p>Digite os números do Studio em D+2 (Shorts › Engajamento: "continuaram assistindo" e a curva). O resto vem da coleta.</p></div></div>
@@ -120,6 +123,10 @@ export async function telaAnalises(ctx) {
       else if (el.dataset.an === 'salvar-ficha') await salvarFicha(ctx, id);
       else if (el.dataset.an === 'salvar-curva') await salvarCurva(ctx, id);
       else if (el.dataset.an === 'vizinhos') await compararVizinhos(ctx);
+      else if (el.dataset.an === 'pub-coletar') await coletarPedidos(ctx, el);
+      else if (el.dataset.an === 'pub-abrir') abrirPedido(ctx, Number(el.dataset.i), pub);
+      else if (el.dataset.an === 'pub-aprovar') await aprovarPedido(ctx, Number(el.dataset.i), pub);
+      else if (el.dataset.an === 'pub-descartar') await descartarPedido(ctx, Number(el.dataset.i), pub);
     } catch (e) {
       ctx.avisar(e.message, 'erro');
     }
@@ -227,6 +234,75 @@ async function sincronizar(ctx, botao) {
   } catch (e) {
     document.getElementById('an-aviso').innerHTML = ctx.alerta('aviso', 'info',
       `<b>A coleta automática ainda não está autorizada.</b> Rode uma vez no PC: <code>.\\.venv\\Scripts\\python.exe -m app.servicos.metricas_youtube autorizar</code> (abre o navegador para dar acesso só de leitura). Enquanto isso, digite os números em "Números". <br><span class="dica">${ctx.esc(e.message)}</span>`);
+  } finally {
+    botao.disabled = false;
+  }
+}
+
+// ---------------------------------------------------------------- pedidos do público
+// Os comentários sugerem; quem decide o que vira vídeo é o Julio (botão "Virar episódio").
+const PILARES = ['Escola', 'Família', 'Jogo', 'Brasil', 'Sátira'];
+
+function secaoPedidos(ctx, pub) {
+  const { esc, ic, alerta } = ctx;
+  if (!pub) return '';
+  const aviso = pub.leitura_autorizada ? '' : alerta('info', 'info',
+    '<b>Para ler os comentários, refaça uma vez o login do YouTube</b> (agora com leitura do canal): '
+    + '<code>.\.venv\Scripts\python.exe -m app.servicos.metricas_youtube autorizar</code>');
+  const ideias = pub.ideias.slice(0, 15);
+  return `<section class="cartao secao">
+    <div class="cartao-topo"><div><h2>Pedidos do público</h2><p>Comentários com "e se…" viram ideias, juntadas quando são parecidas. Você decide quais viram episódio. Marca, dinheiro, link e palavrão ficam de fora sozinhos${pub.bloqueados ? ` (${pub.bloqueados} bloqueado(s))` : ''}.</p></div>
+      <div class="acoes"><button class="btn" data-an="pub-coletar">${ic('girar', 'p')}Ler comentários</button></div></div>
+    ${aviso}
+    ${ideias.length ? `<div class="lista">${ideias.map((g, i) => `
+      <div class="lista-item" style="flex-wrap:wrap">
+        <div class="corpo"><strong>${esc(g.ideia)}</strong>
+          <span class="dica">${g.pedidos} pedido(s) · ${g.curtidas} curtida(s) · mais curtido: ${esc(g.autor_principal)}</span></div>
+        <span class="tag ${g.peso >= 20 ? 'verde' : ''}">peso ${g.peso}</span>
+        <button class="btn p primario" data-an="pub-abrir" data-i="${i}">${ic('varinha', 'p')}Virar episódio</button>
+        <button class="btn-icone" data-an="pub-descartar" data-i="${i}" title="Descartar" aria-label="Descartar">${ic('x')}</button>
+        <div id="pub-form-${i}" style="flex-basis:100%" hidden></div>
+      </div>`).join('')}</div>` : '<p class="dica">Nenhum pedido novo. Quando os vídeos tiverem comentários com "e se…", eles aparecem aqui.</p>'}
+    ${pub.votos.length ? `<div style="margin-top:14px"><p class="sobre">Votos do fim dos episódios</p>${pub.votos.map((e) => `
+      <div class="lista-item"><div class="corpo"><strong>${esc(e.titulo || `Episódio ${e.episodio_id}`)}</strong>
+        <span class="dica">${e.votos.map((v) => `${esc(v.palavra)}: ${v.comentarios}`).join(' · ')}</span></div>
+        <span class="tag verde">vencedora: ${esc(e.vencedora)}</span></div>`).join('')}</div>` : ''}
+  </section>`;
+}
+
+function abrirPedido(ctx, i, pub) {
+  const { esc } = ctx;
+  const g = pub.ideias[i];
+  const caixa = document.getElementById(`pub-form-${i}`);
+  caixa.hidden = false;
+  caixa.innerHTML = `<div style="display:grid;gap:8px;padding:8px 0;max-width:760px">
+    <label><span class="dica">Tema do episódio (ajuste com as suas palavras)</span><input id="pub-tema-${i}" value="${esc(g.ideia)}"></label>
+    <label><span class="dica">Pilar</span><select id="pub-pilar-${i}">${PILARES.map((p) => `<option>${p}</option>`).join('')}</select></label>
+    <details><summary class="dica">Ver os ${g.comentarios.length} comentário(s)</summary>${g.comentarios.map((c) => `<p class="dica">${esc(c.autor)} (${c.curtidas} ♥): ${esc(c.texto)}</p>`).join('')}</details>
+    <div><button class="btn primario" data-an="pub-aprovar" data-i="${i}">Criar episódio com este tema</button></div></div>`;
+}
+
+async function aprovarPedido(ctx, i, pub) {
+  const g = pub.ideias[i];
+  const r = await ctx.api('/publico/aprovar', { metodo: 'POST', corpo: {
+    ids: g.ids, tema: document.getElementById(`pub-tema-${i}`).value, pilar: document.getElementById(`pub-pilar-${i}`).value } });
+  ctx.avisar(`Episódio criado: ${r.episodio.titulo}. Comentário para fixar quando sair: ${r.comentario_fixado_sugerido}`, 'bom');
+  await telaAnalises(ctx);
+}
+
+async function descartarPedido(ctx, i, pub) {
+  await ctx.api('/publico/descartar', { metodo: 'POST', corpo: { ids: pub.ideias[i].ids } });
+  await telaAnalises(ctx);
+}
+
+async function coletarPedidos(ctx, botao) {
+  botao.disabled = true;
+  try {
+    const r = await ctx.api('/publico/coletar', { metodo: 'POST' });
+    ctx.avisar(`Lidos ${r.comentarios_lidos} comentário(s); ${r.pedidos_novos} pedido(s) novo(s)${r.videos_ligados.length ? `; ${r.videos_ligados.length} vídeo(s) ligado(s) a episódios` : ''}.`, 'bom');
+    await telaAnalises(ctx);
+  } catch (e) {
+    ctx.avisar(e.message, 'erro');
   } finally {
     botao.disabled = false;
   }

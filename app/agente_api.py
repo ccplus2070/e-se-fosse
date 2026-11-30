@@ -1198,6 +1198,26 @@ def ver_analises() -> dict[str, Any]:
     return {"ok": True, **analises.painel()}
 
 
+@rota.get("/publico/pedidos", response_model=Resposta, operation_id="agente_pedidos_publico", responses=ERROS,
+          summary="Pedidos do público: ideias 'e se' agrupadas e votos (só leitura; quem aprova é o Julio)")
+def ver_pedidos_publico() -> dict[str, Any]:
+    from .servicos import pedidos_publico
+    return {"ok": True, **pedidos_publico.grupos()}
+
+
+@rota.post("/publico/coletar", response_model=Resposta, operation_id="agente_coletar_pedidos", responses=ERROS,
+           summary="Ler os comentários dos vídeos publicados e ligar vídeos do Studio aos episódios")
+def coletar_pedidos_publico() -> dict[str, Any]:
+    from .servicos import metricas_youtube, pedidos_publico
+    try:
+        ligados = pedidos_publico.vincular_videos()
+        r = pedidos_publico.coletar()
+    except metricas_youtube.SemAutorizacao as erro:
+        raise ErroEstudio(409, "SEM_LEITURA_DO_CANAL", str(erro),
+                          "O Julio precisa refazer o login do Analytics (metricas_youtube autorizar).")
+    return {"ok": True, **r, "videos_ligados": ligados}
+
+
 @rota.post("/analises/extra", response_model=Resposta, operation_id="agente_registrar_analises_extra",
            responses=ERROS, summary="Registrar continuaram assistindo, duração média, impressões, tráfego…")
 def registrar_analises_extra(m: MetricasExtra) -> dict[str, Any]:

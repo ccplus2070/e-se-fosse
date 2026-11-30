@@ -27,7 +27,8 @@ from typing import Any
 
 from .. import banco, config
 
-ESCOPOS = ["https://www.googleapis.com/auth/yt-analytics.readonly"]
+ESCOPOS = ["https://www.googleapis.com/auth/yt-analytics.readonly",
+           "https://www.googleapis.com/auth/youtube.readonly"]
 METRICAS_DIA = ["views", "estimatedMinutesWatched", "averageViewDuration", "averageViewPercentage",
                 "likes", "comments", "shares", "subscribersGained"]
 
@@ -44,16 +45,34 @@ def _token():
     return config.DADOS / "youtube-analytics-token.json"
 
 
-def servico(interativo: bool = False):
+LEITURA_CANAL = "https://www.googleapis.com/auth/youtube.readonly"
+
+
+def _escopos_do_token() -> set[str]:
+    try:
+        import json
+        return set(json.loads(_token().read_text("utf-8")).get("scopes") or [])
+    except (OSError, ValueError):
+        return set()
+
+
+def tem_leitura_do_canal() -> bool:
+    """O token também lê o canal (vídeos e comentários)? Tokens antigos só têm o Analytics."""
+    return LEITURA_CANAL in _escopos_do_token()
+
+
+def credenciais(interativo: bool = False):
     try:
         from google.auth.transport.requests import Request
         from google.oauth2.credentials import Credentials
-        from googleapiclient.discovery import build
     except ImportError as erro:
         raise SemAutorizacao("Faltam as bibliotecas do Google: pip install google-api-python-client "
                              "google-auth-oauthlib") from erro
     token = _token()
-    cred = Credentials.from_authorized_user_file(str(token), ESCOPOS) if token.exists() else None
+    # Sem forçar os escopos: o token antigo (só Analytics) continua valendo para o Analytics.
+    cred = Credentials.from_authorized_user_file(str(token)) if token.exists() else None
+    if interativo and cred and not tem_leitura_do_canal():
+        cred = None                  # pede de novo, agora com a leitura do canal
     if cred and not cred.valid and cred.expired and cred.refresh_token:
         cred.refresh(Request())
         token.write_text(cred.to_json(), "utf-8")
@@ -72,7 +91,22 @@ def servico(interativo: bool = False):
                                       bind_addr="0.0.0.0" if no_docker else None,
                                       open_browser=not no_docker)
         token.write_text(cred.to_json(), "utf-8")
-    return build("youtubeAnalytics", "v2", credentials=cred, cache_discovery=False)
+    return cred
+
+
+def servico(interativo: bool = False):
+    from googleapiclient.discovery import build
+    return build("youtubeAnalytics", "v2", credentials=credenciais(interativo), cache_discovery=False)
+
+
+def servico_canal():
+    """YouTube Data API só leitura (vídeos e comentários do canal). Precisa do token novo."""
+    from googleapiclient.discovery import build
+    if not tem_leitura_do_canal():
+        raise SemAutorizacao(
+            "Falta a permissão de ler o canal (comentários e vídeos). Rode uma vez: "
+            ".\\.venv\\Scripts\\python.exe -m app.servicos.metricas_youtube autorizar")
+    return build("youtube", "v3", credentials=credenciais(), cache_discovery=False)
 
 
 def _linhas(resposta: dict[str, Any]) -> list[dict[str, Any]]:
@@ -185,7 +219,12 @@ if __name__ == "__main__":
     if len(sys.argv) > 1 and sys.argv[1] == "autorizar":
         banco.iniciar()
         servico(interativo=True)
-        print("Autorizado. Coletando…")
+        try:
+            canal = servico_canal().channels().list(part="snippet,statistics", mine=True).execute()["items"][0]
+            print(f"Autorizado no canal: {canal['snippet']['title']} "
+                  f"({canal['statistics'].get('videoCount', '?')} vídeos). Coletando…")
+        except Exception as erro:
+            print(f"Autorizado (não consegui ler o nome do canal: {str(erro)[:80]}). Coletando…")
         print(sincronizar())
     else:
         banco.iniciar()
