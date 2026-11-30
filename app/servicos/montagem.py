@@ -489,6 +489,28 @@ def duracao_wav(caminho: Path) -> float:
         return f.getnframes() / f.getframerate()
 
 
+def alterar_tom_wav(origem: Path, destino: Path, semitons: int) -> Path:
+    """Muda a altura da voz e preserva o número de amostras da fala."""
+    with wave.open(str(origem), "rb") as wav:
+        taxa, amostras = wav.getframerate(), wav.getnframes()
+    fator = 2 ** (semitons / 12)
+    exe = ffmpeg()
+    filtros = _rodar_ffmpeg([exe, "-hide_banner", "-filters"], tempo=30,
+                            check=True, capture_output=True, text=True).stdout
+    if any(linha.split()[1:2] == ["rubberband"] for linha in filtros.splitlines()):
+        efeito = f"rubberband=pitch={fator:.8f}:formant=shifted"
+    else:
+        taxa_intermediaria = round(taxa * fator)
+        efeito = f"asetrate={taxa_intermediaria},aresample={taxa},atempo={taxa / taxa_intermediaria:.8f}"
+    with tempfile.TemporaryDirectory(dir=destino.parent) as tmp:
+        novo = Path(tmp) / "voz.wav"
+        _rodar_ffmpeg([exe, "-y", "-loglevel", "error", "-i", str(origem),
+                       "-af", f"{efeito},apad,atrim=end_sample={amostras}", "-ar", str(taxa),
+                       "-c:a", "pcm_s16le", str(novo)], tempo=60, check=True)
+        novo.replace(destino)
+    return destino
+
+
 class Mixer:
     """Mistura tudo numa trilha só, posicionando cada som no tempo certo."""
 

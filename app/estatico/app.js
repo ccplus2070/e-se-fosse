@@ -1024,7 +1024,7 @@ async function abaRoteiro(corpo, d) {
         <div class="falas">${(c.falas || []).map((f) => `
           <div class="fala"><span class="fala-quem">${esc(f.personagem)}</span>
             <span><span class="fala-texto">${esc(f.texto)}</span>
-            <span class="fala-acao">${esc(f.emocao || '')}${f.acao_visual ? ` · ${esc(f.acao_visual)}` : ''}</span></span></div>`).join('')}</div>
+            <span class="fala-acao">${esc(f.emocao || '')}${['aguda', 'grave'].includes(f.tom_voz) ? ` · voz ${esc(f.tom_voz)}` : ''}${f.acao_visual ? ` · ${esc(f.acao_visual)}` : ''}</span></span></div>`).join('')}</div>
       </div>`).join('')}
     <div class="grade grade-2 secao">
       <div class="cartao"><span class="sobre">Fim do episódio</span>

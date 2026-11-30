@@ -19,7 +19,7 @@ from pathlib import Path
 from typing import Any
 
 from .. import config
-from . import marcas
+from . import elenco_audio, marcas
 
 CENARIOS_VALIDOS = ["sala-de-aula", "corredor-escola", "recreio", "rua", "casa", "quarto", "praca"]
 EMOCOES = ["neutro", "feliz", "panico", "surpresa", "triste", "bravo", "empolgado"]
@@ -61,6 +61,9 @@ REGRAS DO CANAL (obrigatórias)
   PASTEL"), de preferência como brincadeira da própria história.
 - Cada cena tem no máximo 3 personagens e no máximo 3 falas.
 - Cada fala tem no máximo 14 palavras: é legenda na tela.
+- Quando o enredo altera a voz, marque "tom_voz" como "aguda" ou "grave" em cada
+  fala afetada. Omita o campo quando volta ao normal. Toque de campainha é efeito
+  sonoro. Se ela disser palavras, escreva a fala da campainha como personagem.
 - Toda fala tem uma ação física visível no campo "acao_visual" (em INGLÊS, até
   12 palavras): "eating a banana", "pointing at the door", "falling backwards".
   Se o personagem come uma banana, ele aparece COMENDO a banana, não só falando.
@@ -103,6 +106,7 @@ Responda SOMENTE com um JSON válido, sem comentário e sem texto fora do JSON:
                        "x": 0.4, "y": 0.8, "x_final": 0.65, "y_final": 0.9}],
      "falas": [{"personagem": "<nome>", "texto": "fala curta",
                 "emocao": "<emoção>",
+                "tom_voz": "<normal|aguda|grave; use quando o enredo muda a voz nesta fala>",
                 "acao_visual": "o que o corpo faz, em INGLÊS: eating a banana",
                 "objeto": "<opcional: id do objeto na mão: {OBJETOS} ou um de novos_objetos>",
                 "efeito": "<opcional: {EFEITOS}>"}],
@@ -507,6 +511,9 @@ def conferir(roteiro: dict, nomes_validos: set[str]) -> dict[str, Any]:
             sem_acao += not acao
             limpa = {"personagem": nome, "texto": texto,
                      "emocao": fala.get("emocao", "neutro")}
+            tom = elenco_audio.tom_da_fala(fala.get("tom_voz"))
+            if tom != "normal":
+                limpa["tom_voz"] = tom
             if acao:
                 limpa["acao_visual"] = acao
             for extra in ("objeto", "efeito"):          # já conferidos acima (biblioteca)

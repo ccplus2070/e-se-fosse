@@ -9,6 +9,7 @@ import hashlib
 import json
 import math
 import random
+import tempfile
 import unicodedata
 import wave
 from pathlib import Path
@@ -419,8 +420,12 @@ async def _gerar_vozes_com(roteiro: dict, personagens: dict[str, dict], pasta: P
                 texto = elenco_audio.fala_de_animal(texto, perfil.especie)["texto"]
             mp3 = pasta / f"{indice:02d}-{apelido(nome)}.mp3"
             wav = mp3.with_suffix(".wav")
+            tom = elenco_audio.tom_da_fala(fala.get("tom_voz"))
+            parametros = [texto, perfil.como_dict(), escolha["provedor"], escolha.get("motor")]
+            if tom != "normal":
+                parametros.append({"tom_voz": tom})
             assinatura = hashlib.sha256(json.dumps(
-                [texto, perfil.como_dict(), escolha["provedor"], escolha.get("motor")],
+                parametros,
                 sort_keys=True, ensure_ascii=False,
             ).encode("utf-8")).hexdigest()
             reutilizar = not refazer and _pode_reaproveitar(wav, escolha, rascunho, assinatura)
@@ -433,7 +438,13 @@ async def _gerar_vozes_com(roteiro: dict, personagens: dict[str, dict], pasta: P
                 # Sem troca de provedor por fala: quem decide é o episódio.
                 usado = await voz.falar(texto, perfil, mp3, provedor=escolha["provedor"],
                                         cair_para_edge=False)
-                montagem.mp3_para_wav(mp3, wav)
+                if tom == "normal":
+                    montagem.mp3_para_wav(mp3, wav)
+                else:
+                    with tempfile.TemporaryDirectory(dir=wav.parent) as tmp:
+                        base = Path(tmp) / "base.wav"
+                        montagem.mp3_para_wav(mp3, base)
+                        await asyncio.to_thread(montagem.alterar_tom_wav, base, wav, elenco_audio.TOM_DE_FALA[tom])
                 if _energia_da_fala(wav).max() < 0.08:
                     raise voz.ErroVoz(f"A fala {indice + 1} de {nome} veio sem áudio audível.")
                 wav.with_suffix(".origem.json").write_text(json.dumps({
@@ -441,11 +452,13 @@ async def _gerar_vozes_com(roteiro: dict, personagens: dict[str, dict], pasta: P
                     "motor": escolha.get("motor", ""),
                     "comercial": bool(escolha.get("comercial")),
                     "rascunho": rascunho, "assinatura": assinatura,
+                    "tom_voz": tom,
                 }, ensure_ascii=False), "utf-8")
             falas.append({
                 "cena": cena["id"], "personagem": nome, "texto": fala["texto"],
                 "arquivo": wav, "duracao": montagem.duracao_wav(wav),
                 "emocao": fala.get("emocao", "neutro"),
+                "tom_voz": tom,
                 # o diretor decidiu o corpo desta fala; a linha do tempo leva
                 "movimento": fala.get("movimento", "fala"),
             })
