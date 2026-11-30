@@ -16,6 +16,19 @@ Na junção, o desenho de cada fala usa os dois: o `arte` da cena diz **como** o
 personagem está, e o `acao_visual` da fala diz **o que** ele faz. O banco e o
 config da v1 ficaram em `dados/estudio-v1.db` e `dados/config-v1.json`.
 
+## Como rodar neste PC (Docker Desktop) — modo atual
+
+Painel e ComfyUI em containers no próprio Windows (RTX 5070), código do GitHub, dados em `dados/`:
+
+```powershell
+git pull
+docker compose --profile gpu up -d --build     # painel em http://127.0.0.1:8810 + ComfyUI
+```
+
+Instalação, arquitetura, atualização e problemas comuns em
+[docs/DOCKER-WINDOWS.md](docs/DOCKER-WINDOWS.md). Sem Docker, `.\rodar-local.ps1` ainda funciona
+(nunca os dois ao mesmo tempo: mesma porta).
+
 ## Como rodar (Docker no notebook Linux)
 
 Tudo roda em containers no notebook da rede; o Windows não instala nada

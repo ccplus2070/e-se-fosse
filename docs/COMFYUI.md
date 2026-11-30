@@ -38,7 +38,8 @@ comercial e é bloqueado; erro de licença **não** cai no Gemini (é instalaç�
 ## Neste PC (Windows, RTX 5070)
 
 O ComfyUI roda num container do **Docker Desktop** (com WSL2), sem instalar Python nem PyTorch no
-Windows. Os modelos ficam em `comfyui\models` (fora do Git).
+Windows, ao lado do container do painel. Os modelos ficam em `comfyui\models` (fora do Git).
+Arquitetura e instalação completas em [DOCKER-WINDOWS.md](DOCKER-WINDOWS.md).
 
 **Primeira vez**
 1. Reinicie o PC depois de instalar o WSL2 e o Docker Desktop.
