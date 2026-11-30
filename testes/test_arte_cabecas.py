@@ -161,6 +161,23 @@ def test_bracos_com_manga(cliente):
     assert cliente.post("/api/vetor/arte/bracos/bracos").status_code == 200
 
 
+def test_roupa_sem_mangas(cliente):
+    pasta = config.PERSONAGENS / "roupa"
+    pasta.mkdir(parents=True, exist_ok=True)
+    boneco_com_bracos().save(pasta / "neutro-A.png")
+    man = arte.vetorizar_roupa("roupa")
+    assert set(man["linhas_manga"]) == {"e", "d"}                          # fechada dos dois lados
+    (ax, ay), (tx, ty) = man["linhas_manga"]["e"]
+    assert ty < ay and abs(tx - ax) < 10                                   # reta, quase vertical
+    svg = (arte.pasta_arte("roupa") / "roupa.svg").read_text("utf-8")
+    assert svg.count("<polyline") == 2
+    assert man["y"] > 400                                                  # sem a cabeça
+    assert man["x"] > 355 and man["x"] + man["w"] < 680                    # sem os braços
+    itens = banco_imagens.consultar(categoria="roupa (corpo)")["itens"]
+    assert [i["nome"] for i in itens] == ["roupa"]
+    assert cliente.post("/api/vetor/arte/roupa/roupa").status_code == 200
+
+
 def test_bracos_sem_vao_pede_marcar():
     pasta = config.PERSONAGENS / "colado"
     pasta.mkdir(parents=True, exist_ok=True)

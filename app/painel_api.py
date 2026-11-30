@@ -705,6 +705,27 @@ async def vetor_arte_bracos(slug: str) -> dict:
                                    for l, d in man["lados"].items()}}
 
 
+@rota.post("/vetor/arte/{slug}/roupa")
+async def vetor_arte_roupa(slug: str) -> dict:
+    """A roupa completa sem as mangas (fechada com linha reta; a manga por cima esconde)."""
+    import asyncio
+
+    from .servicos.vetor import arte
+    chave = f"{slug}:roupa"
+    if chave in _vetorizando:
+        raise HTTPException(409, f"{slug}: já está vetorizando a roupa.")
+    _vetorizando.add(chave)
+    try:
+        man = await asyncio.to_thread(arte.vetorizar_roupa, slug)
+    except FileNotFoundError as erro:
+        raise HTTPException(404, str(erro))
+    except ValueError as erro:
+        raise HTTPException(422, str(erro))
+    finally:
+        _vetorizando.discard(chave)
+    return {"slug": slug, "linhas_manga": man["linhas_manga"]}
+
+
 @rota.post("/vetor/arte/{slug}/cabecas/{arquivo}/{acao}")
 def vetor_arte_usar(slug: str, arquivo: str, acao: str) -> dict:
     """acao = nao-usar (tira da biblioteca, sem apagar) | usar (traz de volta)."""

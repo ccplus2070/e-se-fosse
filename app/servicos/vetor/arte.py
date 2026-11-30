@@ -504,7 +504,14 @@ def separar_bracos(im: np.ndarray, info: dict[str, Any], cabeca: np.ndarray) -> 
         d_roupa = np.min(np.stack([np.abs(r - c[0]) + np.abs(g - c[1]) + np.abs(b - c[2])
                                    for c in info.get("roupas") or [info["roupa"]]]), axis=0)
         sem_manga = float(((d_roupa < 90) & braco).sum()) / max(1, braco.sum()) < 0.05
-        if sem_manga:     # junta no alto do próprio braço
+        if sem_manga:     # o braço é só a pele dele + o contorno (nada do vestido); junta no alto dele
+            d_pele = np.abs(r - info["pele"][0]) + np.abs(g - info["pele"][1]) + np.abs(b - info["pele"][2])
+            preto_ = opaco & (np.maximum(np.maximum(r, g), b) < 95)
+            pele_b = braco & opaco & ~preto_ & (d_pele < 110)
+            rp, n_p = rotular(pele_b)
+            if n_p:
+                maior_p = rp == (np.argmax(np.bincount(rp.ravel())[1:]) + 1)
+                braco = maior_p | (preto_ & braco & (distancia(maior_p, ESPESSURA + 4) <= ESPESSURA + 2))
             yb, xb = np.nonzero(braco)
             topo_b = yb.min()
             junta = (float(xb[yb < topo_b + 12].mean()), float(topo_b + 14))
@@ -557,6 +564,83 @@ def vetorizar_bracos(slug: str) -> dict[str, Any]:
     return man
 
 
+def vetorizar_roupa(slug: str) -> dict[str, Any]:
+    """Passo 3: a roupa completa SEM as mangas (o resto do corpo: tronco, gola, pescoço, calça, sapato).
+
+    Do lado de cada manga, a roupa é fechada com uma LINHA RETA da axila ao ombro, com contorno
+    (ideia do Julio): a roupa vai um pouco por baixo da manga e a manga, por cima, esconde. Parado,
+    fica igual ao desenho; com o braço levantado, a roupa já está fechada.
+    """
+    _validar(slug)
+    origem = config.PERSONAGENS / slug
+    base = next(iter(sorted(origem.glob("neutro-*.png"))), None)
+    if base is None:
+        raise FileNotFoundError(f"{slug}: falta o desenho neutro (neutro-A.png).")
+    im = np.array(Image.open(base).convert("RGBA"))
+    info = analisar(im)
+    if info is None:
+        raise ValueError(f"{slug}: não achei roupa no desenho neutro (é um bicho?).")
+    cab = mascara_cabeca(im, info)
+    partes = separar_bracos(im, info, cab)
+    if not all(l in partes for l in ("e", "d")):
+        raise ValueError(f"{slug}: não achei a axila. A manga encosta no corpo sem vão; marque a axila à mão.")
+    opaco = im[..., 3] > 20
+    yy, xx = np.mgrid[0:im.shape[0], 0:im.shape[1]]
+    # acima da gola, o que encosta na cabeça é da cabeça (pontas do contorno): não fica solto na roupa
+    corpo = opaco & ~cab & ~((yy < info["gola"] - 4) & dilatar(cab, 6))
+    linhas: dict[str, list[list[float]]] = {}
+    for lado in ("e", "d"):
+        p = partes[lado]
+        ax, ay = partes["axilas"][lado]
+        if p["sem_manga"]:                            # vestido: o braço todo sai, sem linha…
+            r_, g_, b_, _ = _canais(im)
+            preto_ = opaco & (np.maximum(np.maximum(r_, g_), b_) < 95)
+            roupa_cor = corpo & ~preto_ & ~p["mascara"]
+            # …mas o contorno entre o braço e o vestido fica na roupa (senão sobra recorte branco)
+            borda = (p["mascara"] & preto_ & (distancia(roupa_cor, ESPESSURA + 4) <= ESPESSURA + 2)
+                     & (yy <= ay + 4))           # só no ombro: o braço colado no vestido não deixa fantasma
+            corpo &= ~(p["mascara"] & ~borda)
+            continue
+        dentro = 1 if lado == "e" else -1
+        topo = p["topo"]
+        x_topo = ax + dentro * 0.04 * (ay - topo)     # quase vertical, levemente para dentro
+        # x da linha reta em cada altura; o que é braço do lado de fora dela (ou abaixo da axila) sai
+        t = np.clip((ay - yy) / max(1, ay - topo), 0, 1)
+        x_linha = ax + (x_topo - ax) * t
+        fora = ((xx - x_linha) * dentro < 0) | (yy > ay + 2)
+        corpo &= ~(p["mascara"] & fora)
+        corpo &= ~(fora & (yy <= ay + 2) & (yy >= topo - 10) & (np.abs(xx - ax) < 0.9 * (ay - topo)) & ~p["mascara"]
+                   & _perto_do(p["mascara"], 3))     # sobra da manga encostada no corte
+        linhas[lado] = [[float(ax), float(ay)], [round(float(x_topo), 1), float(topo + ESPESSURA / 2)]]
+    v = vetorizar(im, corpo)
+    traco = "".join(
+        f'<polyline points="{a[0] - v["x"]:.1f},{a[1] - v["y"]:.1f} {b[0] - v["x"]:.1f},{b[1] - v["y"]:.1f}" '
+        f'fill="none" stroke="#000" stroke-width="{ESPESSURA}" stroke-linecap="round"/>'
+        for a, b in linhas.values())
+    destino = pasta_arte(slug)
+    destino.mkdir(parents=True, exist_ok=True)
+    (destino / "roupa.svg").write_text(
+        f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {v["w"]} {v["h"]}">{v["svg"]}{traco}</svg>', "utf-8")
+    man = {"personagem": slug, "versao": 1, "origem": "vetorizado", "licenca": "própria", "arte": base.stem,
+           "x": int(v["x"]), "y": int(v["y"]), "w": int(v["w"]), "h": int(v["h"]), "caminhos": v["caminhos"],
+           "linhas_manga": linhas,
+           # pescoço: pele por baixo da cabeça, para ela poder inclinar sem abrir buraco
+           "pescoco": [int(info["cx"]), int(info["gola"])], "pele": list(info["pele"])}
+    (destino / "roupa.json").write_text(json.dumps(man, ensure_ascii=False, indent=1), "utf-8")
+    return man
+
+
+def _perto_do(m: np.ndarray, r: int) -> np.ndarray:
+    return dilatar(m, r)
+
+
+def carregar_roupa(slug: str) -> dict[str, Any] | None:
+    try:
+        return json.loads((pasta_arte(slug) / "roupa.json").read_text("utf-8"))
+    except (OSError, ValueError):
+        return None
+
+
 def carregar_bracos(slug: str) -> dict[str, Any] | None:
     try:
         return json.loads((pasta_arte(slug) / "bracos.json").read_text("utf-8"))
@@ -588,7 +672,7 @@ def personagens() -> list[dict[str, Any]]:
         bra = carregar_bracos(pasta.name) or {}
         saida.append({"slug": pasta.name, "artes": len(artes), "cabecas": len(man.get("itens", {})),
                       "descartadas": len(man.get("descartados", {})), "expressoes": man.get("expressoes", {}),
-                      "bracos": len(bra.get("lados", {}))})
+                      "bracos": len(bra.get("lados", {})), "roupa": carregar_roupa(pasta.name) is not None})
     return saida
 
 
