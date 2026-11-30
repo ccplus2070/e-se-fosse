@@ -120,7 +120,9 @@ Responda SOMENTE com um JSON válido, sem comentário e sem texto fora do JSON:
   "comentario_fixado": "pergunta para fixar nos comentários, que obriga a escolher um lado",
   "titulos_teste": ["3 títulos para o teste A/B do YouTube, até 50 caracteres, sem #: o titulo_feed, um que começa com 'E se' e um com UMA palavra em MAIÚSCULA"],
   "gancho": "Próximo: e se ...?",
-  "capas": [{"texto": "ATÉ 4 PALAVRAS", "personagem": "<nome>"}],
+  "capas": [{"texto": "ATÉ 4 PALAVRAS SOBRE O ACONTECIMENTO", "cena": 1, "personagem": "<nome na cena>",
+             "coadjuvante": "<opcional: outro da cena que explica a piada>",
+             "objeto": "<opcional: id de objeto da cena, quando for o foco>"}],
   "hashtags": ["#animação", "#escola", "#humor"],
   "novos_personagens": [
     {"nome": "<nome novo>", "papel": "<papel curto>",
@@ -559,7 +561,7 @@ def conferir(roteiro: dict, nomes_validos: set[str]) -> dict[str, Any]:
         avisos.append("sem pergunta ao público")
     if not roteiro.get("gancho"):
         avisos.append("sem gancho do próximo")
-    roteiro.setdefault("capas", [{"texto": roteiro["titulo"].upper()[:28]}])
+    roteiro.setdefault("capas", [{"texto": roteiro["titulo"]}])
     if not roteiro.get("titulo_feed"):
         roteiro["titulo_feed"] = roteiro["titulo"]
         avisos.append("sem titulo_feed: usei o título de marca")

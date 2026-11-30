@@ -1070,52 +1070,108 @@ def render_audio(roteiro: dict, linha: list[dict], personagens: dict[str, dict],
 # Capas
 # --------------------------------------------------------------------------- #
 
-def gerar_capas(roteiro: dict, pasta: Path) -> list[Path]:
-    """Três miniaturas da história, para o teste A/B do YouTube."""
+def _cena_da_capa(roteiro: dict, dados: dict) -> dict:
+    cenas = roteiro["cenas"]
+    for cena in cenas:
+        if str(cena.get("id")) == str(dados.get("cena", "")):
+            return cena
+
+    # Roteiros antigos só informavam o texto: procure o acontecimento que a capa promete.
+    termos = {p for p in apelido(str(dados.get("texto") or roteiro["titulo"])).split("-")
+              if len(p) >= 4 and p not in {"fosse", "quando", "como", "nossa", "nosso"}}
+
+    def afinidade(cena: dict) -> tuple[int, bool]:
+        descricao = set(apelido(cena.get("descricao_visual") or cena.get("descricao") or "").split("-"))
+        falas = set(apelido(" ".join(f.get("texto", "") for f in cena.get("falas", []))).split("-"))
+        return (3 * len(termos & descricao) + 2 * len(termos & falas),
+                dados.get("personagem") in no_ar_nomes(cena))
+
+    return max(cenas, key=afinidade)
+
+
+def _ator_da_capa(nome: str, cena: dict, pasta: Path, vetores: dict) -> Image.Image:
+    from .vetor import movimentos, render
+
+    personagem = next((p for p in cena.get("personagens", [])
+                       if isinstance(p, dict) and p.get("nome") == nome), {})
+    fala = next((f for f in cena.get("falas", []) if f["personagem"] == nome), {})
+    emocao = personagem.get("emocao") or fala.get("emocao") or "neutro"
+    if vetores.get(nome) == "vetor":
+        acoes, _ = encenacao.preparar(cena)
+        acao = next((a for a in acoes if a["personagem"] == nome), {})
+        gesto_fala = fala.get("movimento") or (diretor.dirigir_fala(fala, cena)["movimento"] if fala else "parado")
+        gesto = movimentos.nome_do_movimento(acao.get("movimento") or gesto_fala)
+        instante = movimentos.MOVIMENTOS[gesto]["duracao"] * 0.50
+        return render.imagem(nome, gesto, instante, emocao, altura=720,
+                             objeto=acao.get("objeto") or fala.get("objeto"))
+    return desenho_da_cena(nome, cena, pasta) or arte_personagem(nome, emocao)
+
+
+def gerar_capas(roteiro: dict, pasta: Path, pasta_episodio: Path | None = None) -> list[Path]:
+    """Três miniaturas com elenco, cenário e ação da cena escolhida no roteiro."""
+    from .vetor import escolha, objetos
+
     pasta.mkdir(parents=True, exist_ok=True)
-    larg, alt = 1280, 720
+    pasta_episodio = pasta_episodio or pasta.parent
+    quadro = Formato("capa", 1280, 720)
+    capas = [c for c in (roteiro.get("capas") or []) if isinstance(c, dict)] or [{"texto": roteiro["titulo"]}]
+    vetores = escolha.tipos()
     saidas = []
-    capas = roteiro.get("capas") or [{"texto": roteiro["titulo"].upper()[:28]}]
-    estilos = [
-        {"fundo": "roxo", "cor": (255, 212, 59), "seta": True},
-        {"fundo": "dia", "cor": (255, 255, 255), "circulo": True},
-        {"fundo": "tarde", "cor": (255, 212, 59), "dividida": True},
-    ]
-    for i, estilo in enumerate(estilos):
+
+    def colocar(img: Image.Image, peca: Image.Image, cx: int, tamanho: tuple[int, int]) -> None:
+        caixa = peca.getbbox()
+        if caixa:
+            peca = peca.crop(caixa)
+            escala = min(tamanho[0] / peca.width, tamanho[1] / peca.height)
+            peca = peca.resize((max(1, round(peca.width * escala)),
+                                max(1, round(peca.height * escala))), Image.LANCZOS)
+            com_folga = Image.new("RGBA", (peca.width + 10, peca.height + 10))
+            com_folga.alpha_composite(peca, (5, 5))
+            peca = arte.contorno_branco(com_folga, 5)
+            img.alpha_composite(peca, (cx - peca.width // 2, 705 - peca.height))
+
+    for i in range(3):
         dados = capas[i % len(capas)]
-        f = Formato("capa", larg, alt)
-        fundo = arte_cenario(roteiro["cenas"][0].get("cenario", "rua"), estilo["fundo"], f)
-        img = fundo.copy().convert("RGBA")
-        d = ImageDraw.Draw(img)
-        nome = dados.get("personagem") or roteiro["quadro0"].get("personagem", "Léo")
-        peca = arte.contorno_branco(arte_personagem(nome, "panico", "D"), 9)
-        h = int(alt * 0.95)
-        w = int(peca.width * h / peca.height)
-        peca = peca.resize((w, h), Image.LANCZOS)
-        img.alpha_composite(peca, (larg - w + 40 if i % 2 else -40, alt - h))
-        if roteiro.get("mascote"):
-            mas = arte.contorno_branco(arte_personagem(roteiro["mascote"], "neutro"), 7)
-            mh = int(alt * 0.40)
-            mw = int(mas.width * mh / mas.height)
-            mas = mas.resize((mw, mh), Image.LANCZOS)
-            img.alpha_composite(mas, (40 if i % 2 else larg - mw - 40, alt - mh - 10))
-        texto = dados.get("texto", roteiro["titulo"]).upper()
-        ft = montagem._fonte(96)
-        linhas = montagem._quebrar(texto, ft, int(larg * 0.56), d)[:3]
-        x = int(larg * 0.30) if i % 2 else int(larg * 0.70)
-        y0 = int(alt * 0.20)
-        for k, linha in enumerate(linhas):
-            montagem._texto_contornado(d, (x, y0 + k * 104), linha, ft, estilo["cor"],
-                                       espessura=10)
-        if estilo.get("seta"):
-            d.line([(x - 150, y0 + 250), (x - 40, y0 + 330)], fill=(255, 255, 255), width=26)
-            d.line([(x - 150, y0 + 250), (x - 40, y0 + 330)], fill=(255, 59, 59), width=14)
-            d.polygon([(x - 30, y0 + 338), (x - 86, y0 + 334), (x - 56, y0 + 288)], fill=(255, 59, 59))
-        if estilo.get("circulo"):
-            d.ellipse([x - 230, y0 + 230, x + 60, y0 + 400], outline=(255, 255, 255), width=18)
-            d.ellipse([x - 224, y0 + 236, x + 54, y0 + 394], outline=(255, 59, 59), width=10)
+        cena = _cena_da_capa(roteiro, dados)
+        img = fundo_da_cena(cena, pasta_episodio, quadro).convert("RGBA")
+        elenco = no_ar_nomes(cena)
+        protagonista = dados.get("personagem")
+        if protagonista not in elenco:
+            protagonista = next((f["personagem"] for f in cena.get("falas", [])
+                                if f["personagem"] in elenco), elenco[0] if elenco else None)
+        secundario = dados.get("coadjuvante")
+        candidatos = [n for n in elenco if n != protagonista]
+        descricao = apelido(cena.get("descricao_visual") or cena.get("descricao") or "")
+        coadjuvante = (secundario if secundario in candidatos else
+                       max(candidatos, key=lambda n: f"-{apelido(n)}-" in f"-{descricao}-", default=None))
+        item = objetos.imagem(dados.get("objeto")) if dados.get("objeto") else None
+        if item is not None:
+            colocar(img, item, (910, 390, 950)[i], (430, 390))
+        elif coadjuvante:
+            colocar(img, _ator_da_capa(coadjuvante, cena, pasta_episodio, vetores),
+                    (890, 365, 865)[i], (490, 445))
+        if protagonista:
+            centro = (390, 930, 500)[i] if coadjuvante or item is not None else (510, 770, 640)[i]
+            colocar(img, _ator_da_capa(protagonista, cena, pasta_episodio, vetores), centro, (640, 520))
+
+        img.alpha_composite(Image.new("RGBA", (1280, 158), (12, 17, 26, 172)))
+        desenho = ImageDraw.Draw(img)
+        texto = str(dados.get("texto") or roteiro["titulo"]).strip().upper() or roteiro["titulo"]
+        fonte = montagem._fonte(86)
+        linhas = montagem._quebrar(texto, fonte, 1040, desenho)
+        if len(linhas) > 2:
+            palavras = texto.split()
+            meio = (len(palavras) + 1) // 2
+            linhas = [" ".join(palavras[:meio]), " ".join(palavras[meio:])]
+        limite = 72 if len(linhas) > 1 else 86
+        fonte = montagem._fonte_que_cabe(desenho, max(linhas, key=lambda l: desenho.textlength(l, font=fonte)),
+                                        limite, 1040)
+        for j, texto_linha in enumerate(linhas):
+            y = 80 + (j - (len(linhas) - 1) / 2) * 68
+            montagem._texto_contornado(desenho, (640, y), texto_linha, fonte,
+                                       (255, 226, 79) if i != 1 else (255, 255, 255), espessura=6)
         alvo = pasta / f"capa_{'abc'[i]}.png"
-        img.convert("RGB").save(alvo, quality=95)
+        img.convert("RGB").save(alvo)
         saidas.append(alvo)
     return saidas
 
