@@ -19,3 +19,5 @@ google-api-python-client>=2.140
 google-auth-oauthlib>=1.2
 # desenho vetorial: SVG -> imagem (MPL-2.0, sem dependência do sistema)
 resvg-py>=0.5
+# vetoriza a arte do canal por partes (cabeças, braços, roupa, objetos) - MIT/Apache-2.0
+vtracer>=0.6
