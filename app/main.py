@@ -143,6 +143,13 @@ def listar_personagens() -> list[dict]:
         linha["tem_voz"] = (config.VOZES / f"{voz._apelido(linha['nome'])}.wav").exists()
         linha["episodios"] = aparicoes.get(linha["nome"], 0)
         linha.update(_galeria_personagem(linha["nome"]))
+        if linha.get("arte_tipo") == "vetor":       # quem é vetor aparece como vai para o vídeo
+            from urllib.parse import quote
+
+            from .servicos.vetor.render import boneco_da_arte
+            if boneco_da_arte(linha["nome"]) is not None:
+                linha["retrato_imagem"] = linha.get("retrato")
+                linha["retrato"] = f"/api/vetor/svg/{quote(linha['nome'])}?expressao=feliz&justo=true"
         saida.append(linha)
     return saida
 

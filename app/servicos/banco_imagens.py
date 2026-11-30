@@ -107,13 +107,17 @@ def listar() -> list[dict[str, Any]]:
 
     # ---------------------------------------------------------------- vetores
     tipos = escolha.tipos()
-    for nome in vetor_personagens.disponiveis():
+    from .vetor.render import boneco_da_arte
+    for nome in escolha.disponiveis():
         s = vetor_personagens.spec(nome) or {}
+        # quem tem o boneco da arte original aparece com ele (o simplificado sai de cena)
+        origem = ("arte original" if boneco_da_arte(nome) is not None
+                  else "vetorizado" if s.get("origem") == "vetorizado" else "código")
         itens.append({"id": f"vetor:{nome}", "nome": nome, "tipo": "vetor",
                       "categoria": "personagem vetorial", "personagem": nome, "episodio": None,
                       "url": f"/api/vetor/svg/{nome}?expressao=feliz",
                       "animacao": f"/api/vetor/personagens/{nome}",
-                      "origem": "vetorizado" if s.get("origem") == "vetorizado" else "código",
+                      "origem": origem,
                       "licenca": "própria", "mb": 0, "alterado": None,
                       "em_uso": tipos.get(nome) == "vetor"})
     # ---------------------------------------------------------------- arte do canal vetorizada (por partes)

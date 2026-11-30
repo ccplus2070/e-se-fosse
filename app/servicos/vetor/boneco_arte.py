@@ -119,6 +119,48 @@ def _giro(p: dict[str, float], px: float, py: float, k: float) -> str:
             f'scale({p.get("sx", 1):.4f},{p.get("sy", 1):.4f}) translate({-px:.2f},{-py:.2f})')
 
 
+EXPRESSOES_PAINEL = ("neutro", "feliz", "panico", "surpresa", "bravo", "triste")
+
+
+def info(boneco: dict[str, Any]) -> dict[str, Any]:
+    """O que a prévia animada do painel usa: o boneco montado uma vez (um <g data-osso> por osso,
+    pivôs e regras de giro) + as cabeças. O navegador só troca as transformações, com a mesma conta
+    do vídeo (svg())."""
+    def peca(d: dict[str, Any]) -> str:
+        return f'<g transform="translate({d["x"]},{d["y"]})">{d["svg"]}</g>'
+
+    pivos: dict[str, list[float]] = {"raiz": list(boneco["quadril"]), "tronco": list(boneco["quadril"]),
+                                     "cabeca": list(boneco["pescoco"])}
+    pernas = ""
+    if boneco["pernas"]:
+        q = boneco["pernas"].get("quadril")
+        if q:
+            pts = " ".join(f"{x},{y}" for x, y in q["pontos"])
+            pernas += (f'<polygon points="{pts}" fill="{q["cor"]}" stroke="#000" '
+                       f'stroke-width="{q.get("contorno", arte.ESPESSURA)}" stroke-linejoin="round"/>')
+        for lado in ("e", "d"):
+            d = boneco["pernas"]["lados"][lado]
+            pivos[f"perna_{lado}"] = d["junta"]
+            pernas += f'<g data-osso="perna_{lado}">{peca(d)}</g>'
+    r = boneco["roupa"]
+    nx, ny = r["pescoco"]
+    tronco = f'<ellipse cx="{nx}" cy="{ny - 14}" rx="42" ry="34" fill="rgb{tuple(r["pele"])}"/>' + peca(r)
+    for lado in ("e", "d"):
+        d = boneco["bracos"][lado]
+        pivos[f"braco_{lado}_sup"] = d["junta"]
+        tronco += f'<g data-osso="braco_{lado}_sup">{peca(d)}</g>'
+    tronco += '<g data-osso="cabeca"><g data-cabeca></g></g>'
+    corpo = f'<g data-osso="raiz">{pernas}<g data-osso="tronco">{tronco}</g></g>'
+    cabecas = {k: f'<g transform="translate({c["x"]},{c["y"] - c.get("dy", 0)})">{c["svg"]}</g>'
+               for k, c in boneco["cabecas"].items()}
+    cabeca_por = {f"{e}|{b}": cabeca_para(boneco, e, b if b != "X" else None)
+                  for e in EXPRESSOES_PAINEL for b in ("A", "E", "O", "M", "X")}
+    return {"corpo": corpo, "pivos": pivos, "escala": boneco["escala"], "viewbox": list(boneco["viewbox"]),
+            "cabecas": cabecas, "cabeca_por": cabeca_por,
+            "regras": {"antebraco": PARTE_DO_ANTEBRACO, "braco_alto": BRACO_ALTO,
+                       "braco_max_dentro": BRACO_MAX_DENTRO, "perna": PERNA}}
+
+
 def svg(boneco: dict[str, Any], pose: dict[str, dict[str, float]], expressao: str = "neutro",
         boca: str | None = None) -> str:
     k = boneco["escala"]

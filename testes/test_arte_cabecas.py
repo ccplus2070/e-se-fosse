@@ -267,6 +267,14 @@ def test_boneco_da_arte_no_render():
     assert acena.getbbox()[1] < caixa[1] + 5                                 # braço levantado
     texto = render.svg("Peças", "acenar", 0.2)
     assert "#ff00ff" not in texto.lower() and texto.count("rotate(") >= 5
+    # a prévia do painel (Ver animação) recebe o mesmo boneco, montado uma vez
+    i = render.info("Peças")
+    assert i["origem"] == "arte"
+    a = i["arte"]
+    for osso in ("raiz", "tronco", "cabeca", "braco_e_sup", "braco_d_sup"):     # calça sem vão: pernas na roupa
+        assert f'data-osso="{osso}"' in a["corpo"] and osso in a["pivos"]
+    assert a["cabeca_por"]["neutro|A"] == "falando-A" and a["cabeca_por"]["triste|X"] == "neutro-A"
+    assert set(a["cabecas"]) == {"neutro-A", "falando-A"}
 
 
 def test_api_do_agente_ve_e_vetoriza_so_o_que_falta(cliente):

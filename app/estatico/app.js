@@ -2203,12 +2203,50 @@ function tocadorVetor(caixa, info, estado) {
   return () => { rodando = false; };
 }
 
+// Boneco da arte original (peças vetorizadas): mesma conta do vídeo (vetor/boneco_arte.py).
+function tocadorArte(caixa, info, estado) {
+  const a = info.arte, k = a.escala, R = a.regras;
+  const [vx, vy, vw, vh] = a.viewbox;
+  caixa.innerHTML = `<svg viewBox="${vx} ${vy} ${vw} ${vh}" style="width:100%;height:100%" aria-label="${esc(info.nome)} animado">${a.corpo}</svg>`;
+  const ossos = Object.fromEntries([...caixa.querySelectorAll('[data-osso]')].map((n) => [n.dataset.osso, n]));
+  const alvoCabeca = caixa.querySelector('[data-cabeca]');
+  const giroBraco = (lado, r) => {
+    let fora = lado === 'e' ? r : -r;
+    if (fora < -R.braco_max_dentro) fora = -R.braco_max_dentro;
+    else if (fora > R.braco_alto) fora = R.braco_alto + (fora - R.braco_alto) * 0.4;
+    return lado === 'e' ? fora : -fora;
+  };
+  let cabecaAtual = '';
+  const inicio = performance.now();
+  let rodando = true;
+  const quadro = (agora) => {
+    if (!rodando || !caixa.isConnected) return;
+    const s = (agora - inicio) / 1000;
+    const pose = poseVetor(estado.movimento, s);
+    for (const [osso, no] of Object.entries(ossos)) {
+      const [px, py] = a.pivos[osso] || [0, 0];
+      const v = { ...PADRAO_POSE, ...(pose[osso] || {}) };
+      const m = osso.match(/^braco_([ed])_sup$/);
+      if (m) v.r = giroBraco(m[1], v.r + R.antebraco * ((pose[`braco_${m[1]}_inf`] || {}).r || 0));
+      if (osso.startsWith('perna_')) v.r *= R.perna;
+      no.setAttribute('transform', `translate(${px + v.x * k},${py + v.y * k}) rotate(${v.r}) scale(${v.sx},${v.sy}) translate(${-px},${-py})`);
+    }
+    const bocas = ['A', 'E', 'M', 'O', 'E', 'A', 'X', 'E'];
+    const boca = estado.falando ? bocas[Math.floor(s * 11) % bocas.length] : 'X';
+    const chave = a.cabeca_por[`${estado.expressao}|${boca}`] || a.cabeca_por['neutro|X'];
+    if (chave !== cabecaAtual) { cabecaAtual = chave; alvoCabeca.innerHTML = a.cabecas[chave] || ''; }
+    requestAnimationFrame(quadro);
+  };
+  requestAnimationFrame(quadro);
+  return () => { rodando = false; };
+}
+
 const EXPRESSOES = ['neutro', 'feliz', 'panico', 'surpresa', 'bravo', 'triste'];
 
 async function abrirVetor(nome) {
   clearInterval(GAVETA.relogio);
   Object.assign(GAVETA, { tipo: 'vetor', id: nome });
-  abrirGaveta(`${topoGaveta(esc(nome), '<span class="tag roxa">vetor</span><span class="dica">esqueleto comum · animação por quadros-chave</span>')}
+  abrirGaveta(`${topoGaveta(esc(nome), '<span class="tag roxa">vetor</span><span class="dica">peças no esqueleto comum · animação por quadros-chave</span>')}
     <div class="gaveta-corpo"><p class="carregando">Montando o esqueleto…</p></div>`);
   let info;
   try { info = await carregarVetor(nome); } catch (e) { $('#gaveta .gaveta-corpo').innerHTML = alerta('erro', 'alerta', esc(e.message)); return; }
@@ -2222,12 +2260,12 @@ async function abrirVetor(nome) {
         <div class="campo"><label for="vt-mov">Movimento</label><select id="vt-mov">${movimentos.map((m) => `<option${m === estado.movimento ? ' selected' : ''}>${m}</option>`).join('')}</select></div>
         <div class="campo"><label for="vt-exp">Expressão</label><select id="vt-exp">${EXPRESSOES.map((x) => `<option${x === estado.expressao ? ' selected' : ''}>${x}</option>`).join('')}</select></div>
         <div style="margin-bottom:14px">${interruptor('vt-fala', 'Falando (boca mexendo)', true)}</div>
-        <dl class="info-linhas"><dt>Origem</dt><dd>${esc(info.origem === 'vetorizado' ? 'vetorizado de imagem' : 'desenhado por código')}</dd>
+        <dl class="info-linhas"><dt>Origem</dt><dd>${esc(info.arte ? 'arte original do canal, vetorizada por partes' : info.origem === 'vetorizado' ? 'vetorizado de imagem' : 'desenhado por código')}</dd>
           <dt>Esqueleto</dt><dd>${esc(info.esqueleto)}</dd><dt>Movimentos</dt><dd>${movimentos.length} (os mesmos para todo personagem)</dd></dl>
         <p class="dica" style="margin:12px 0 0">É a mesma animação que vai para o vídeo: o roteiro (acao_visual) e o diretor de cena escolhem o movimento de cada fala.</p>
       </section>
     </div>`;
-  const parar = tocadorVetor($('#vetor-palco'), info, estado);
+  const parar = (info.arte ? tocadorArte : tocadorVetor)($('#vetor-palco'), info, estado);
   $('#vt-mov').onchange = (e) => { estado.movimento = e.target.value; };
   $('#vt-exp').onchange = (e) => { estado.expressao = e.target.value; };
   $('#vt-fala').onchange = (e) => { estado.falando = e.target.checked; };

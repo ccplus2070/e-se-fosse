@@ -9,6 +9,7 @@ from __future__ import annotations
 import asyncio
 import json
 import platform
+import re
 import shutil
 import time
 from datetime import datetime
@@ -633,8 +634,9 @@ def vetor_personagem(nome: str) -> dict:
 
 
 @rota.get("/vetor/svg/{nome}")
-def vetor_svg(nome: str, movimento: str = "parado", t: float = 0.0, expressao: str = "neutro"):
-    """Uma pose em SVG (miniatura do banco de imagens)."""
+def vetor_svg(nome: str, movimento: str = "parado", t: float = 0.0, expressao: str = "neutro",
+              justo: bool = False):
+    """Uma pose em SVG (miniatura do banco de imagens). `justo`: recorte na figura (retrato do Elenco)."""
     from fastapi.responses import Response
 
     from .servicos.vetor import render
@@ -642,6 +644,11 @@ def vetor_svg(nome: str, movimento: str = "parado", t: float = 0.0, expressao: s
         texto = render.svg(nome, movimento, t, expressao)
     except KeyError:
         raise HTTPException(404, f"{nome} não tem versão vetorial.")
+    boneco = render.boneco_da_arte(nome) if justo else None
+    if boneco is not None:          # a figura ocupa 70% da área, pés a 98%: recorta com folga pequena
+        x, y, lado, _ = boneco["viewbox"]
+        novo = f'viewBox="{x + 0.12 * lado:.1f} {y + 0.23 * lado:.1f} {0.76 * lado:.1f} {0.76 * lado:.1f}"'
+        texto = re.sub(r'viewBox="[^"]*"', novo, texto, count=1)
     return Response(texto, media_type="image/svg+xml", headers={"cache-control": "no-cache"})
 
 

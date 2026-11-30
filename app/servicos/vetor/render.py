@@ -108,6 +108,9 @@ def quadro_do_ator(nome: str, movimento: str, segundos: float, t: float, express
 
 def info(nome: str) -> dict[str, Any]:
     """Esqueleto, partes e ordem: o que a prévia animada do painel usa."""
+    boneco = boneco_da_arte(nome)
+    if boneco is not None:              # o mesmo boneco que vai para o vídeo
+        return {"nome": nome, "origem": "arte", "esqueleto": "humano", "arte": boneco_arte.info(boneco)}
     s = personagens.spec(nome)
     if s is None:
         raise KeyError(nome)
