@@ -526,19 +526,21 @@ class PedidoCenario(BaseModel):
 
 @rota.get("/cenarios")
 def listar_cenarios() -> dict:
-    from .servicos import imagem_ia
+    from .servicos import cenarios, imagem_ia
     itens = []
     if config.CENARIOS.exists():
         for p in sorted(config.CENARIOS.glob("*.png")):
             itens.append({"nome": p.stem, "url": f"/api/arquivo/cenarios/{p.name}",
                           "vertical": p.stem.endswith("-v")})
-    return {"cenarios": itens, "tipos": list(imagem_ia.CENARIOS), "horas": list(imagem_ia.HORAS)}
+    # biblioteca: os de fábrica + os que as histórias criaram (nome, descrição, episódio)
+    return {"cenarios": itens, "tipos": cenarios.ids(), "biblioteca": cenarios.listar(),
+            "horas": list(imagem_ia.HORAS)}
 
 
 @rota.post("/cenarios")
 async def gerar_cenario(p: PedidoCenario) -> dict:
-    from .servicos import imagem_ia
-    if p.tipo not in imagem_ia.CENARIOS or p.hora not in imagem_ia.HORAS:
+    from .servicos import cenarios, imagem_ia
+    if p.tipo not in cenarios.ids() or p.hora not in imagem_ia.HORAS:
         raise HTTPException(400, "Cenário ou hora desconhecidos.")
 
     async def desenhar() -> dict:

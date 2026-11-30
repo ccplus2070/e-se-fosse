@@ -24,6 +24,7 @@ ETAPAS_EPISODIO = [
     ("roteiro", "Roteiro"),
     ("personagens", "Personagens novos"),
     ("arte", "Desenhos do elenco"),
+    ("cenarios", "Cenários da biblioteca"),
     ("momentos", "Desenhos de cada cena"),
     ("vozes", "Vozes"),
     ("som", "Som e trilha"),

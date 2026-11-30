@@ -1572,18 +1572,26 @@ async function desenharElenco() {
   const c = await api('/cenarios');
   const grupos = {};
   for (const x of c.cenarios) (grupos[x.nome.replace(/-[hv]$/, '')] ||= []).push(x);
+  const bib = c.biblioteca || {};
+  const rotuloCenario = (chave) => {          // "biblioteca-magica-noite" → "Biblioteca mágica · noite"
+    const hora = c.horas.find((h) => chave.endsWith(`-${h}`));
+    const id = hora ? chave.slice(0, -(hora.length + 1)) : chave;
+    return { nome: bib[id]?.nome || id, hora: hora || '', historia: bib[id]?.origem === 'historia' };
+  };
   corpo.innerHTML = `
     <div class="grade grade-lado">
       <div>${Object.keys(grupos).length ? `<div class="mosaico">${Object.entries(grupos).map(([nome, itens]) => {
         const h = itens.find((i) => !i.vertical) || itens[0];
+        const r = rotuloCenario(nome);
         return `<a class="peca-cartao" href="${esc(h.url)}" target="_blank" rel="noopener">
-          <div class="peca-imagem"><img src="${esc(h.url)}" alt="${esc(nome)}" loading="lazy"></div>
-          <div class="peca-corpo"><strong>${esc(nome)}</strong><span class="dica">${itens.map((i) => i.vertical ? '9:16' : '16:9').join(' · ')}</span></div></a>`;
+          <div class="peca-imagem"><img src="${esc(h.url)}" alt="${esc(r.nome)}" loading="lazy">
+            ${r.historia ? '<span class="selos"><span class="tag roxa">criado por uma história</span></span>' : ''}</div>
+          <div class="peca-corpo"><strong>${esc(r.nome)}${r.hora ? ` · ${esc(r.hora)}` : ''}</strong><span class="dica">${itens.map((i) => i.vertical ? '9:16' : '16:9').join(' · ')}</span></div></a>`;
       }).join('')}</div>` : vazio('imagem', 'Nenhum cenário ainda')}</div>
       <section class="cartao">
         <h2 style="margin-bottom:6px">Desenhar cenário</h2>
-        <p class="dica" style="margin:0 0 14px">Gera as duas versões (16:9 e 9:16), sem personagem, para reaproveitar. Usa o provedor de desenho.</p>
-        <div class="campo"><label for="cen-tipo">Lugar</label><select id="cen-tipo">${c.tipos.map((t) => `<option>${esc(t)}</option>`).join('')}</select></div>
+        <p class="dica" style="margin:0 0 14px">Gera as duas versões (16:9 e 9:16), sem personagem, para reaproveitar. Usa o provedor de desenho. Lugar novo que uma história pede entra aqui sozinho.</p>
+        <div class="campo"><label for="cen-tipo">Lugar</label><select id="cen-tipo">${c.tipos.map((t) => `<option value="${esc(t)}">${esc(bib[t]?.nome || t)}</option>`).join('')}</select></div>
         <div class="campo"><label for="cen-hora">Hora</label><select id="cen-hora">${c.horas.map((h) => `<option>${esc(h)}</option>`).join('')}</select></div>
         <button class="btn primario" data-acao="gerar-cenario">${ic('varinha', 'p')}Desenhar</button>
         <div id="cen-estado" style="margin-top:12px"></div>

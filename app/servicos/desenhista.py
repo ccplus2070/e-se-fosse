@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import importlib
 import json
+import shutil
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable
@@ -279,8 +280,15 @@ def _fundo_da_cena(cena: dict[str, Any]) -> str:
         return arte
     if isinstance(arte, dict) and arte.get("cenario"):
         return str(arte["cenario"])
-    return (f"{imagem_ia.CENARIOS.get(cena.get('cenario', ''), imagem_ia.CENARIOS['rua'])}. "
+    from . import cenarios
+    return (f"{cenarios.descricao(cena.get('cenario', ''))}. "
             f"{imagem_ia.HORAS.get(cena.get('hora', 'dia'), imagem_ia.HORAS['dia'])}")
+
+
+def _fundo_especial(cena: dict[str, Any]) -> bool:
+    """A cena pede um fundo próprio do enredo (campo arte/cenario)? Senão, vale o da biblioteca."""
+    arte = cena.get("arte")
+    return (isinstance(arte, str) and bool(arte.strip())) or (isinstance(arte, dict) and bool(arte.get("cenario")))
 
 
 def planejar_episodio(roteiro: dict[str, Any], personagens: dict[str, dict],
@@ -309,17 +317,26 @@ def planejar_episodio(roteiro: dict[str, Any], personagens: dict[str, dict],
                 episodio_id=episodio_id))
 
     desenhos = pasta / "desenhos"
+    from . import cenarios
     for cena in roteiro.get("cenas", []):
         cid = int(cena.get("id", 0))
-        fundo = imagem_ia.limpar_prompt_arte(_fundo_da_cena(cena), nomes)
-        pedidos.append(Pedido(
-            "cenario",
-            f"{imagem_ia.ESTILO} Background only, absolutely no people and no animals: {fundo}. "
-            "Full bleed, no border. Only 4 to 6 big simple objects, flat colors, no white areas. "
-            "Keep the lower middle area empty. Any sign or word is in BRAZILIAN PORTUGUESE.",
-            desenhos / f"cena-{cid:02d}-fundo.png", proporcao="16:9",
-            contexto={"cena": cid, "enredo": cena.get("descricao_visual", "")},
-            episodio_id=episodio_id))
+        alvo_fundo = desenhos / f"cena-{cid:02d}-fundo.png"
+        da_biblioteca = cenarios.imagem(cena.get("cenario") or "rua", cena.get("hora") or "dia", "h")
+        if not _fundo_especial(cena) and da_biblioteca.exists():
+            # cena sem nada especial no fundo: reaproveita o cenário da biblioteca (não paga outro)
+            if not alvo_fundo.exists():
+                alvo_fundo.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(da_biblioteca, alvo_fundo)
+        else:
+            fundo = imagem_ia.limpar_prompt_arte(_fundo_da_cena(cena), nomes)
+            pedidos.append(Pedido(
+                "cenario",
+                f"{imagem_ia.ESTILO} Background only, absolutely no people and no animals: {fundo}. "
+                "Full bleed, no border. Only 4 to 6 big simple objects, flat colors, no white areas. "
+                "Keep the lower middle area empty. Any sign or word is in BRAZILIAN PORTUGUESE.",
+                alvo_fundo, proporcao="16:9",
+                contexto={"cena": cid, "enredo": cena.get("descricao_visual", "")},
+                episodio_id=episodio_id))
         for p in cena.get("personagens", []):
             nome = p.get("nome")
             if not nome or str(nome).lower() == "narrador" or nome in vetoriais:

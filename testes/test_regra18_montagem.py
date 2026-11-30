@@ -138,6 +138,9 @@ def _rodar_producao(monkeypatch, roteiro):
         chamadas["produzir"] = k
         return {"falas": 3, "duracao": 5.0, "capas": []}
     monkeypatch.setattr(desenhista, "desenhar_episodio", desenhar)
+    from app.servicos import elenco_dinamico
+    monkeypatch.setattr(elenco_dinamico, "preparar_cenarios",
+                        lambda *a, **k: {"novos": [], "desenhados": [], "erros": []})
     monkeypatch.setattr(produtor, "gerar_momentos", momentos)
     monkeypatch.setattr(produtor, "produzir", produzir)
     monkeypatch.setattr(direcao, "ler_roteiro", lambda eid: roteiro)
@@ -167,6 +170,9 @@ def test_licenca_errada_para_a_producao(monkeypatch):
     def recusa(*a, **k):
         raise imagem_ia.ErroLicencaImagem("FLUX.2 [dev] é não comercial: instale o klein 4B")
     monkeypatch.setattr(desenhista, "desenhar_episodio", recusa)
+    from app.servicos import elenco_dinamico
+    monkeypatch.setattr(elenco_dinamico, "preparar_cenarios",
+                        lambda *a, **k: {"novos": [], "desenhados": [], "erros": []})
     monkeypatch.setattr(direcao, "ler_roteiro", lambda eid: _roteiro())
     monkeypatch.setattr(direcao, "ler_ajustes", lambda eid: {})
     monkeypatch.setattr(producao, "_elenco", lambda: [])

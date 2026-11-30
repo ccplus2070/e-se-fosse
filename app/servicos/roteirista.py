@@ -74,7 +74,7 @@ Responda SOMENTE com um JSON válido, sem comentário e sem texto fora do JSON:
               "emocao": "panico", "duracao": 0.9},
   "cenas": [
     {"id": 1,
-     "cenario": "<um de: %(cenarios)s>",
+     "cenario": "<um de: {CENARIOS}, ou o id de um cenário novo declarado em novos_cenarios>",
      "hora": "dia|tarde|roxo|noite",
      "camera": "close|medio|aberto",
      "descricao_visual": "o que acontece na cena, uma frase em português",
@@ -103,6 +103,10 @@ Responda SOMENTE com um JSON válido, sem comentário e sem texto fora do JSON:
      "nunca_faz": "<limite do personagem>",
      "bordoes": "<fala típica>",
      "prompt_arte": "<aparência em INGLÊS, para desenhar>"}
+  ],
+  "novos_cenarios": [
+    {"id": "<id-curto-sem-acento>", "nome": "<nome em português>",
+     "descricao": "<o lugar em INGLÊS, 4 a 6 objetos grandes, sem pessoas>"}
   ]
 }
 
@@ -121,8 +125,19 @@ em cada fala. O desenho de cada fala junta os dois. Regras do "arte":
 
 Se a história precisar de alguém que NÃO está no elenco, declare em "novos_personagens"
 (no máximo 2 por episódio) e use o nome normalmente nas cenas. O painel cadastra,
-desenha e dá voz automaticamente. Se não precisar, deixe a lista vazia.
-""" % {"cenarios": "|".join(CENARIOS_VALIDOS), "emocoes": "|".join(EMOCOES)}
+desenha, vetoriza no traço do canal e dá voz automaticamente. Se não precisar, deixe a lista vazia.
+
+Se a história se passa num LUGAR que não está na lista de cenários, declare em
+"novos_cenarios" (no máximo 2 por episódio) e use o id dele no "cenario" das cenas. O estúdio
+desenha uma vez e guarda na biblioteca para os próximos episódios. Prefira um cenário que já
+existe quando ele servir. Se não precisar, deixe a lista vazia.
+""" % {"emocoes": "|".join(EMOCOES)}
+
+
+def cenarios_validos() -> list[str]:
+    """Os de fábrica + os que as histórias já criaram (biblioteca em cenarios.py)."""
+    from . import cenarios
+    return cenarios.ids()
 
 
 # Sátira é permitida, mas tem limite. Estas regras mantêm a paródia do lado seguro:
@@ -180,7 +195,8 @@ def montar_prompt(tema: str, personagens: list[dict[str, Any]], *,
         f"{REGRAS}\n{extra}\n"
         f"ELENCO DISPONÍVEL (use só estes nomes):\n{_ficha_elenco(personagens)}\n"
         f"{historico}\n\n"
-        f"PILAR: {pilar}\nTEMA: {pedido}\n\n{forma}\n\n{ESTRUTURA}")
+        f"PILAR: {pilar}\nTEMA: {pedido}\n\n{forma}\n\n"
+        + ESTRUTURA.replace("{CENARIOS}", "|".join(cenarios_validos())))
 
 
 # --------------------------------------------------------------------------- #
@@ -302,9 +318,20 @@ def conferir(roteiro: dict, nomes_validos: set[str]) -> dict[str, Any]:
 
     falas_personagem = falas_narrador = sem_acao = 0
     tem_mascote = False
+    # cenário novo que a história declarou vale como os da biblioteca (com o id já limpo)
+    from . import cenarios
+    declarados = roteiro.get("novos_cenarios") or []
+    novos_cen = cenarios.novos_do_roteiro(roteiro)
+    roteiro["novos_cenarios"] = novos_cen
+    ids_novos = {c["id"] for c in novos_cen}
+    validos = set(cenarios_validos()) | ids_novos
+    traduz = {str(c.get("id") or ""): cenarios.normalizar_id(str(c.get("id") or c.get("nome") or ""))
+              for c in declarados if isinstance(c, dict)}
     for i, cena in enumerate(roteiro["cenas"], 1):
         cena.setdefault("id", i)
-        if cena.get("cenario") not in CENARIOS_VALIDOS:
+        if cena.get("cenario") in traduz and traduz[cena["cenario"]] in ids_novos:
+            cena["cenario"] = traduz[cena["cenario"]]
+        if cena.get("cenario") not in validos:
             avisos.append(f"cena {cena['id']}: cenário trocado para sala-de-aula")
             cena["cenario"] = "sala-de-aula"
         if cena.get("camera") not in CAMERAS:

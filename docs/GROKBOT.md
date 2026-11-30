@@ -40,7 +40,7 @@ Códigos de saída: **0** ok · **1** erro da API (veja `mensagem` e `como_resol
 - **8h:** `resumo`. Conte ao Julio os alertas.
 - **A cada hora:** `eventos` (guarda sozinho o último visto). Reaja a
   `trabalho.falhou`, `checkpoint.reprovado`, `publicacao.*`, `gasto.teto_*`,
-  `tarefa.falhou` (vetorizar a arte que pede axila marcada: avise o Julio).
+  `tarefa.falhou` e `personagem.precisa_axila` (axila para marcar: avise o Julio).
 - **18h:** `agenda`. Se a regra 10 estiver violada, **proponha** episódios ao Julio.
   Só produza sozinho se ele tiver autorizado.
 
@@ -97,8 +97,14 @@ O que muda para você:
   `.\estudio.ps1 vetor -Json`.
 - Você **não troca** o tipo de arte de um personagem (403 `AJUSTE_SO_JULIO`): muda o
   visual do canal. Se achar que um personagem deveria virar vetor, sugira ao Julio.
-- Personagem novo: por enquanto nasce como **imagem**. A vetorização (o Gemini desenha
-  uma folha de partes e o estúdio vetoriza sobre o esqueleto comum) é a próxima etapa.
+- **Personagem e cenário nascem do enredo.** O roteiro declara até 2 `novos_personagens` e
+  até 2 `novos_cenarios` por episódio. Na produção, o personagem novo é cadastrado, ganha
+  voz e um kit (mesmo corpo, uma expressão por imagem) e é **vetorizado sozinho**: com o
+  boneco completo, vira vetor (evento `personagem.vetorizado`). Se a manga encostar no corpo,
+  fica imagem e sai `personagem.precisa_axila`: avise o Julio. O cenário novo entra na
+  **biblioteca** (Elenco › Cenários, evento `cenario.criado`), é desenhado uma vez e serve aos
+  próximos episódios. Prefira sempre um cenário que já existe; cena sem nada especial no
+  fundo reaproveita a biblioteca e não paga desenho.
 - **Arte do canal vetorizada, por partes.** Passo 1 pronto: as **cabeças**. O estúdio
   separa a cabeça de cada desenho original e vetoriza no traço do canal (categoria
   `cabeça vetorial`, origem `vetorizado` no banco). Cada expressão é uma peça que gira no

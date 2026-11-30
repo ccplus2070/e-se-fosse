@@ -245,6 +245,21 @@ def tirar_fundo(img: Image.Image, tolerancia: int = 28) -> Image.Image:
     return img
 
 
+# O estúdio corta o desenho em peças (cabeça, braço + manga, roupa, pernas) para animar no
+# traço do canal: o corte acha a axila pelo vão entre o braço e o corpo.
+BRACOS_SOLTOS = ("Arms hanging down relaxed at the sides, slightly away from the body, with a small "
+                 "clear gap between each arm and the torso; legs slightly apart.")
+# Kit de quem vai virar vetor: a cabeça de cada expressão é recortada sobre o MESMO corpo,
+# então o corpo fica parado (mão no rosto estraga o recorte). O corpo mexe pelo esqueleto.
+KIT_VETOR = {
+    "neutro": f"standing still, front view, calm friendly face. {BRACOS_SOLTOS}",
+    "falando": f"standing still, front view, talking, mouth open mid-word. {BRACOS_SOLTOS}",
+    "feliz": f"standing still, front view, huge happy open smile. {BRACOS_SOLTOS}",
+    "panico": f"standing still, front view, panicking face, mouth wide open, sweat drops. {BRACOS_SOLTOS}",
+    "surpresa": f"standing still, front view, surprised face, eyes wide, eyebrows up. {BRACOS_SOLTOS}",
+}
+
+
 def folha_referencia(personagem: dict[str, Any], destino: Path,
                      forcar: bool = False) -> Path:
     """Gera a folha do personagem: é a referência de todas as outras imagens."""
@@ -254,8 +269,8 @@ def folha_referencia(personagem: dict[str, Any], destino: Path,
         personagem.get("prompt_arte") or personagem.get("descricao", ""),
         proprio=str(personagem.get("nome", "")))
     prompt = (f"{ESTILO} Character: {descricao}. "
-              f"Standing straight, neutral friendly expression, arms relaxed at the sides. "
-              f"{FUNDO_LIMPO}")
+              f"Standing straight, full body, front view facing the viewer, neutral friendly "
+              f"expression. {BRACOS_SOLTOS} {FUNDO_LIMPO}")
     img = _gerar([prompt], detalhe=f"folha {personagem.get('nome', '')}")
     destino.parent.mkdir(parents=True, exist_ok=True)
     img.save(destino)
@@ -272,7 +287,7 @@ MESMO = ("Use the attached image as the exact character reference. Keep the iden
 NO_CHAO = "Both feet firmly on the ground, standing upright, not jumping, not floating."
 
 POSES = {
-    "neutro": f"standing relaxed, calm friendly face. {NO_CHAO}",
+    "neutro": f"standing relaxed, front view, calm friendly face. {BRACOS_SOLTOS} {NO_CHAO}",
     "feliz": f"both arms raised in celebration, huge open smile. {NO_CHAO}",
     "panico": f"panicking, hands on the cheeks, mouth wide open, sweat drops. {NO_CHAO}",
     "surpresa": f"surprised, leaning back a little, eyes wide, eyebrows up. {NO_CHAO}",
@@ -296,8 +311,9 @@ MODELO_KIT = "gemini-3.1-flash-image"
 
 def kit_personagem(personagem: dict[str, Any], pasta: Path,
                    poses=("neutro", "feliz", "panico", "surpresa", "falando"),
-                   bocas=("A", "C", "D"), forcar: bool = False) -> dict[str, Any]:
-    """Gera a folha e as variações, todas a partir da folha."""
+                   bocas=("A", "C", "D"), forcar: bool = False,
+                   textos: dict[str, str] | None = None) -> dict[str, Any]:
+    """Gera a folha e as variações, todas a partir da folha. `textos` troca o texto de uma pose."""
     pasta.mkdir(parents=True, exist_ok=True)
     ref = folha_referencia(personagem, pasta / "referencia.png", forcar)
     base = Image.open(ref)
@@ -309,7 +325,8 @@ def kit_personagem(personagem: dict[str, Any], pasta: Path,
             alvo = pasta / f"{pose}-{boca}.png"
             if alvo.exists() and not forcar:
                 continue
-            prompt = (f"{MESMO}New pose: {POSES.get(pose, POSES['neutro'])}, "
+            texto_pose = (textos or {}).get(pose) or POSES.get(pose, POSES["neutro"])
+            prompt = (f"{MESMO}New pose: {texto_pose}, "
                       f"{BOCAS_PROMPT.get(boca, BOCAS_PROMPT['A'])}. {FUNDO_LIMPO}")
             try:
                 img = tirar_fundo(_desenhar([base, prompt], referencia=base))
@@ -467,6 +484,12 @@ HORAS = {"dia": "bright sunny daylight, blue sky",
          "noite": "night, dark blue sky with stars"}
 
 
+def _descricao_cenario(tipo: str) -> str:
+    """De fábrica ou criado por uma história (biblioteca em cenarios.py)."""
+    from . import cenarios
+    return cenarios.descricao(tipo)
+
+
 def cenario(tipo: str, hora: str, destino: Path, proporcao: str = "16:9",
             forcar: bool = False) -> Path:
     """Cenário sem personagem, cheio de detalhes, para reaproveitar."""
@@ -474,7 +497,7 @@ def cenario(tipo: str, hora: str, destino: Path, proporcao: str = "16:9",
         return destino
     prompt = (
         f"{ESTILO} Background only, absolutely no people and no animals: "
-        f"{CENARIOS.get(tipo, CENARIOS['rua'])}. {HORAS.get(hora, HORAS['dia'])}.\n"
+        f"{_descricao_cenario(tipo)}. {HORAS.get(hora, HORAS['dia'])}.\n"
         "COMPOSITION (must follow):\n"
         "- The artwork fills the ENTIRE frame, edge to edge. Full bleed, no border, no frame.\n"
         "- NO white areas, NO blank space: every wall, ceiling, sky and floor is filled with a "

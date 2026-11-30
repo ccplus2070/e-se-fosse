@@ -152,6 +152,7 @@ async def _produzir_episodio(t: Trabalho, episodio_id: int, *,
     # ---------------------------------------------------------------- arte
     usados = sorted({p["nome"] for c in roteiro["cenas"] for p in c.get("personagens", [])})
     faltando = []
+    from . import elenco_dinamico
     from .vetor import escolha
     vetoriais = {n for n, tipo in escolha.tipos().items() if tipo == "vetor"}
     for nome in usados:
@@ -160,7 +161,8 @@ async def _produzir_episodio(t: Trabalho, episodio_id: int, *,
         pasta = config.PERSONAGENS / produtor.apelido(nome)
         if not (pasta / "referencia.png").exists() and not list(pasta.glob("*-*.png")):
             faltando.append(nome)
-    if not faltando:
+    novos_nomes = {n["nome"] for n in novos}
+    if not faltando and not (novos_nomes - vetoriais):
         fila.pular(t, "arte", f"{len(usados)} personagens já desenhados")
     else:
         fila.comecar(t, "arte", f"desenhando {len(faltando)}")
@@ -169,15 +171,39 @@ async def _produzir_episodio(t: Trabalho, episodio_id: int, *,
             if not p:
                 continue
             try:
+                # o mesmo corpo em todas as expressões: o estúdio recorta a cabeça de cada uma
                 await asyncio.to_thread(
                     imagem_ia.kit_personagem, p,
                     config.PERSONAGENS / produtor.apelido(nome),
-                    ("neutro", "feliz", "panico"), ("A", "D"))
+                    elenco_dinamico.POSES_KIT_VETOR, elenco_dinamico.BOCAS_KIT_VETOR,
+                    False, imagem_ia.KIT_VETOR)
             except imagem_ia.ErroImagem as erro:
                 fila.andar(t, "arte", (i + 1) / len(faltando), f"{nome}: {str(erro)[:60]}")
                 continue
             fila.andar(t, "arte", (i + 1) / len(faltando), f"desenhei {nome}")
-        fila.terminar(t, "arte", ", ".join(faltando))
+        # personagem que a história criou: vira boneco no traço do canal (vetor), se der
+        resumo = list(faltando)
+        for nome in sorted(novos_nomes - vetoriais):
+            r = await asyncio.to_thread(elenco_dinamico.vetorizar_personagem, nome)
+            resumo.append(f"{nome}: {'vetor' if r['vetor'] else 'imagem (' + r['motivo'][:60] + ')'}")
+        fila.terminar(t, "arte", ", ".join(resumo))
+
+    # ------------------------------------------------- cenários da biblioteca
+    fila.comecar(t, "cenarios", "conferindo a biblioteca")
+    marca = imagem_ia.RENDER_FINAL.set(not rascunho)
+    try:
+        cen = await asyncio.to_thread(
+            elenco_dinamico.preparar_cenarios, roteiro, episodio_id, None,
+            lambda fr, txt: fila.andar(t, "cenarios", fr, txt))
+    finally:
+        imagem_ia.RENDER_FINAL.reset(marca)
+    partes = []
+    if cen["novos"]:
+        partes.append(f"novos: {', '.join(cen['novos'])}")
+    partes.append(f"{len(cen['desenhados'])} desenhado(s)" if cen["desenhados"] else "todos já na biblioteca")
+    if cen["erros"]:
+        partes.append(f"{len(cen['erros'])} sem imagem (usa o reserva)")
+    fila.terminar(t, "cenarios", " · ".join(partes))
 
     # ------------------------------------- Desenhos de cada cena (Desenhista)
     pasta = config.EPISODIOS / f"ep{episodio_id:03d}-{produtor.apelido(roteiro['titulo'])[:40]}"
