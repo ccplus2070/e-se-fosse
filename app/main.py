@@ -37,11 +37,15 @@ def _iniciar() -> None:
     registro.ligar()
     config.garantir_pastas()
     banco.iniciar()
+    from .servicos import eventos
+    eventos.limpar()
+    eventos.publicar("servidor.ligou", "Estúdio ligado.", "bom", dados={"boot_id": eventos.BOOT_ID})
     migrado = config.migrar()
     if migrado:
-        registro.anotar(f"Ajustes migrados para a versão {migrado['para']} "
-                        f"(backup: {migrado['backup']}): {', '.join(migrado['mudou']) or 'nada mudou'}",
-                        "aviso", "ajustes")
+        texto = (f"Ajustes migrados para a versão {migrado['para']} "
+                 f"(backup: {migrado['backup']}): {', '.join(migrado['mudou']) or 'nada mudou'}")
+        registro.anotar(texto, "aviso", "ajustes")
+        eventos.publicar("ajustes.migrados", texto, "aviso", dados=migrado)
 
 
 # --------------------------------------------------------------------------- #
@@ -241,6 +245,9 @@ def criar_episodio(e: NovoEpisodio) -> dict:
     ep = banco.dic(novo) or {}
     ep["elenco"] = json.loads(ep["elenco"] or "[]")
     (config.EPISODIOS / str(ep["id"])).mkdir(parents=True, exist_ok=True)
+    from .servicos import eventos
+    eventos.publicar("episodio.criado", f"Episódio {ep['id']} criado: {ep.get('tema', '')}",
+                     episodio_id=ep["id"], dados={"pilar": ep.get("pilar"), "origem": ep.get("origem")})
     return ep
 
 
@@ -675,14 +682,77 @@ def servir_css():
                         headers={"cache-control": "no-store"})
 
 
+from .agente_api import rota as _rota_agente  # noqa: E402
 from .painel_api import rota as _rota_painel  # noqa: E402
 
 app.include_router(_rota_painel)
+app.include_router(_rota_agente)
 
 if ESTATICO.exists():
     app.mount("/", StaticFiles(directory=ESTATICO, html=True), name="estatico")
 
 
+# --------------------------------------------------------------------------- #
+# Erros → envelope (app/erros.py). Na tela antiga, "detail" continua lá.
+# --------------------------------------------------------------------------- #
+from fastapi.exception_handlers import (http_exception_handler,  # noqa: E402
+                                        request_validation_exception_handler)
+from fastapi.exceptions import RequestValidationError  # noqa: E402
+from starlette.exceptions import HTTPException as _HTTPBase  # noqa: E402
+
+from . import erros as _erros  # noqa: E402
+from .servicos import gastos as _gastos, imagem_ia as _imagem_ia, trava as _trava  # noqa: E402
+
+_CODIGO_HTTP = {400: "ENTRADA_INVALIDA", 401: "TOKEN_AUSENTE", 403: "PROIBIDO",
+                404: "NAO_ENCONTRADO", 409: "CONFLITO", 422: "REGRA_DO_CANAL",
+                423: "OCUPADO", 429: "TETO_GASTO_ATINGIDO", 502: "PROVEDOR_FALHOU",
+                503: "PROVEDOR_FORA"}
+
+
+@app.exception_handler(_HTTPBase)
+async def _erro_http(pedido, exc: _HTTPBase):
+    if pedido.url.path.startswith("/api/agente"):
+        return _erros.resposta(exc.status_code, _CODIGO_HTTP.get(exc.status_code, "ERRO"),
+                               str(exc.detail), "")
+    return await http_exception_handler(pedido, exc)
+
+
+@app.exception_handler(RequestValidationError)
+async def _erro_validacao(pedido, exc: RequestValidationError):
+    if pedido.url.path.startswith("/api/agente"):
+        problemas = [f"{'.'.join(str(p) for p in e.get('loc', [])[1:])}: {e.get('msg')}"
+                     for e in exc.errors()]
+        return _erros.resposta(400, "ENTRADA_INVALIDA", "Pedido inválido: " + "; ".join(problemas),
+                               "Confira os campos no OpenAPI (docs/openapi-agente.json).",
+                               detalhes={"problemas": problemas})
+    return await request_validation_exception_handler(pedido, exc)
+
+
 @app.exception_handler(voz.ErroVoz)
-def _erro_voz(_req, exc: voz.ErroVoz) -> JSONResponse:  # pragma: no cover
-    return JSONResponse({"erro": str(exc)}, status_code=503)
+def _erro_voz(_req, exc: voz.ErroVoz) -> JSONResponse:
+    return _erros.resposta(503, "VOZ_FORA", str(exc),
+                           "Confira o provedor de voz em Ajustes; o Edge TTS é a reserva.")
+
+
+@app.exception_handler(_imagem_ia.ErroLicencaImagem)
+def _erro_licenca(_req, exc) -> JSONResponse:
+    return _erros.resposta(422, "REGRA_19", str(exc), "Instale o modelo indicado na mensagem.",
+                           regra=19)
+
+
+@app.exception_handler(_imagem_ia.ErroImagem)
+def _erro_imagem(_req, exc) -> JSONResponse:
+    return _erros.resposta(503, "IMAGEM_FORA", str(exc),
+                           "Ligue o ComfyUI (grátis) ou confira a chave do Gemini.")
+
+
+@app.exception_handler(_gastos.TetoDeGastoAtingido)
+def _erro_teto(_req, exc) -> JSONResponse:
+    return _erros.resposta(429, "TETO_GASTO_ATINGIDO", str(exc),
+                           "Ligue o ComfyUI (grátis). Só o Julio aumenta o teto.", regra=19)
+
+
+@app.exception_handler(_trava.OcupadoErro)
+def _erro_ocupado(_req, exc) -> JSONResponse:
+    return _erros.resposta(423, "OCUPADO", str(exc),
+                           "Espere o evento trabalho.pronto e tente de novo.")

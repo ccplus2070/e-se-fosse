@@ -101,9 +101,115 @@ def conectar() -> Iterator[sqlite3.Connection]:
         con.close()
 
 
+# Esquema 4 (API do agente): eventos persistentes, idempotência, checkpoints
+# humanos, pedidos de publicação, métricas e a tabela trabalho usada de verdade.
+ESQUEMA_VERSAO = 4
+
+ESQUEMA_4 = """
+CREATE TABLE IF NOT EXISTS meta (
+    chave TEXT PRIMARY KEY,
+    valor TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS evento (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    em           TEXT NOT NULL,
+    tipo         TEXT NOT NULL,
+    nivel        TEXT NOT NULL DEFAULT 'info',
+    trabalho_id  INTEGER,
+    episodio_id  INTEGER,
+    texto        TEXT NOT NULL DEFAULT '',
+    dados        TEXT NOT NULL DEFAULT '{}'
+);
+CREATE INDEX IF NOT EXISTS evento_tipo ON evento (tipo);
+
+CREATE TABLE IF NOT EXISTS idempotencia (
+    chave        TEXT NOT NULL,
+    rota         TEXT NOT NULL,
+    corpo_hash   TEXT NOT NULL,
+    status       INTEGER NOT NULL,
+    resposta     TEXT NOT NULL,
+    criado_em    TEXT NOT NULL,
+    PRIMARY KEY (chave, rota)
+);
+
+CREATE TABLE IF NOT EXISTS checkpoint (
+    episodio_id  INTEGER NOT NULL,
+    etapa        TEXT NOT NULL,
+    estado       TEXT NOT NULL DEFAULT 'pendente',
+    por          TEXT NOT NULL DEFAULT '',
+    nota         TEXT NOT NULL DEFAULT '',
+    video_sha256 TEXT NOT NULL DEFAULT '',
+    em           TEXT NOT NULL,
+    PRIMARY KEY (episodio_id, etapa)
+);
+
+CREATE TABLE IF NOT EXISTS pedido_publicacao (
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    episodio_id   INTEGER NOT NULL,
+    formato       TEXT NOT NULL,
+    privacidade   TEXT NOT NULL,
+    publicar_em   TEXT,
+    video_sha256  TEXT NOT NULL,
+    titulo        TEXT NOT NULL DEFAULT '',
+    descricao     TEXT NOT NULL DEFAULT '',
+    estado        TEXT NOT NULL DEFAULT 'aguardando_aprovacao',
+    criado_por    TEXT NOT NULL DEFAULT '',
+    aprovado_por  TEXT NOT NULL DEFAULT '',
+    aprovado_em   TEXT,
+    video_id      TEXT NOT NULL DEFAULT '',
+    erro          TEXT NOT NULL DEFAULT '',
+    criado_em     TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS metrica (
+    video_id          TEXT NOT NULL,
+    episodio_id       INTEGER,
+    data              TEXT NOT NULL,
+    views             INTEGER,
+    horas_assistidas  REAL,
+    retencao_media    REAL,
+    ctr               REAL,
+    likes             INTEGER,
+    comentarios       INTEGER,
+    inscritos_ganhos  INTEGER,
+    fonte             TEXT NOT NULL DEFAULT 'manual',
+    coletado_em       TEXT NOT NULL,
+    PRIMARY KEY (video_id, data)
+);
+"""
+
+# Colunas que a tabela trabalho ganhou no esquema 4 (ADD COLUMN idempotente).
+_COLUNAS_TRABALHO = {
+    "titulo": "TEXT NOT NULL DEFAULT ''",
+    "etapas_json": "TEXT NOT NULL DEFAULT '[]'",
+    "parametros_json": "TEXT NOT NULL DEFAULT '{}'",
+    "erro": "TEXT NOT NULL DEFAULT ''",
+    "resultado_json": "TEXT NOT NULL DEFAULT '{}'",
+    "terminou_em": "TEXT",
+}
+
+
+def _migrar(con: sqlite3.Connection) -> None:
+    con.executescript(ESQUEMA_4)
+    existentes = {r["name"] for r in con.execute("PRAGMA table_info(trabalho)").fetchall()}
+    for coluna, tipo in _COLUNAS_TRABALHO.items():
+        if coluna not in existentes:
+            con.execute(f"ALTER TABLE trabalho ADD COLUMN {coluna} {tipo}")
+    con.execute("INSERT INTO meta (chave, valor) VALUES ('esquema_banco', ?) "
+                "ON CONFLICT(chave) DO UPDATE SET valor = excluded.valor", (str(ESQUEMA_VERSAO),))
+
+
+def esquema() -> int:
+    with conectar() as con:
+        linha = con.execute("SELECT valor FROM meta WHERE chave = 'esquema_banco'").fetchone()
+    return int(linha["valor"]) if linha else 0
+
+
 def iniciar() -> None:
     with conectar() as con:
         con.executescript(ESQUEMA)
+        _migrar(con)
         if con.execute("SELECT COUNT(*) AS n FROM personagem").fetchone()["n"] == 0:
             _semear(con)
 

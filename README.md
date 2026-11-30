@@ -209,3 +209,8 @@ Testes: `python -m pip install -r requirements-dev.txt` e `python -m pytest -q t
   nunca muda Ajustes pela rota do painel. `ESTUDIO_LAN=1` só sobe com token.
   `/api/arquivo` entrega só mídia (e `.json` de episódios, personagens e radar):
   token do YouTube, banco, backups de Ajustes e chaves nunca saem.
+- **PR 2 — base da API do agente:** `app/agente_api.py` em `/api/agente`, com
+  envelope único de erro (`codigo`, `mensagem`, `como_resolver`); `GET versao`;
+  `GET eventos?desde=&tipos=` sobre a tabela `evento` (persistente, 30 dias),
+  alimentada pela fila, pelas tarefas, pela criação de episódio e pelo ligar do
+  servidor; idempotência por `Idempotency-Key` (24 h); banco no esquema 4.

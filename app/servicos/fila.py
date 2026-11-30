@@ -13,7 +13,7 @@ from datetime import datetime, timezone
 from typing import Any, Callable
 
 from .. import banco
-from . import registro
+from . import eventos, registro
 
 ETAPAS_EPISODIO = [
     ("tema", "Tema"),
@@ -107,8 +107,16 @@ class Fila:
         return [t.como_dict() for t in self._trabalhos.values()
                 if t.estado in ("na_fila", "rodando")]
 
+    # --------------------------------------------------------------- eventos
+    @staticmethod
+    def _evento(t: Trabalho, tipo: str, texto: str, nivel: str = "info",
+                dados: dict[str, Any] | None = None) -> None:
+        eventos.publicar(tipo, texto, nivel, trabalho_id=t.id, episodio_id=t.episodio_id,
+                         dados=dados)
+
     # --------------------------------------------------------------- etapas
     def comecar(self, t: Trabalho, chave: str, detalhe: str = "") -> None:
+        primeira = all(e["estado"] == "na_fila" for e in t.etapas)
         t.estado = "rodando"
         for e in t.etapas:
             if e["chave"] == chave:
@@ -118,6 +126,8 @@ class Fila:
                 e["fracao"] = 0.0
                 registro.anotar(f"{e['nome']}: começou{' · ' + detalhe if detalhe else ''}",
                                 "info", f"#{t.id}")
+                self._evento(t, "trabalho.comecou" if primeira else "trabalho.etapa",
+                             f"{e['nome']}: começou", dados={"etapa": chave, "estado": "rodando"})
 
     def andar(self, t: Trabalho, chave: str, fracao: float, detalhe: str = "") -> None:
         for e in t.etapas:
@@ -141,6 +151,8 @@ class Fila:
                 registro.anotar(f"{e['nome']}: pronto{tempo}"
                                 f"{' · ' + e['detalhe'] if e['detalhe'] else ''}",
                                 "bom", f"#{t.id}")
+                self._evento(t, "trabalho.etapa", f"{e['nome']}: pronto{tempo}",
+                             dados={"etapa": chave, "estado": "pronto", "segundos": e["segundos"]})
 
     def pular(self, t: Trabalho, chave: str, motivo: str) -> None:
         for e in t.etapas:
@@ -150,12 +162,16 @@ class Fila:
                 e["detalhe"] = motivo
                 e["fim"] = agora()
                 registro.anotar(f"{e['nome']}: pulado · {motivo}", "aviso", f"#{t.id}")
+                self._evento(t, "trabalho.etapa", f"{e['nome']}: pulado · {motivo}",
+                             dados={"etapa": chave, "estado": "pulado"})
 
     def falhar(self, t: Trabalho, erro: str) -> None:
         t.estado = "falhou"
         t.erro = erro[:500]
         t.terminou_em = agora()
         registro.anotar(f"“{t.titulo}” falhou: {erro[:300]}", "erro", f"#{t.id}")
+        self._evento(t, "trabalho.falhou", f"“{t.titulo}” falhou: {erro[:200]}", "erro",
+                     dados={"erro": erro[:500]})
         for e in t.etapas:
             if e["estado"] == "rodando":
                 e["estado"] = "falhou"
@@ -167,6 +183,9 @@ class Fila:
         t.resultado = resultado
         t.terminou_em = agora()
         registro.anotar(f"“{t.titulo}” ficou pronto.", "bom", f"#{t.id}")
+        self._evento(t, "trabalho.pronto", f"“{t.titulo}” ficou pronto.", "bom",
+                     dados={k: v for k, v in (resultado or {}).items()
+                            if k in ("pasta", "duracao", "publicar_em")})
 
     # --------------------------------------------------------------- rodar
     async def rodar(self, t: Trabalho, tarefa: Callable) -> None:
@@ -178,6 +197,7 @@ class Fila:
             t.estado = "cancelado"
             t.terminou_em = agora()
             registro.anotar(f"“{t.titulo}” foi cancelado.", "aviso", f"#{t.id}")
+            self._evento(t, "trabalho.cancelado", f"“{t.titulo}” foi cancelado.", "aviso")
             raise
         except Exception as erro:
             self.falhar(t, f"{type(erro).__name__}: {erro}")
@@ -187,6 +207,7 @@ class Fila:
         """Um trabalho pesado por vez: eles disputam a mesma placa de vídeo."""
         self._espera.append((t, tarefa))
         registro.anotar(f"“{t.titulo}” entrou na fila.", "info", f"#{t.id}")
+        self._evento(t, "trabalho.na_fila", f"“{t.titulo}” entrou na fila.")
         self._puxar()
 
     def _puxar(self) -> None:
@@ -214,6 +235,7 @@ class Fila:
         if t.estado == "na_fila":
             t.estado = "cancelado"
             t.terminou_em = agora()
+            self._evento(t, "trabalho.cancelado", f"“{t.titulo}” saiu da fila.", "aviso")
             return True
         return False
 
