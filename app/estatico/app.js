@@ -303,7 +303,7 @@ const estadoEpisodio = (ep, ativo) => {
 // =========================================================================
 
 const MENU = [
-  ['Estúdio', [['', 'Visão geral', 'casa'], ['ideias', 'Ideias', 'lampada'], ['episodios', 'Episódios', 'filme'], ['agenda', 'Agenda', 'calendario']]],
+  ['Estúdio', [['', 'Visão geral', 'casa'], ['ideias', 'Ideias', 'lampada'], ['episodios', 'Episódios', 'filme'], ['agenda', 'Agenda', 'calendario'], ['analises', 'Análises', 'pulso']]],
   ['Acervo', [['galeria', 'Galeria', 'imagem'], ['banco', 'Banco de imagens', 'arquivo'], ['elenco', 'Elenco', 'pessoas'], ['som', 'Som', 'musica']]],
   ['Sistema', [['monitor', 'Monitor', 'pulso'], ['ajustes', 'Ajustes', 'engrenagem']]],
 ];
@@ -2690,6 +2690,8 @@ ACOES['vetorizar-cabecas'] = async (b) => {
 
 const ROTAS = {
   '': telaInicio, ideias: telaIdeias, episodios: telaEpisodios, agenda: telaAgenda,
+  // portal de análises: módulo à parte, carregado na hora (sem cache velho)
+  analises: async () => (await import(`./analises.js?v=${Date.now()}`)).telaAnalises({ api, esc, ic, alerta, vazio, avisar, tela, quando }),
   galeria: telaGaleria, banco: telaBanco, elenco: telaElenco, som: telaSom, monitor: telaMonitor, ajustes: telaAjustes,
 };
 
