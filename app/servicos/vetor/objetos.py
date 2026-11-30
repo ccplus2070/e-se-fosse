@@ -98,9 +98,8 @@ def criar(id_: str, gerar: Callable[[str], Image.Image] | None = None) -> dict[s
     cat = catalogo()
     if id_ not in cat:
         raise KeyError(f"objeto '{id_}' não está no catálogo")
-    prompt = (f"{imagem_ia.ESTILO} A single object, alone, no hands, no people, no animals: "
-              f"{cat[id_]['descricao']}. Centered, whole object visible, thick black outline, "
-              f"flat colors. {imagem_ia.FUNDO_LIMPO}")
+    prompt = (f"{imagem_ia.ESTILO_OBJETO} The object: {cat[id_]['descricao']}. "
+              f"{imagem_ia.FUNDO_OBJETO}")
     if gerar is None:
         def gerar(p: str) -> Image.Image:
             return imagem_ia.tirar_fundo(imagem_ia._gerar([p], detalhe=f"objeto {id_}"))

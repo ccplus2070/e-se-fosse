@@ -57,6 +57,19 @@ ESTILO = (
     "NEVER left white, blank or uncolored. Shoes, hair and clothes are filled too. "
     "The only white parts allowed are the eyeballs and the background."
 )
+# Objeto (prop) no traço do canal. O ESTILO descreve PERSONAGEM (cabeça redonda, olhos grandes)
+# e o FLUX transformava a maçã num personagem-maçã; aqui só o traço, e nada de rosto nem corpo.
+ESTILO_OBJETO = (
+    "Flat digital vector doodle cartoon in a naive hand-drawn look. "
+    "Thick black outline of even weight, clean and steady lines without wobble. "
+    "Flat solid colors, absolutely no shading, no gradient, no highlight, every part filled with color. "
+    "Very simple shapes, minimal detail, slightly awkward on purpose, amateur doodle charm. "
+    "Clean digital artwork: no paper texture, no grain, no drop shadow, no frame. "
+    "It is an INANIMATE OBJECT: no face, no eyes, no mouth, no arms, no legs, no hands, "
+    "not a character, not a mascot, no person, no animal."
+)
+FUNDO_OBJETO = ("Isolated on a plain pure white background (#FFFFFF), the whole object visible and "
+                "centered, no shadow, no text, no letters anywhere in the image.")
 FUNDO_LIMPO = (
     "Isolated on a plain pure white background (#FFFFFF), full body, centered, no shadow. "
     "Absolutely no text, no letters, no words, no speech bubbles, no captions anywhere in the image."
