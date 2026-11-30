@@ -1,0 +1,160 @@
+"""Boneco montado com as peças da arte original vetorizada (arte.py), nos ossos do esqueleto comum.
+
+Quando o personagem tem as peças (cabeças, braço + manga, roupa e, se houver, pernas), o render
+vetorial usa este boneco em vez do desenho simplificado: mesmo traço do canal, mesmos movimentos
+(movimentos.py). Camadas, de trás para a frente:
+
+    quadril → pernas → pescoço → roupa → braço + manga → cabeça
+
+Ossos → peças: raiz = o corpo todo (gira no quadril), tronco = roupa + braços + cabeça,
+cabeca = cabeça (gira no pescoço), braco_*_sup = braço + manga (gira no ombro), perna_* = perna
+(gira no quadril). A peça do braço é uma só: o antebraço (braco_*_inf) entra em parte no braço
+inteiro, para não perder o aceno.
+"""
+from __future__ import annotations
+
+import json
+import re
+from pathlib import Path
+from typing import Any
+
+from . import arte
+
+ALTURA_ESQUELETO = 575       # altura do personagem no esqueleto simplificado (unidades dos movimentos)
+# mesmo lugar na área de desenho que o boneco simplificado (a montagem posiciona pela imagem inteira):
+# a figura ocupa 70% da altura e os pés ficam a 98%
+FOLGA = 1 / 0.70
+PES = 0.98
+PARTE_DO_ANTEBRACO = 0.35
+# a cabeça do canal é grande: braço acima de 100° some atrás dela; acima disso sobe devagar
+BRACO_ALTO, BRACO_MAX_DENTRO = 100.0, 25.0     # e para dentro, cruzaria o peito (peça única, sem antebraço)
+PERNA = 0.45                 # de frente, perna girando muito cruza em X
+# expressão pedida → cabeça que existe (a arte tem neutro, falando, feliz, surpresa, pânico)
+PARECIDA = {"empolgado": "feliz", "bravo": "neutro", "triste": "neutro", "surpresa": "panico",
+            "panico": "surpresa", "feliz": "neutro"}
+BOCA_ABERTA = {"A", "E", "O"}
+
+_cache: dict[str, tuple[tuple, dict[str, Any] | None]] = {}
+
+
+def _miolo(svg: str) -> str:
+    return re.sub(r"^<svg[^>]*>|</svg>\s*$", "", svg.strip())
+
+
+def _assinatura(pasta: Path) -> tuple:
+    arqs = [pasta / n for n in ("cabecas.json", "bracos.json", "roupa.json", "pernas.json")]
+    return tuple(a.stat().st_mtime_ns if a.exists() else 0 for a in arqs)
+
+
+def carregar(slug: str) -> dict[str, Any] | None:
+    """Peças do boneco (com o SVG de cada uma), ou None se falta alguma peça obrigatória."""
+    if not arte.SLUG_OK.match(slug or ""):
+        return None
+    pasta = arte.pasta_arte(slug)
+    assin = _assinatura(pasta)
+    if slug in _cache and _cache[slug][0] == assin:
+        return _cache[slug][1]
+    boneco = _montar(slug, pasta) if all(assin[:3]) else None
+    _cache[slug] = (assin, boneco)
+    return boneco
+
+
+def _montar(slug: str, pasta: Path) -> dict[str, Any] | None:
+    try:
+        cab = json.loads((pasta / "cabecas.json").read_text("utf-8"))
+        bra = json.loads((pasta / "bracos.json").read_text("utf-8"))
+        rou = json.loads((pasta / "roupa.json").read_text("utf-8"))
+        per = json.loads((pasta / "pernas.json").read_text("utf-8")) if (pasta / "pernas.json").exists() else None
+        cabecas = {k: {**it, "svg": _miolo((pasta / "cabecas" / f"{k}.svg").read_text("utf-8"))}
+                   for k, it in cab["itens"].items()}
+        bracos = {l: {**d, "svg": _miolo((pasta / "bracos" / f"braco_{l}.svg").read_text("utf-8"))}
+                  for l, d in bra["lados"].items()}
+        pernas = None
+        if per:
+            pernas = {**per, "lados": {l: {**d, "svg": _miolo((pasta / "pernas" / f"perna_{l}.svg").read_text("utf-8"))}
+                                       for l, d in per["lados"].items()}}
+        roupa = {**rou, "svg": _miolo((pasta / "roupa.svg").read_text("utf-8"))}
+    except (OSError, ValueError, KeyError):
+        return None
+    if not cabecas or set(bracos) != {"e", "d"} or not cab.get("expressoes", {}).get("neutro"):
+        return None
+    topo = min(c["y"] for c in cabecas.values())
+    pes = max([roupa["y"] + roupa["h"]] + [d["y"] + d["h"] for d in (pernas or {}).get("lados", {}).values()])
+    cx = float(roupa["pescoco"][0])
+    quadril_y = float(pernas["barra"]) if pernas else float(roupa["y"] + 0.62 * roupa["h"])
+    altura = pes - topo
+    lado = altura * FOLGA
+    falas = sorted(k for k in cabecas if k.startswith("falando"))
+    return {"slug": slug, "cabecas": cabecas, "expressoes": cab["expressoes"], "falas": falas,
+            "pescoco": cab.get("pescoco") or roupa["pescoco"], "bracos": bracos, "roupa": roupa,
+            "pernas": pernas, "quadril": (cx, quadril_y), "escala": altura / ALTURA_ESQUELETO,
+            # mesma folga do esqueleto simplificado: pés a ~92% da altura, centrado no pescoço
+            "viewbox": (cx - lado / 2, pes + (1 - PES) * lado - lado, lado, lado)}
+
+
+def angulo_braco(lado: str, r: float) -> float:
+    """Giro do braço + manga: limita para dentro e amacia acima da cabeça. "e": + é para fora."""
+    fora = r if lado == "e" else -r
+    if fora < -BRACO_MAX_DENTRO:
+        fora = -BRACO_MAX_DENTRO
+    elif fora > BRACO_ALTO:
+        fora = BRACO_ALTO + (fora - BRACO_ALTO) * 0.4
+    return fora if lado == "e" else -fora
+
+
+def cabeca_para(boneco: dict[str, Any], expressao: str, boca: str | None) -> str:
+    """Qual cabeça desenhar: a da expressão; falando (boca aberta) alterna as cabeças de fala."""
+    exp = boneco["expressoes"]
+    if boca in BOCA_ABERTA and boneco["falas"] and expressao in ("neutro", "falando", "", None):
+        return boneco["falas"][sorted(BOCA_ABERTA).index(boca) % len(boneco["falas"])]
+    for nome in (expressao, PARECIDA.get(expressao or ""), "neutro"):
+        if nome and nome in exp and exp[nome] in boneco["cabecas"]:
+            return exp[nome]
+    return next(iter(boneco["cabecas"]))
+
+
+def _giro(p: dict[str, float], px: float, py: float, k: float) -> str:
+    """Transformação de um osso em volta do pivô (px, py); deslocamentos na escala do boneco."""
+    return (f'translate({px + p.get("x", 0) * k:.2f},{py + p.get("y", 0) * k:.2f}) rotate({p.get("r", 0):.2f}) '
+            f'scale({p.get("sx", 1):.4f},{p.get("sy", 1):.4f}) translate({-px:.2f},{-py:.2f})')
+
+
+def svg(boneco: dict[str, Any], pose: dict[str, dict[str, float]], expressao: str = "neutro",
+        boca: str | None = None) -> str:
+    k = boneco["escala"]
+    hx, hy = boneco["quadril"]
+
+    def g(osso: str, px: float, py: float, dentro: str) -> str:
+        return f'<g transform="{_giro(pose.get(osso, {}), px, py, k)}">{dentro}</g>'
+
+    def peca(d: dict[str, Any]) -> str:
+        return f'<g transform="translate({d["x"]},{d["y"]})">{d["svg"]}</g>'
+
+    pernas = ""
+    if boneco["pernas"]:
+        q = boneco["pernas"].get("quadril")
+        if q:
+            pts = " ".join(f"{x},{y}" for x, y in q["pontos"])
+            pernas += (f'<polygon points="{pts}" fill="{q["cor"]}" stroke="#000" '
+                       f'stroke-width="{q.get("contorno", arte.ESPESSURA)}" stroke-linejoin="round"/>')
+        for lado in ("e", "d"):
+            d = boneco["pernas"]["lados"][lado]
+            p = pose.get(f"perna_{lado}", {})
+            giro_p = {**p, "r": p.get("r", 0) * PERNA}
+            pernas += f'<g transform="{_giro(giro_p, d["junta"][0], d["junta"][1], k)}">{peca(d)}</g>'
+    r = boneco["roupa"]
+    nx, ny = r["pescoco"]
+    tronco = (f'<ellipse cx="{nx}" cy="{ny - 14}" rx="42" ry="34" fill="rgb{tuple(r["pele"])}"/>'   # pescoço
+              + peca(r))
+    for lado in ("e", "d"):
+        d = boneco["bracos"][lado]
+        sup, inf = pose.get(f"braco_{lado}_sup", {}), pose.get(f"braco_{lado}_inf", {})
+        giro = {**sup, "r": angulo_braco(lado, sup.get("r", 0) + PARTE_DO_ANTEBRACO * inf.get("r", 0))}
+        tronco += f'<g transform="{_giro(giro, d["junta"][0], d["junta"][1], k)}">{peca(d)}</g>'
+    c = boneco["cabecas"][cabeca_para(boneco, expressao, boca)]
+    px, py = boneco["pescoco"]
+    tronco += g("cabeca", px, py, f'<g transform="translate({c["x"]},{c["y"] - c.get("dy", 0)})">{c["svg"]}</g>')
+    corpo = g("raiz", hx, hy, pernas + g("tronco", hx, hy, tronco))
+    x, y, w, h = boneco["viewbox"]
+    return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="{x:.1f} {y:.1f} {w:.1f} {h:.1f}" '
+            f'width="{w:.0f}" height="{h:.0f}">{corpo}</svg>')

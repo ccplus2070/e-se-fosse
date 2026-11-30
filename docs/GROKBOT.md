@@ -107,7 +107,10 @@ O que muda para você:
   esconde) e **pernas** (atrás da roupa, giram no quadril; a barra esconde o topo; na
   calça, um enchimento do quadril tapa o gancho). Camadas, de trás para a frente:
   quadril → pernas → pescoço → roupa → braços → cabeça. Personagem sem vão entre braço e
-  corpo (Tucano) ainda precisa da axila marcada à mão.
+  corpo (Tucano) precisa da axila marcada à mão (botão "Marcar axilas", um clique de cada
+  lado). **Nos vídeos:** personagem marcado como vetor (Elenco) que tem todas as peças usa
+  esse boneco no lugar do vetor simplificado, com os mesmos movimentos da biblioteca
+  (vetor/boneco_arte.py); sem as peças, continua o simplificado.
 
 **Banco de imagens:** `.\estudio.ps1 banco [-Tipo vetor|imagem] [-Personagem Léo]`
 lista tudo o que já foi desenhado, com tipo, categoria, origem (código, vetorizado,

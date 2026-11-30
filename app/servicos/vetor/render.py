@@ -13,10 +13,16 @@ from typing import Any
 
 from PIL import Image
 
-from . import movimentos, personagens
+from . import boneco_arte, movimentos, personagens
 
 VIEWBOX = (-180, -140, 760, 760)    # cabe o pulo, o braço levantado e o corpo deitado
 FPS_CACHE = 30
+
+
+def boneco_da_arte(nome: str) -> dict[str, Any] | None:
+    """Boneco com as peças da arte original (cabeças, braço + manga, roupa, pernas), se já existir."""
+    from ..produtor import apelido
+    return boneco_arte.carregar(apelido(nome))
 
 
 def _transformar(pivo: tuple[float, float], p: dict[str, float]) -> str:
@@ -27,13 +33,16 @@ def _transformar(pivo: tuple[float, float], p: dict[str, float]) -> str:
 
 def svg(nome: str, movimento: str = "parado", segundos: float = 0.0, expressao: str = "neutro",
         boca: str | None = None, piscando: bool = False, pose_extra: dict | None = None) -> str:
+    pose = movimentos.pose(movimento, segundos)
+    for osso, extra in (pose_extra or {}).items():
+        pose.setdefault(osso, {}).update(extra)
+    boneco = boneco_da_arte(nome)
+    if boneco is not None:              # arte original vetorizada (traço do canal) vence o simplificado
+        return boneco_arte.svg(boneco, pose, expressao, boca)
     s = personagens.spec(nome)
     if s is None:
         raise KeyError(f"{nome} não tem versão vetorial")
     esqueleto = personagens.ESQUELETOS.get(s.get("esqueleto", "humano"), personagens.ESQUELETO_HUMANO)
-    pose = movimentos.pose(movimento, segundos)
-    for osso, extra in (pose_extra or {}).items():
-        pose.setdefault(osso, {}).update(extra)
     pecas = personagens.partes(s)
     boca = boca or personagens.BOCA_DA_EXPRESSAO.get(expressao, "X")
     cara = personagens.rosto(s, expressao, piscando, boca)

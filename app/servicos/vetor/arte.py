@@ -671,6 +671,10 @@ def vetorizar_roupa(slug: str) -> dict[str, Any]:
         (destino / "pernas.json").unlink(missing_ok=True)
         for velho in (destino / "pernas").glob("perna_*.svg") if (destino / "pernas").exists() else ():
             velho.unlink()
+    rot_c, n_c = rotular(corpo)                    # sobras soltas (contorno do braço): ficariam boiando
+    if n_c > 1:
+        tamanhos = np.bincount(rot_c.ravel())
+        corpo &= tamanhos[rot_c] >= 150
     v = vetorizar(im, corpo)
     traco = "".join(
         f'<polyline points="{a[0] - v["x"]:.1f},{a[1] - v["y"]:.1f} {b[0] - v["x"]:.1f},{b[1] - v["y"]:.1f}" '

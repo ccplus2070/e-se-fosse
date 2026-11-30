@@ -243,6 +243,31 @@ def test_axilas_marcadas_a_mao(cliente):
     assert cliente.post("/api/vetor/arte/nao-existe/axilas", json={"e": [1, 1], "d": [2, 2]}).status_code == 404
 
 
+def test_boneco_da_arte_no_render():
+    """Com todas as peças, o render vetorial (o que a montagem chama) usa a arte original."""
+    from app.servicos.vetor import boneco_arte, render
+    pasta = config.PERSONAGENS / "pecas"
+    pasta.mkdir(parents=True, exist_ok=True)
+    boneco_moletom().save(pasta / "neutro-A.png")
+    boneco_moletom().save(pasta / "falando-A.png")
+    assert render.boneco_da_arte("Peças") is None                         # falta peça: não usa
+    arte.vetorizar_cabecas("pecas")
+    arte.marcar_axilas("pecas", {"e": [384, 500], "d": [646, 500]})
+    b = render.boneco_da_arte("Peças")
+    assert b is not None and set(b["bracos"]) == {"e", "d"}
+    assert boneco_arte.cabeca_para(b, "neutro", "A") == "falando-A"          # boca aberta: cabeça de fala
+    assert boneco_arte.cabeca_para(b, "panico", None) == "neutro-A"          # não tem: a mais parecida/neutro
+    assert boneco_arte.angulo_braco("e", 150) < 125 and boneco_arte.angulo_braco("e", -90) == -25
+    parado = render.imagem("Peças", "parado", 0.0, altura=300)
+    acena = render.imagem("Peças", "acenar", 0.2, altura=300)
+    assert parado.size == (300, 300) and parado.getbbox()
+    caixa = parado.getbbox()
+    assert caixa[3] > 0.95 * 300 and caixa[3] - caixa[1] > 0.6 * 300        # pés embaixo, ~70% da altura
+    assert acena.getbbox()[1] < caixa[1] + 5                                 # braço levantado
+    texto = render.svg("Peças", "acenar", 0.2)
+    assert "#ff00ff" not in texto.lower() and texto.count("rotate(") >= 5
+
+
 def test_bracos_sem_vao_pede_marcar():
     pasta = config.PERSONAGENS / "colado"
     pasta.mkdir(parents=True, exist_ok=True)
