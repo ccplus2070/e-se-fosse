@@ -102,3 +102,26 @@ comentários, compartilhamentos, inscritos, views engajadas (se o canal tiver),
 a curva de retenção e a % do feed de Shorts e da busca. **Não vêm pela API:**
 o "continuaram assistindo" e o CTR dos Shorts. Esses se digitam no portal
 (botão "Números").
+
+## 6. Pedidos do público (os comentários sugerem, o Julio decide)
+
+`servicos/pedidos_publico.py`, tabela `pedido_publico`. Em **Análises › Pedidos do público**:
+
+- **Ler comentários** lê os comentários dos vídeos publicados (YouTube Data API, só leitura)
+  e, de quebra, liga sozinho ao episódio certo os vídeos subidos pelo Studio (pelo título:
+  `titulo_feed`, `titulos_teste` ou título do episódio).
+- Comentário com "e se…" vira **ideia**; ideias parecidas se juntam num grupo, com peso =
+  curtidas + 3 × pedidos. Resposta curta com a palavra pedida no fim do episódio
+  ("Comenta MÃE ou PAI") vira **voto**, e o portal mostra a palavra vencedora.
+- **Bloqueio automático** (regras do canal): marca registrada, pedido de dinheiro ou compra,
+  link e palavrão.
+- **Nada vira vídeo sozinho.** O Julio ajusta o tema, escolhe o pilar e clica em "Criar
+  episódio com este tema"; o episódio nasce com `origem = publico:<autor>` e o portal sugere
+  o comentário fixado de agradecimento ("Esse episódio foi ideia de @fulano!").
+- O agente (GrokBot) só lê (`GET /api/agente/publico/pedidos`) e pode disparar a coleta
+  (`POST /api/agente/publico/coletar`); aprovar é só no painel.
+
+Permissão: o login do Analytics passou a pedir também `youtube.readonly`. Tokens antigos
+continuam valendo para o Analytics; para os comentários, rode uma vez
+`.\.venv\Scripts\python.exe -m app.servicos.metricas_youtube autorizar` (agora ele mostra
+o nome do canal conectado).

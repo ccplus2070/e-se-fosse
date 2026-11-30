@@ -922,3 +922,43 @@ def episodio_conferencia(eid: int) -> dict:
         if laudo:
             return {"conferencia": laudo}
     return {"conferencia": None}
+
+
+# --------------------------------------------------------------------------- #
+# Pedidos do público (os comentários sugerem, o Julio decide)
+# --------------------------------------------------------------------------- #
+
+class DecisaoPedidos(BaseModel):
+    ids: list[str]
+    tema: str = ""
+    pilar: str = "Escola"
+
+
+@rota.get("/publico/pedidos")
+def publico_pedidos(bloqueados: bool = False) -> dict:
+    from .servicos import metricas_youtube, pedidos_publico
+    return {**pedidos_publico.grupos(bloqueados), "leitura_autorizada": metricas_youtube.tem_leitura_do_canal()}
+
+
+@rota.post("/publico/coletar")
+async def publico_coletar() -> dict:
+    """Lê os comentários e liga sozinho os vídeos subidos pelo Studio aos episódios."""
+    from .servicos import metricas_youtube, pedidos_publico
+    try:
+        ligados = await asyncio.to_thread(pedidos_publico.vincular_videos)
+        r = await asyncio.to_thread(pedidos_publico.coletar)
+    except metricas_youtube.SemAutorizacao as erro:
+        raise HTTPException(409, str(erro))
+    return {"ok": True, **r, "videos_ligados": ligados}
+
+
+@rota.post("/publico/aprovar")
+def publico_aprovar(d: DecisaoPedidos) -> dict:
+    from .servicos import pedidos_publico
+    return {"ok": True, **pedidos_publico.aprovar(d.ids, d.tema, d.pilar)}
+
+
+@rota.post("/publico/descartar")
+def publico_descartar(d: DecisaoPedidos) -> dict:
+    from .servicos import pedidos_publico
+    return {"ok": True, "descartados": pedidos_publico.descartar(d.ids)}
