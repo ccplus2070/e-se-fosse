@@ -199,6 +199,38 @@ def test_expressao_que_falta_e_desenhada_so_ela_e_entra_no_boneco():
     assert elenco_dinamico.expressoes_faltando(r, {"Zeca"}) == {"Zeca": ["panico"]}
 
 
+def test_api_do_agente_mostra_a_biblioteca():
+    from fastapi.testclient import TestClient
+
+    from app.main import app
+    from app.servicos.vetor import objetos
+    banco.iniciar()
+    cenarios.registrar({"id": "biblioteca-magica", "nome": "Biblioteca mágica", "descricao": "magic library"}, 5)
+    Image.new("RGB", (8, 8)).save(cenarios.imagem("biblioteca-magica", "noite", "h"))
+    objetos.registrar({"id": "banana", "nome": "Banana", "descricao": "a banana", "tamanho": "medio"})
+    with TestClient(app, base_url="http://127.0.0.1:8810") as c:
+        d = c.get("/api/agente/biblioteca").json()
+    b = d["cenarios"]["biblioteca-magica"]
+    assert b["origem"] == "historia" and b["episodio"] == 5 and b["horas"] == ["noite"]
+    assert d["cenarios"]["sala-de-aula"]["origem"] == "fabrica"
+    assert d["objetos"]["banana"]["pronto"] is False and "explosao" in d["efeitos"]
+    assert "desenho" not in d["efeitos"]["explosao"] and "fala" in d["movimentos"]
+    assert d["limites_por_episodio"]["novos_objetos"] == 3
+
+
+def test_versao_le_o_commit_sem_o_programa_git(tmp_path):
+    from app.agente_api import _git_dos_arquivos
+    git = tmp_path / ".git"
+    (git / "refs" / "heads").mkdir(parents=True)
+    (git / "HEAD").write_text("ref: refs/heads/main\n", "utf-8")
+    (git / "refs" / "heads" / "main").write_text("8e173db7e86e855527bfb53db33040986b4ad970\n", "utf-8")
+    assert _git_dos_arquivos(tmp_path) == "8e173db"
+    (git / "refs" / "heads" / "main").unlink()
+    (git / "packed-refs").write_text("# pack\nabcdef1234567890 refs/heads/main\n", "utf-8")
+    assert _git_dos_arquivos(tmp_path) == "abcdef1"
+    assert _git_dos_arquivos(tmp_path / "nada") == ""
+
+
 def test_sem_vao_no_braco_fica_imagem_e_avisa_o_julio():
     _cadastrar("Colado", boneco())
     r = elenco_dinamico.vetorizar_personagem("Colado")

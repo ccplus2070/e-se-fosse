@@ -23,6 +23,7 @@ services:
       - ./segredos:/app/segredos           # chaves de API (o painel grava aqui)
       - ./roteiros:/app/roteiros
       - ./comfyui/models:/comfyui/models   # para baixar_qwen.py / baixar_flux.py
+      - ./.git:/app/.git:ro                # só leitura: a versão (commit) que o GrokBot vê em /versao
     environment:
       ESTUDIO_COMFYUI_URL: http://comfyui:8188
       # Só se o VoiceStudio rodar em outra máquina; vazio = usa o de Ajustes

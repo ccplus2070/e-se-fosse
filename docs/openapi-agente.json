@@ -1348,6 +1348,127 @@
         ]
       }
     },
+    "/api/agente/biblioteca": {
+      "get": {
+        "description": "Consulte ANTES de escrever ou revisar um roteiro: usar o que já existe não gasta desenho.\n\n- cenarios: id → nome, descrição, origem (fabrica|historia), episódio que criou e as horas\n  (dia/tarde/noite/roxo) que já têm imagem;\n- objetos: id → nome, descrição, tamanho, pronto (já desenhado e vetorizado);\n- efeitos: nome → duração, âncora no corpo, som;\n- expressoes: personagem → emoções com rosto desenhado (as outras usam a mais parecida);\n- movimentos: os do esqueleto (campo \"movimento\"/acao_visual).",
+        "operationId": "agente_biblioteca",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Resposta"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          },
+          "423": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            },
+            "description": "Locked"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Erro"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "security": [
+          {
+            "EstudioToken": []
+          },
+          {
+            "EstudioAprovacao": [],
+            "EstudioToken": []
+          }
+        ],
+        "summary": "Tudo o que dá para reaproveitar: cenários, objetos, efeitos, expressões e movimentos",
+        "tags": [
+          "agente"
+        ]
+      }
+    },
     "/api/agente/conformidade": {
       "post": {
         "operationId": "agente_conformidade",

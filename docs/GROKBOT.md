@@ -70,6 +70,7 @@ Códigos de saída: **0** ok · **1** erro da API (veja `mensagem` e `como_resol
 | `banco [-Tipo vetor\|imagem] [-Personagem Léo] [-Busca x]` | banco de imagens |
 | `vetor` | personagens vetoriais, quem está em uso, desenho (arte original ou simplificado), movimentos e apelidos |
 | `arte` · `arte <slug> -Vetorizar [-Pecas cabecas,bracos,roupa]` | peças da arte do canal por personagem; vetorizar só o que falta |
+| `biblioteca` | cenários, objetos, efeitos, expressões e movimentos que já existem: **consulte antes de escrever roteiro** |
 | `versao` · `ligar` · `desligar` | utilidades |
 
 Fluxo completo de um episódio:

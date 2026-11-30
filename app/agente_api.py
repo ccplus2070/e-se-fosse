@@ -115,6 +115,25 @@ def papel(pedido: Request) -> str:
 # Versão
 # --------------------------------------------------------------------------- #
 
+def _git_dos_arquivos(pasta) -> str:
+    """Commit atual lendo .git direto (o container não tem o programa git; o compose monta .git)."""
+    git = pasta / ".git"
+    try:
+        head = (git / "HEAD").read_text("utf-8").strip()
+        if not head.startswith("ref:"):
+            return head[:7]
+        ref = head.split(":", 1)[1].strip()
+        arq = git / ref
+        if arq.exists():
+            return arq.read_text("utf-8").strip()[:7]
+        for linha in (git / "packed-refs").read_text("utf-8").splitlines():
+            if linha.endswith(" " + ref):
+                return linha.split()[0][:7]
+    except OSError:
+        pass
+    return ""
+
+
 def _git_curto() -> str:
     import os
     if os.environ.get("ESTUDIO_GIT"):
@@ -122,9 +141,11 @@ def _git_curto() -> str:
     try:
         r = subprocess.run(["git", "rev-parse", "--short", "HEAD"], cwd=config.RAIZ,
                            capture_output=True, text=True, timeout=5)
-        return r.stdout.strip() if r.returncode == 0 else ""
+        if r.returncode == 0 and r.stdout.strip():
+            return r.stdout.strip()
     except Exception:
-        return ""
+        pass
+    return _git_dos_arquivos(config.RAIZ)
 
 
 _cache_openapi: dict[str, str] = {}
@@ -1178,6 +1199,41 @@ def vetor() -> dict[str, Any]:
                             for n in escolha.disponiveis()],
             "tipo_por_personagem": tipos,
             "movimentos": sorted(movimentos.MOVIMENTOS), "apelidos": movimentos.APELIDOS}
+
+
+@rota.get("/biblioteca", response_model=Resposta, operation_id="agente_biblioteca", responses=ERROS,
+          summary="Tudo o que dá para reaproveitar: cenários, objetos, efeitos, expressões e movimentos")
+def biblioteca() -> dict[str, Any]:
+    """Consulte ANTES de escrever ou revisar um roteiro: usar o que já existe não gasta desenho.
+
+    - cenarios: id → nome, descrição, origem (fabrica|historia), episódio que criou e as horas
+      (dia/tarde/noite/roxo) que já têm imagem;
+    - objetos: id → nome, descrição, tamanho, pronto (já desenhado e vetorizado);
+    - efeitos: nome → duração, âncora no corpo, som;
+    - expressoes: personagem → emoções com rosto desenhado (as outras usam a mais parecida);
+    - movimentos: os do esqueleto (campo "movimento"/acao_visual).
+    """
+    from .servicos import cenarios
+    from .servicos.produtor import apelido
+    from .servicos.vetor import arte, efeitos, escolha, movimentos, objetos
+    lista_cen = {}
+    for id_, c in cenarios.listar().items():
+        horas = sorted({h for h in ("dia", "tarde", "noite", "roxo")
+                        if cenarios.imagem(id_, h, "h").exists()})
+        lista_cen[id_] = {**{k: c.get(k) for k in ("nome", "descricao", "origem", "episodio")}, "horas": horas}
+    prontos = set(objetos.prontos())
+    lista_obj = {id_: {**{k: o.get(k) for k in ("nome", "descricao", "tamanho", "episodio")},
+                       "pronto": id_ in prontos} for id_, o in objetos.catalogo().items()}
+    tipos = escolha.tipos()
+    exps = {}
+    for nome in escolha.disponiveis():
+        if tipos.get(nome) == "vetor":
+            exps[nome] = sorted((arte.carregar(apelido(nome)) or {}).get("expressoes", {}))
+    return {"ok": True, "cenarios": lista_cen, "objetos": lista_obj,
+            "efeitos": {k: {c: v for c, v in e.items() if c != "desenho"} for k, e in efeitos.EFEITOS.items()},
+            "expressoes": exps, "movimentos": sorted(movimentos.MOVIMENTOS),
+            "limites_por_episodio": {"novos_personagens": 2, "novos_cenarios": cenarios.MAX_NOVOS,
+                                     "novos_objetos": objetos.MAX_NOVOS, "efeitos_por_cena": 1}}
 
 
 PECAS_ARTE = ("cabecas", "bracos", "roupa")

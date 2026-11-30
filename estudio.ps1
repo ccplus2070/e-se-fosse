@@ -141,7 +141,7 @@ switch ($Comando) {
         Write-Output '  episodio, criar, roteiro, conferir, checkpoints, aprovar, reprovar, desenhar, desenhos, produzir,'
         Write-Output '  laudo, galeria, baixar, arquivar, restaurar, agenda, agendar, pedir-publicacao, publicacao,'
         Write-Output '  enviar, cancelar-pedido, gastos, metricas, registrar-metricas, ajustes, ajustar, radar,'
-        Write-Output '  banco, vetor, arte, versao, ligar, desligar. Detalhes: docs/GROKBOT.md'
+        Write-Output '  banco, vetor, arte, biblioteca, versao, ligar, desligar. Detalhes: docs/GROKBOT.md'
         exit 0
     }
     'ligar' {
@@ -266,6 +266,15 @@ switch ($Comando) {
         Saida (Invoke-Estudio GET '/api/agente/vetor') {
             param($d) foreach ($p in $d.personagens) { "$($p.nome): $(if ($p.em_uso) { 'EM USO (vetor)' } else { 'disponível, hoje como imagem' }) · desenho $($p.desenho)" }
             "Movimentos: $($d.movimentos -join ', ')"
+        }
+    }
+    'biblioteca' {
+        Saida (Invoke-Estudio GET '/api/agente/biblioteca') {
+            param($d)
+            "Cenários: $((@($d.cenarios.PSObject.Properties) | ForEach-Object { "$($_.Name)$(if ($_.Value.origem -eq 'historia') { '*' })" }) -join ', ')  (* = criado por uma história)"
+            "Objetos: $((@($d.objetos.PSObject.Properties) | ForEach-Object { "$($_.Name)$(if (-not $_.Value.pronto) { ' (sem desenho)' })" }) -join ', ')"
+            "Efeitos: $((@($d.efeitos.PSObject.Properties.Name)) -join ', ')"
+            foreach ($p in @($d.expressoes.PSObject.Properties)) { "Expressões de $($p.Name): $($p.Value -join ', ')" }
         }
     }
     'arte' {
