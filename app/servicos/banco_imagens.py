@@ -116,6 +116,15 @@ def listar() -> list[dict[str, Any]]:
                       "origem": "vetorizado" if s.get("origem") == "vetorizado" else "código",
                       "licenca": "própria", "mb": 0, "alterado": None,
                       "em_uso": tipos.get(nome) == "vetor"})
+    # ---------------------------------------------------------------- arte do canal vetorizada (por partes)
+    from .vetor import arte
+    for p in arte.personagens():
+        man = arte.carregar(p["slug"]) or {}
+        por_arquivo = {k: e for e, k in man.get("expressoes", {}).items()}
+        for svg in arte.cabecas_svg(p["slug"]):
+            itens.append(_item(svg, "cabeça vetorial", origem="vetorizado", licenca="própria",
+                               personagem=nomes.get(p["slug"], p["slug"]), slug=p["slug"],
+                               expressao=por_arquivo.get(svg.stem), peca="cabeca"))
     objetos = config.DADOS / "vetores" / "objetos"
     if objetos.exists():
         for arq in sorted(objetos.glob("*.svg")):

@@ -2250,7 +2250,8 @@ async function telaBanco() {
   tela.innerHTML = `
     <header class="cabeca">
       <div><h1>Banco de imagens</h1><p>Tudo o que o estúdio já desenhou. <b>Vetor</b> é desenho por código, animável e sem custo; <b>imagem</b> é gerada por IA (ComfyUI ou Gemini).</p></div>
-      <div class="acoes"><button class="btn" data-acao="recarregar">${ic('girar', 'p')}Atualizar</button></div>
+      <div class="acoes"><button class="btn" data-acao="vetorizar-arte">${ic('varinha', 'p')}Vetorizar cabeças</button>
+        <button class="btn" data-acao="recarregar">${ic('girar', 'p')}Atualizar</button></div>
     </header>
     <section class="grade grade-4">
       <div class="cartao kpi"><span class="kpi-rotulo">${ic('arquivo')}Itens</span><span class="kpi-valor">${resumo.total}</span></div>
@@ -2304,8 +2305,37 @@ ACOES['abrir-banco'] = (b) => {
         <dt>Licença</dt><dd>${esc(i.licenca || '—')}</dd>
         <dt>Tamanho</dt><dd>${i.mb} MB</dd>
         <dt>Alterado</dt><dd>${i.alterado ? relativo(i.alterado) : '—'}</dd>
-        <dt>Arquivo</dt><dd><code>${esc(i.id)}</code></dd></dl></section>
+        ${i.expressao ? `<dt>Expressão</dt><dd>${esc(i.expressao)} (a usada para essa expressão)</dd>` : ''}
+        <dt>Arquivo</dt><dd><code>${esc(i.id)}</code></dd></dl>
+        ${i.peca === 'cabeca' ? `<div class="acoes" style="margin-top:14px">
+          <button class="btn" data-acao="cabeca-nao-usar" data-slug="${esc(i.slug)}" data-arquivo="${esc(i.nome)}">Não usar esta cabeça</button>
+          <span class="dica">Sai da biblioteca sem apagar (vai para <code>nao-usadas</code>). Use quando sobrar mão ou objeto no rosto.</span></div>` : ''}</section>
     </div></div>`);
+};
+ACOES['cabeca-nao-usar'] = async (b) => {
+  if (await ocupado(b, () => api(`/vetor/arte/${encodeURIComponent(b.dataset.slug)}/cabecas/${encodeURIComponent(b.dataset.arquivo)}/nao-usar`, { metodo: 'POST' }))) {
+    avisar('Cabeça fora da biblioteca. O arquivo continua guardado.', 'bom'); fecharGaveta(); telaBanco();
+  }
+};
+ACOES['vetorizar-arte'] = async () => {
+  const { personagens } = await api('/vetor/arte');
+  Object.assign(GAVETA, { tipo: 'vetorizar-arte', id: 'arte' });
+  abrirGaveta(`${topoGaveta('Vetorizar a arte do canal', '<span class="dica">passo 1: cabeças</span>')}
+    <div class="gaveta-corpo">
+      <p class="dica" style="margin-bottom:14px">Separa a cabeça de cada desenho do personagem e vetoriza no traço original. Cada expressão vira uma peça que gira no pescoço. Desenhos com mão no rosto ou outra pose são deixados de fora sozinhos; o que escapar, tire em <b>Não usar</b>.</p>
+      <div class="lista">${personagens.map((p) => `<div class="lista-item">
+        <div class="corpo"><strong>${esc(p.slug)}</strong>
+          <span class="dica">${plural(p.artes, 'desenho', 'desenhos')} · ${p.cabecas ? `${plural(p.cabecas, 'cabeça vetorial', 'cabeças vetoriais')} · ${p.descartadas} fora` : 'ainda não vetorizado'}${Object.keys(p.expressoes || {}).length ? ` · ${esc(Object.keys(p.expressoes).join(', '))}` : ''}</span></div>
+        <button class="btn p" data-acao="vetorizar-cabecas" data-slug="${esc(p.slug)}">${p.cabecas ? 'Refazer' : 'Vetorizar'}</button></div>`).join('')}</div>
+    </div>`);
+};
+ACOES['vetorizar-cabecas'] = async (b) => {
+  avisar(`Vetorizando ${b.dataset.slug}… leva de 10 s a 1 min.`);
+  const r = await ocupado(b, () => api(`/vetor/arte/${encodeURIComponent(b.dataset.slug)}/cabecas`, { metodo: 'POST' }));
+  if (r) {
+    avisar(`${b.dataset.slug}: ${plural(r.cabecas, 'cabeça vetorizada', 'cabeças vetorizadas')}, ${Object.keys(r.descartadas).length} fora.`, 'bom');
+    ACOES['vetorizar-arte'](); if (GLOBAL.rota === 'banco') telaBanco();
+  }
 };
 
 const ROTAS = {

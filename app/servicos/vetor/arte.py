@@ -1,0 +1,420 @@
+"""Vetorização da ARTE ORIGINAL do canal, por partes. Passo 1: a cabeça.
+
+Das artes de cada personagem (dados/personagens/<slug>/*.png, 1024x1024, fundo
+transparente) separa a cabeça de cada desenho e vetoriza (vtracer). O traço fica
+o do canal; a cabeça vira uma peça que gira no pescoço e troca de expressão.
+
+Saída: dados/vetores/arte/<slug>/cabecas/<arquivo>.svg e cabecas.json, com:
+  pescoco [x, y]   ponto onde a cabeça gira (meio da gola), em coordenadas da arte
+  expressoes       expressão -> arquivo (neutro, falando, feliz, surpresa, panico)
+  itens            arquivo -> {x, y, w, h, caminhos} (onde a peça encaixa na arte)
+  descartados      arquivo -> motivo (mão no rosto, objeto encostado, sem roupa...)
+
+Como separa (sem cor fixa: cada personagem tem a sua roupa e a sua pele):
+  1. cor da roupa = mediana no meio do tronco; gola = 1ª linha com roupa;
+  2. cor da pele = cor mais comum acima da gola (fora preto e branco);
+  3. cabeça = o maior pedaço acima da gola, menos roupa e menos a pele que só
+     começa perto da gola (pescoço, ombros, braços);
+  4. linhas pretas: só a grossura do contorno a partir da cabeça (ESPESSURA px).
+     Perto do ombro, queixo e ombro correm colados; o resto da faixa é da roupa.
+  5. descarta cabeças fora do tamanho normal do personagem (mão ou objeto colado).
+Vetorização: recorte sobre magenta (cor-chave) com folga; tudo o que é magenta sai.
+"""
+from __future__ import annotations
+
+import json
+import re
+import tempfile
+from collections import deque
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+from PIL import Image
+
+from ... import config
+
+ESPESSURA = 9                 # grossura do contorno preto da arte do canal (px na arte 1024)
+TOLERANCIA_TAMANHO = 0.10     # cabeça fora de ±10% do tamanho normal = mão/objeto colado
+FOLGA_CONTORNO = 18           # cabelo e boca mudam um pouco entre expressões
+SOBRA_MAXIMA = 2500           # px fora do contorno da cabeça neutra: acima disso é mão ou objeto
+FOLGA_PELE = 4                # mão no rosto: pele que sai do contorno da cabeça neutra…
+PELE_FORA_MAXIMA = 900        # …acima disso (px) é mão (boca aberta e queixo mexem pouco)
+EXPRESSOES = ("neutro", "falando", "feliz", "surpresa", "panico")
+MAGENTA = (255, 0, 255)
+
+
+# ------------------------------------------------------------------ utilidades
+def rotular(m: np.ndarray) -> tuple[np.ndarray, int]:
+    """Pedaços ligados (vizinhança 4)."""
+    h, w = m.shape
+    rot = np.zeros((h, w), np.int32)
+    n = 0
+    for y0, x0 in zip(*np.nonzero(m)):
+        if rot[y0, x0]:
+            continue
+        n += 1
+        rot[y0, x0] = n
+        fila = deque([(y0, x0)])
+        while fila:
+            y, x = fila.popleft()
+            for yy, xx in ((y - 1, x), (y + 1, x), (y, x - 1), (y, x + 1)):
+                if 0 <= yy < h and 0 <= xx < w and m[yy, xx] and not rot[yy, xx]:
+                    rot[yy, xx] = n
+                    fila.append((yy, xx))
+    return rot, n
+
+
+def dilatar(m: np.ndarray, r: int) -> np.ndarray:
+    m = m.copy()
+    for _ in range(r):
+        n = m.copy()
+        n[1:] |= m[:-1]; n[:-1] |= m[1:]; n[:, 1:] |= m[:, :-1]; n[:, :-1] |= m[:, 1:]
+        m = n
+    return m
+
+
+def distancia(origem: np.ndarray, maximo: int) -> np.ndarray:
+    """Passos de 1 px até a origem (até 'maximo'; além disso, maximo + 1)."""
+    d = np.full(origem.shape, maximo + 1, np.int32)
+    d[origem] = 0
+    atual = origem.copy()
+    for k in range(1, maximo + 1):
+        prox = dilatar(atual, 1)
+        d[prox & ~atual] = k
+        atual = prox
+    return d
+
+
+def _canais(im: np.ndarray):
+    return tuple(im[..., i].astype(int) for i in range(4))
+
+
+def _perto(im: np.ndarray, cor, limite: int) -> np.ndarray:
+    r, g, b, _ = _canais(im)
+    return (np.abs(r - cor[0]) + np.abs(g - cor[1]) + np.abs(b - cor[2])) < limite
+
+
+# ------------------------------------------------------------------ análise de um desenho
+def analisar(im: np.ndarray) -> dict[str, Any] | None:
+    """Cor da roupa, gola e cor da pele de um desenho. None se não achar roupa."""
+    r, g, b, a = _canais(im)
+    opaco = a > 40
+    preto = opaco & (np.maximum(np.maximum(r, g), b) < 95)
+    branco = opaco & (np.minimum(np.minimum(r, g), b) > 235)
+    ys, xs = np.nonzero(opaco)
+    if not len(ys):
+        return None
+    topo, base = int(ys.min()), int(ys.max())
+    cx = int(np.median(xs))
+    # roupa: a cor MAIS COMUM no meio do tronco (55% da altura da figura), sem preto e branco.
+    # Mais comum, e não mediana: o símbolo do peito (o raio da Mel) não pode virar "a roupa".
+    yc = topo + int((base - topo) * 0.55)
+    caixa = (slice(max(0, yc - 45), yc + 45), slice(max(0, cx - 70), cx + 70))
+    sel = opaco[caixa] & ~preto[caixa] & ~branco[caixa]
+    if sel.sum() < 50:
+        return None
+    roupa = _cor_mais_comum(im[caixa][sel])
+    e_roupa = opaco & ~preto & _perto(im, roupa, 90)
+    # gola: 1ª linha (de cima) com roupa no meio do corpo
+    faixa = slice(max(0, cx - 160), cx + 160)
+    linhas = np.nonzero(e_roupa[:, faixa].sum(axis=1) > 25)[0]
+    if not len(linhas):
+        return None
+    gola = int(linhas[0])
+    # pele: a cor mais comum acima da gola (fora preto, branco e roupa)
+    sel = opaco[:gola] & ~preto[:gola] & ~branco[:gola] & ~e_roupa[:gola]
+    if not sel.any():
+        return None
+    pele = _cor_mais_comum(im[:gola][sel])
+    return {"roupa": roupa, "pele": pele, "gola": gola, "topo": topo, "cx": cx}
+
+
+def _cor_mais_comum(pixels: np.ndarray) -> tuple[int, int, int]:
+    """Cor mais comum (em faixas de 16 por canal) e a mediana dos pixels dessa faixa."""
+    q = (pixels[:, :3] // 16).astype(int)
+    chave = q[:, 0] * 256 + q[:, 1] * 16 + q[:, 2]
+    mesma = chave == np.bincount(chave).argmax()
+    return tuple(int(np.median(pixels[:, i][mesma])) for i in range(3))
+
+
+def mascara_cabeca(im: np.ndarray, info: dict[str, Any]) -> np.ndarray:
+    """Só a cabeça: sem roupa, sem pescoço/ombros/braços, com o contorno do queixo inteiro."""
+    r, g, b, a = _canais(im)
+    gola, topo = info["gola"], info["topo"]
+    opaco = a > 30
+    preto = opaco & (np.maximum(np.maximum(r, g), b) < 95)
+    d_roupa = np.abs(r - info["roupa"][0]) + np.abs(g - info["roupa"][1]) + np.abs(b - info["roupa"][2])
+    d_pele = np.abs(r - info["pele"][0]) + np.abs(g - info["pele"][1]) + np.abs(b - info["pele"][2])
+    roupa = opaco & ~preto & (d_roupa < 90) & (d_roupa < d_pele)
+    pele = opaco & ~preto & (d_pele < 110) & ~roupa
+    limite = gola + 40                             # um pouco abaixo da gola (maria-chiquinha, capuz)
+    m = np.zeros(im.shape[:2], bool)
+    m[:limite] = opaco[:limite]
+    rot, n = rotular(m)
+    if not n:
+        return m
+    m = rot == (np.argmax(np.bincount(rot.ravel())[1:]) + 1)
+    # pele que só começa perto da gola é corpo (pescoço, ombros, braços de quem usa vestido)
+    rp, n_p = rotular(pele & m)
+    corpo = np.zeros_like(m)
+    perto_da_gola = gola - 0.25 * (gola - topo)
+    for k in range(1, n_p + 1):
+        if np.nonzero(rp == k)[0].min() > perto_da_gola:
+            corpo |= rp == k
+    cor = m & ~preto & ~roupa & ~corpo
+    contorno = preto & m & (distancia(cor, ESPESSURA + 3) <= ESPESSURA)
+    # massa preta grossa longe da gola (cabelo preto do Tucano) é cabeça, não traço
+    d_dentro = distancia(~preto | ~m, 8)
+    grosso = dilatar(preto & m & (d_dentro >= 7), 7) & preto & m
+    grosso[int(gola - 0.12 * (gola - topo)):] = False
+    return cor | contorno | grosso
+
+
+def pele_da_cabeca(im: np.ndarray, info: dict[str, Any], mascara: np.ndarray) -> np.ndarray:
+    """Pixels de pele dentro da cabeça (para achar mão no rosto)."""
+    r, g, b, a = _canais(im)
+    d_pele = np.abs(r - info["pele"][0]) + np.abs(g - info["pele"][1]) + np.abs(b - info["pele"][2])
+    return mascara & (a > 30) & (d_pele < 70)
+
+
+# ------------------------------------------------------------------ vetorizar
+def _fundo(caminho: str) -> bool:
+    cor = re.search(r'fill="#([0-9A-Fa-f]{6})"', caminho)
+    if not cor:
+        return False
+    v = int(cor.group(1), 16)
+    r, g, b = v >> 16, (v >> 8) & 255, v & 255
+    return r > 180 and b > 150 and g < r - 70 and g < b - 50      # magenta e a franja rosada
+
+
+def vetorizar(im: np.ndarray, mascara: np.ndarray) -> dict[str, Any]:
+    """Recorta a peça sobre magenta (com folga), vetoriza e tira o magenta. Devolve o SVG interno."""
+    import vtracer
+    ys, xs = np.nonzero(mascara)
+    x0, y0 = max(0, int(xs.min()) - 4), max(0, int(ys.min()) - 4)
+    x1, y1 = int(xs.max()) + 5, int(ys.max()) + 5
+    # folga grande: o magenta tem que ser a cor dominante do recorte, senão o vtracer pinta o fundo
+    # (retângulo) com a cor mais comum da peça (pele, preto...)
+    folga = max(24, int(0.4 * max(x1 - x0, y1 - y0)))
+    parte = im[y0:y1, x0:x1].copy()
+    parte[..., 3] = np.where(mascara[y0:y1, x0:x1], parte[..., 3], 0)
+    al = parte[..., 3:4].astype(float) / 255
+    rgb = (parte[..., :3].astype(float) * al).astype(np.uint8)      # borda meio transparente -> preto
+    rgb[parte[..., 3] < 20] = MAGENTA
+    h, w = rgb.shape[:2]
+    tela = np.zeros((h + 2 * folga, w + 2 * folga, 3), np.uint8)
+    tela[:] = MAGENTA
+    tela[folga:folga + h, folga:folga + w] = rgb
+    with tempfile.TemporaryDirectory() as tmp:
+        png, svg = Path(tmp) / "p.png", Path(tmp) / "p.svg"
+        Image.fromarray(tela).save(png)
+        cfg = vtracer.Config(hierarchical="stacked", mode="spline", filter_speckle=5, color_precision=6,
+                             layer_difference=24, corner_threshold=60, length_threshold=4.0,
+                             splice_threshold=45, path_precision=2)
+        vtracer.convert_file(str(png), str(svg), cfg)
+        texto = svg.read_text("utf-8")
+    caminhos = [c for c in re.findall(r"<path\b[^>]*/>", texto) if not _fundo(c)]
+    return {"x": x0, "y": y0, "w": x1 - x0, "h": y1 - y0, "caminhos": len(caminhos),
+            "svg": f'<g transform="translate({-folga},{-folga})">' + "".join(caminhos) + "</g>"}
+
+
+# ------------------------------------------------------------------ por personagem
+def pasta_arte(slug: str) -> Path:
+    return config.DADOS / "vetores" / "arte" / slug
+
+
+def _expressao_do_arquivo(stem: str) -> str | None:
+    base = stem.split("-")[0]
+    return {"falando": "falando", "neutro": "neutro", "feliz": "feliz", "surpresa": "surpresa",
+            "panico": "panico"}.get(base)
+
+
+def vetorizar_cabecas(slug: str, so: list[str] | None = None) -> dict[str, Any]:
+    """Vetoriza a cabeça de cada desenho do personagem e grava a biblioteca de cabeças.
+
+    Cabeças que o Julio tirou (nao_usar) continuam fora numa nova rodada.
+    """
+    _validar(slug)
+    origem = config.PERSONAGENS / slug
+    tiradas = set((carregar(slug) or {}).get("nao_usadas", {}))
+    if not origem.is_dir():
+        raise FileNotFoundError(f"Sem artes em {origem}")
+    arquivos = sorted(p for p in origem.glob("*.png")
+                      if not p.stem.startswith("referencia") and (not so or p.stem in so)
+                      and p.stem not in tiradas)
+    base = next((p for p in arquivos if p.stem.startswith("neutro")), arquivos[0] if arquivos else None)
+    if base is None:
+        raise FileNotFoundError(f"{slug}: nenhum desenho .png")
+    im_base = np.array(Image.open(base).convert("RGBA"))
+    info_base = analisar(im_base)
+    if info_base is None:
+        raise ValueError(f"{slug}: não achei roupa no desenho {base.name} (é um bicho?)")
+
+    candidatos: dict[str, tuple[np.ndarray, np.ndarray, dict]] = {}
+    descartados: dict[str, str] = {}
+    for arq in arquivos:
+        im = np.array(Image.open(arq).convert("RGBA"))
+        info = analisar(im)
+        if info is None or abs(info["gola"] - info_base["gola"]) > 25:
+            descartados[arq.stem] = "pose diferente (a gola não está no lugar de sempre)"
+            continue
+        info = {**info, "roupa": info_base["roupa"], "pele": info_base["pele"]}   # cores do personagem
+        m = mascara_cabeca(im, info)
+        if m.sum() < 1000:
+            descartados[arq.stem] = "cabeça não encontrada"
+            continue
+        candidatos[arq.stem] = (im, m, info)
+
+    # mão no rosto / objeto colado: o que passa muito do contorno da cabeça neutra do personagem
+    if base.stem in candidatos:
+        ref = dilatar(candidatos[base.stem][1], FOLGA_CONTORNO)
+        ref_pele = dilatar(candidatos[base.stem][1], FOLGA_PELE)
+        for k in list(candidatos):
+            im_k, m_k, info_k = candidatos[k]
+            dy = info_k["gola"] - info_base["gola"]
+            m = np.roll(m_k, -dy, axis=0)
+            pele = np.roll(pele_da_cabeca(im_k, info_k, m_k), -dy, axis=0)
+            if int((m & ~ref).sum()) > SOBRA_MAXIMA or int((pele & ~ref_pele).sum()) > PELE_FORA_MAXIMA:
+                descartados[k] = "mão ou objeto encostado na cabeça"
+                del candidatos[k]
+
+    # tamanho normal da cabeça (mediana): fora disso, há mão no rosto ou objeto colado
+    caixas = {k: _caixa(m) for k, (_, m, _) in candidatos.items()}
+    if not caixas:
+        raise ValueError(f"{slug}: nenhuma cabeça aproveitável")
+    lw = float(np.median([c[2] - c[0] for c in caixas.values()]))
+    lh = float(np.median([c[3] - c[1] for c in caixas.values()]))
+    destino = pasta_arte(slug) / "cabecas"
+    destino.mkdir(parents=True, exist_ok=True)
+    if not so:     # rodada completa: tira os SVGs que ESTE serviço gerou antes (nunca a arte original)
+        for k in (carregar(slug) or {}).get("itens", {}):
+            (destino / f"{k}.svg").unlink(missing_ok=True)
+    itens: dict[str, Any] = {}
+    for k, (im, m, info) in candidatos.items():
+        x0, y0, x1, y1 = caixas[k]
+        if abs((x1 - x0) / lw - 1) > TOLERANCIA_TAMANHO or abs((y1 - y0) / lh - 1) > TOLERANCIA_TAMANHO:
+            descartados[k] = "mão ou objeto encostado na cabeça"
+            continue
+        v = vetorizar(im, m)
+        (destino / f"{k}.svg").write_text(
+            f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {v["w"]} {v["h"]}">{v["svg"]}</svg>', "utf-8")
+        itens[k] = {"x": v["x"], "y": v["y"], "w": v["w"], "h": v["h"], "caminhos": v["caminhos"],
+                    "dy": info["gola"] - info_base["gola"], "svg": v["svg"]}
+
+    expressoes: dict[str, str] = {}
+    for k in sorted(itens):
+        e = _expressao_do_arquivo(k)
+        if e and e not in expressoes:
+            expressoes[e] = k
+    manifesto = {
+        "personagem": slug, "versao": 1, "origem": "vetorizado", "licenca": "própria",
+        "pescoco": [info_base["cx"], info_base["gola"]],
+        "cores": {"roupa": info_base["roupa"], "pele": info_base["pele"]},
+        "expressoes": expressoes,
+        "itens": {k: {c: v for c, v in it.items() if c != "svg"} for k, it in itens.items()},
+        "descartados": descartados,
+    }
+    antigo = carregar(slug)
+    if antigo and antigo.get("nao_usadas"):              # o que o Julio tirou continua fora
+        manifesto["nao_usadas"] = antigo["nao_usadas"]
+        for k in antigo["nao_usadas"]:
+            manifesto["descartados"][k] = "o Julio tirou (não usar)"
+    if antigo and so:                                    # rodou só alguns arquivos: junta com o que existia
+        antigo["itens"].update(manifesto["itens"])
+        for k in manifesto["itens"]:
+            antigo["descartados"].pop(k, None)
+        antigo["descartados"].update(descartados)
+        antigo["expressoes"] = {**manifesto["expressoes"], **antigo["expressoes"]}
+        manifesto = antigo
+    _gravar(slug, manifesto)
+    return manifesto
+
+
+def _caixa(m: np.ndarray) -> tuple[int, int, int, int]:
+    ys, xs = np.nonzero(m)
+    return int(xs.min()), int(ys.min()), int(xs.max()) + 1, int(ys.max()) + 1
+
+
+def carregar(slug: str) -> dict[str, Any] | None:
+    arq = pasta_arte(slug) / "cabecas.json"
+    try:
+        return json.loads(arq.read_text("utf-8"))
+    except (OSError, ValueError):
+        return None
+
+
+def cabecas_svg(slug: str) -> list[Path]:
+    pasta = pasta_arte(slug) / "cabecas"
+    return sorted(pasta.glob("*.svg")) if pasta.exists() else []
+
+
+SLUG_OK = re.compile(r"^[a-z0-9][a-z0-9-]{0,60}$")
+ARQUIVO_OK = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,80}$")
+
+
+def _validar(slug: str, arquivo: str | None = None) -> None:
+    if not SLUG_OK.match(slug or ""):
+        raise ValueError("Personagem inválido.")
+    if arquivo is not None and not ARQUIVO_OK.match(arquivo or ""):
+        raise ValueError("Arquivo inválido.")
+
+
+def personagens() -> list[dict[str, Any]]:
+    """Quem tem arte para vetorizar e quantas cabeças já tem."""
+    saida = []
+    if not config.PERSONAGENS.exists():
+        return saida
+    for pasta in sorted(p for p in config.PERSONAGENS.iterdir() if p.is_dir()):
+        artes = [p for p in pasta.glob("*.png") if not p.stem.startswith("referencia")]
+        if not artes:
+            continue
+        man = carregar(pasta.name) or {}
+        saida.append({"slug": pasta.name, "artes": len(artes), "cabecas": len(man.get("itens", {})),
+                      "descartadas": len(man.get("descartados", {})), "expressoes": man.get("expressoes", {})})
+    return saida
+
+
+def nao_usar(slug: str, arquivo: str) -> dict[str, Any]:
+    """Tira uma cabeça da biblioteca SEM apagar: o SVG vai para cabecas/nao-usadas/."""
+    _validar(slug, arquivo)
+    man = carregar(slug)
+    if not man or arquivo not in man["itens"]:
+        raise FileNotFoundError(f"{slug}: cabeça {arquivo} não está em uso.")
+    pasta = pasta_arte(slug) / "cabecas"
+    (pasta / "nao-usadas").mkdir(exist_ok=True)
+    origem = pasta / f"{arquivo}.svg"
+    if origem.exists():
+        origem.replace(pasta / "nao-usadas" / f"{arquivo}.svg")
+    man.setdefault("nao_usadas", {})[arquivo] = man["itens"].pop(arquivo)
+    man["descartados"][arquivo] = "o Julio tirou (não usar)"
+    man["expressoes"] = {e: k for e, k in man["expressoes"].items() if k != arquivo}
+    for k in sorted(man["itens"]):                       # a expressão pega a próxima variação
+        e = _expressao_do_arquivo(k)
+        if e and e not in man["expressoes"]:
+            man["expressoes"][e] = k
+    _gravar(slug, man)
+    return man
+
+
+def usar(slug: str, arquivo: str) -> dict[str, Any]:
+    """Traz de volta uma cabeça tirada com nao_usar()."""
+    _validar(slug, arquivo)
+    man = carregar(slug)
+    if not man or arquivo not in man.get("nao_usadas", {}):
+        raise FileNotFoundError(f"{slug}: {arquivo} não está entre as não usadas.")
+    pasta = pasta_arte(slug) / "cabecas"
+    guardado = pasta / "nao-usadas" / f"{arquivo}.svg"
+    if guardado.exists():
+        guardado.replace(pasta / f"{arquivo}.svg")
+    man["itens"][arquivo] = man["nao_usadas"].pop(arquivo)
+    man["descartados"].pop(arquivo, None)
+    e = _expressao_do_arquivo(arquivo)
+    if e and e not in man["expressoes"]:
+        man["expressoes"][e] = arquivo
+    _gravar(slug, man)
+    return man
+
+
+def _gravar(slug: str, man: dict[str, Any]) -> None:
+    (pasta_arte(slug) / "cabecas.json").write_text(json.dumps(man, ensure_ascii=False, indent=1), "utf-8")

@@ -97,6 +97,12 @@ O que muda para você:
   visual do canal. Se achar que um personagem deveria virar vetor, sugira ao Julio.
 - Personagem novo: por enquanto nasce como **imagem**. A vetorização (o Gemini desenha
   uma folha de partes e o estúdio vetoriza sobre o esqueleto comum) é a próxima etapa.
+- **Arte do canal vetorizada, por partes.** Passo 1 pronto: as **cabeças**. O estúdio
+  separa a cabeça de cada desenho original e vetoriza no traço do canal (categoria
+  `cabeça vetorial`, origem `vetorizado` no banco). Cada expressão é uma peça que gira no
+  pescoço. Desenho com mão no rosto fica de fora. Quem roda e quem tira uma cabeça
+  ("Não usar") é o Julio, no painel (Banco de imagens › Vetorizar cabeças). Corpo, braço
+  + manga e pernas são os próximos passos.
 
 **Banco de imagens:** `.\estudio.ps1 banco [-Tipo vetor|imagem] [-Personagem Léo]`
 lista tudo o que já foi desenhado, com tipo, categoria, origem (código, vetorizado,

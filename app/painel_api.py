@@ -643,6 +643,61 @@ def vetor_svg(nome: str, movimento: str = "parado", t: float = 0.0, expressao: s
     return Response(texto, media_type="image/svg+xml", headers={"cache-control": "no-cache"})
 
 
+_vetorizando: set[str] = set()
+
+
+@rota.get("/vetor/arte")
+def vetor_arte() -> dict:
+    """Personagens com arte do canal e quantas cabeças vetoriais cada um já tem."""
+    from .servicos.vetor import arte
+    return {"personagens": arte.personagens(), "vetorizando": sorted(_vetorizando)}
+
+
+@rota.get("/vetor/arte/{slug}/cabecas")
+def vetor_arte_cabecas(slug: str) -> dict:
+    from .servicos.vetor import arte
+    man = arte.carregar(slug) if arte.SLUG_OK.match(slug) else None
+    if not man:
+        raise HTTPException(404, f"{slug}: cabeças ainda não vetorizadas.")
+    return man
+
+
+@rota.post("/vetor/arte/{slug}/cabecas")
+async def vetor_arte_vetorizar(slug: str) -> dict:
+    """Vetoriza a cabeça de cada desenho do personagem (leva de 10 s a 1 min)."""
+    import asyncio
+
+    from .servicos.vetor import arte
+    if slug in _vetorizando:
+        raise HTTPException(409, f"{slug}: já está vetorizando.")
+    _vetorizando.add(slug)
+    try:
+        man = await asyncio.to_thread(arte.vetorizar_cabecas, slug)
+    except FileNotFoundError as erro:
+        raise HTTPException(404, str(erro))
+    except ValueError as erro:
+        raise HTTPException(422, str(erro))
+    finally:
+        _vetorizando.discard(slug)
+    return {"slug": slug, "cabecas": len(man["itens"]), "descartadas": man["descartados"],
+            "expressoes": man["expressoes"]}
+
+
+@rota.post("/vetor/arte/{slug}/cabecas/{arquivo}/{acao}")
+def vetor_arte_usar(slug: str, arquivo: str, acao: str) -> dict:
+    """acao = nao-usar (tira da biblioteca, sem apagar) | usar (traz de volta)."""
+    from .servicos.vetor import arte
+    if acao not in ("usar", "nao-usar"):
+        raise HTTPException(404, "Ação desconhecida.")
+    try:
+        man = (arte.usar if acao == "usar" else arte.nao_usar)(slug, arquivo)
+    except FileNotFoundError as erro:
+        raise HTTPException(404, str(erro))
+    except ValueError as erro:
+        raise HTTPException(422, str(erro))
+    return {"slug": slug, "cabecas": len(man["itens"]), "expressoes": man["expressoes"]}
+
+
 @rota.get("/banco-imagens")
 def banco_imagens(tipo: str = "", categoria: str = "", personagem: str = "", episodio: str = "",
                   busca: str = "") -> dict:
