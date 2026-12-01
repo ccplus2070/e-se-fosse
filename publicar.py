@@ -138,8 +138,10 @@ def conferir_antes_de_subir(pasta: Path, formato: str, privacidade: str, meta: d
     from app.erros import ErroEstudio
     try:
         destinos.conferir("youtube", formato, pasta)
+        from app.servicos.publicacao import conferir_resolucao
+        conferir_resolucao(video)          # nada abaixo de 1080p (o rascunho é 720p)
     except ErroEstudio as erro:
-        raise SystemExit(erro.mensagem) from None
+        raise SystemExit(f"{erro.mensagem} {erro.como_resolver}") from None
     cfg = config.carregar()
     if cfg["canal"].get("feito_para_criancas"):
         raise SystemExit(

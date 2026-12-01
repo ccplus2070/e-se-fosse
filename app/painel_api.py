@@ -325,6 +325,8 @@ async def publicar_episodio(eid: int, p: PedidoPublicar, request: Request) -> di
         destinos.conferir("youtube", p.formato, pasta, ep)
     if not pasta or not (pasta / "saida" / f"{p.formato}.mp4").exists():
         raise HTTPException(400, f"Este episódio ainda não tem o vídeo {p.formato}.")
+    from .servicos.publicacao import conferir_resolucao
+    conferir_resolucao(pasta / "saida" / f"{p.formato}.mp4")    # nada abaixo de 1080p
 
     async def enviar() -> dict:
         import publicar as modulo   # publicar.py, na raiz do projeto

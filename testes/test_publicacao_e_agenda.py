@@ -236,3 +236,29 @@ def test_destinos_do_episodio_respeitam_serie_e_configuracao(tmp_path):
         with pytest.raises(ErroEstudio, match="Destino bloqueado"):
             destinos.conferir(rede, "short", tmp_path, ep)
     destinos.conferir("youtube", "short", tmp_path, {"formato": "sketch"})
+
+
+def test_rascunho_720p_nao_vai_para_o_youtube(cliente, produzido, monkeypatch):
+    """O rascunho (720x1280) fica no mesmo short.mp4: abaixo de 1080p o pedido é recusado."""
+    from app.servicos import publicacao
+    eid, _ = produzido
+    monkeypatch.setattr(publicacao, "resolucao", lambda video: (720, 1280))
+    r = cliente.post(f"/api/agente/episodios/{eid}/publicacao/pedidos", json={"formato": "short"})
+    assert r.status_code == 422 and r.json()["erro"]["codigo"] == "VIDEO_ABAIXO_1080P"
+    laudo = cliente.get(f"/api/agente/episodios/{eid}/laudo").json()
+    assert not laudo["pronto_para_pedir_publicacao"] and any("1080p" in m for m in laudo["motivos"])
+    monkeypatch.setattr(publicacao, "resolucao", lambda video: (1080, 1920))
+    assert cliente.post(f"/api/agente/episodios/{eid}/publicacao/pedidos", json={"formato": "short"}).status_code == 201
+
+
+def test_resolucao_lida_do_video_de_verdade(tmp_path):
+    import subprocess
+    from app.servicos import montagem, publicacao
+    mp4 = tmp_path / "short.mp4"
+    subprocess.run([montagem.ffmpeg(), "-loglevel", "error", "-f", "lavfi", "-i", "testsrc=size=720x1280:rate=10",
+                    "-t", "1", "-pix_fmt", "yuv420p", str(mp4)], check=True)
+    assert publicacao.resolucao(mp4) == (720, 1280)
+    import pytest as _pytest
+    from app.erros import ErroEstudio
+    with _pytest.raises(ErroEstudio):
+        publicacao.conferir_resolucao(mp4)

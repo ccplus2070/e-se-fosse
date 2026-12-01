@@ -47,7 +47,33 @@ def _video(eid: int, formato: str, rede: str = "youtube") -> Path:
         raise ErroEstudio(400, "SEM_VIDEO", f"Este episódio não tem o vídeo {formato}.",
                           "Produza o formato pedido (longo precisa de roteiro com 10+ cenas; "
                           "completo só existe na pasta do último episódio de uma novelinha).")
+    conferir_resolucao(video)
     return video
+
+
+RESOLUCAO_MINIMA = 1080      # lado menor: 1080x1920 (Short) ou 1920x1080 (longo)
+
+
+def resolucao(video: Path) -> tuple[int, int] | None:
+    """(largura, altura) pelo cabeçalho do ffmpeg; None se não der para ler."""
+    from . import montagem
+    d = montagem.descricao_video(video)
+    return (d["largura"], d["altura"]) if d else None
+
+
+def conferir_resolucao(video: Path) -> None:
+    """Para o YouTube (e o TikTok) só sai vídeo com pelo menos 1080p.
+
+    O rascunho (720x1280) é gravado no mesmo short.mp4 que o final; sem esta trava
+    uma prévia podia ser pedida, aprovada e enviada. Arquivo que o ffmpeg não lê
+    não é barrado aqui (a própria plataforma recusa).
+    """
+    r = resolucao(video)
+    if r and min(r) < RESOLUCAO_MINIMA:
+        raise ErroEstudio(422, "VIDEO_ABAIXO_1080P",
+                          f"O {video.name} está em {r[0]}x{r[1]}: abaixo de 1080p não vai para o YouTube nem para o TikTok.",
+                          "É o rascunho. Produza o final (produzir <id> -Final ou 'Produzir final' no painel).",
+                          detalhes={"largura": r[0], "altura": r[1], "minimo": RESOLUCAO_MINIMA})
 
 
 def _ler(pid: int, eid: int | None = None) -> dict[str, Any]:
