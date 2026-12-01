@@ -29,8 +29,10 @@ aberto. A palavra do comentário sai de `roteiro.comentario` ("Comenta PASTEL").
 - **Linha do tempo:** trocas por 10 s, maior trecho sem troca, % de close, duração.
 - **Vídeo pronto (ffmpeg):** cortes reais (`scene`) e tela parada (`freezedetect`).
 - **Mix:** buracos de som entre falas e LUFS.
-- **Falas (opcional):** com `faster-whisper` instalado, ouve o vídeo e aponta
-  fala trocada ou coberta. Sem ele, o item fica "manual".
+- **Falas:** o `faster-whisper` (já nas `requirements.txt`) ouve o áudio e aponta
+  fala trocada, coberta ou com o fim comido. O modelo baixa no primeiro uso;
+  `ESTUDIO_WHISPER` escolhe o tamanho (`tiny` em máquina fraca, `small` é o
+  padrão). Sem o pacote o item fica "manual" e só a duração confere.
 
 Nada reprova sozinho: cada item volta `ok`, `aviso` ou `manual` com a dica. No
 ep 7 antigo a conferência achou 23 cortes em 47 s e 5 buracos de som; com a

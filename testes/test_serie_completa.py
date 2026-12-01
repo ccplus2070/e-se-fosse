@@ -75,6 +75,11 @@ def test_ultimo_episodio_pronto_gera_o_completo(monkeypatch):
     assert resumo["serie"] == "A escola travou"
     assert [e["numero"] for e in resumo["episodios"]] == [1, 2, 3]
     assert resumo["duracao_s"] == 150.0 and len(resumo["videos"]) == 3
+    # o texto do YouTube do completo fica pronto junto, sem herdar o do Short
+    texto = json.loads((destino.parent / "publicacao-completo.json").read_text("utf-8"))
+    assert texto["titulo"].startswith("A escola travou")
+    assert "3 episódios" in texto["titulo"]
+    assert "dia 1" in texto["descricao"] and "dia 3" in texto["descricao"]
 
 
 def test_episodio_do_meio_reprocessado_refaz_o_completo_no_ultimo(monkeypatch):
@@ -132,6 +137,34 @@ def test_falha_do_ffmpeg_nao_derruba_a_producao(monkeypatch):
 
     assert "serie.completa_falhou" in avisos
     assert not (_pasta(criados[2]["id"]) / "saida" / "completo.mp4").exists()
+
+
+def test_completo_velho_e_refeito_pela_varredura(monkeypatch):
+    import os
+
+    criados = _serie(3)
+    chamadas = _montador(monkeypatch)
+    asyncio.run(producao._completar_serie(criados[2]["id"]))
+    assert len(chamadas) == 1
+
+    # recente: a varredura não mexe
+    assert asyncio.run(producao.atualizar_completos()) == []
+    assert len(chamadas) == 1
+
+    # o completo ficou para trás (um Short foi refeito): a varredura refaz, uma vez
+    completo = _pasta(criados[2]["id"]) / "saida" / "completo.mp4"
+    os.utime(completo, (completo.stat().st_atime, completo.stat().st_mtime - 60))
+    assert asyncio.run(producao.atualizar_completos()) == ["A escola travou"]
+    assert len(chamadas) == 2
+    assert asyncio.run(producao.atualizar_completos()) == []
+
+
+def test_varredura_nao_junta_serie_incompleta(monkeypatch):
+    _serie(3, prontos=2)
+    chamadas = _montador(monkeypatch)
+
+    assert asyncio.run(producao.atualizar_completos()) == []
+    assert chamadas == []
 
 
 def test_sketch_nao_tem_completo(monkeypatch):

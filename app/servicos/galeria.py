@@ -144,6 +144,7 @@ def listar() -> list[dict[str, Any]]:
             "pilar": roteiro.get("pilar", ""),
             "formato": str(roteiro.get("formato") or "sketch"),
             "serie": str(roteiro.get("serie") or ""),
+            "serie_id": str(roteiro.get("serie_id") or ""),
             "serie_numero": _inteiro(roteiro.get("serie_numero")),
             "serie_total": _inteiro(roteiro.get("serie_total")),
             "cenas": len(roteiro.get("cenas", [])),

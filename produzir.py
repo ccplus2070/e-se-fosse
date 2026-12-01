@@ -70,6 +70,18 @@ async def principal() -> None:
                 print(f"  {chave}: {Path(feito[chave]).name}")
         print(f"  capas: {len(feito.get('capas', []))}")
 
+    # Este caminho não passa pela produção do painel: se ele mexeu em algum
+    # episódio de novelinha, o completo pode ter ficado com o Short antigo.
+    # Refaz o que estiver faltando ou velho, antes de encerrar.
+    from app.servicos import producao
+    try:
+        refeitas = await producao.atualizar_completos()
+    except Exception as erro:
+        print(f"\ncompleto: não deu para conferir ({str(erro)[:120]})")
+    else:
+        if refeitas:
+            print(f"\ncompletos refeitos: {', '.join(refeitas)}")
+
 
 if __name__ == "__main__":
     asyncio.run(principal())

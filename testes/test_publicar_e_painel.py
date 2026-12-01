@@ -49,6 +49,24 @@ def test_marca_no_titulo_barra_upload():
         publicar.conferir_antes_de_subir(pasta, "short", "private", meta, video)
 
 
+def test_completo_tem_texto_proprio_do_video_da_serie():
+    pasta, _video, _meta = _episodio()
+    (pasta / "saida" / "completo.mp4").write_bytes(b"completo")
+    (pasta / "saida" / "publicacao-completo.json").write_text(json.dumps({
+        "titulo": "A escola travou — a novelinha completa (3 episódios)",
+        "descricao": "A série inteira, na ordem.", "hashtags": ["#novelinha"]}), "utf-8")
+
+    # o completo não pode herdar o título do Short do último episódio
+    assert publicar._metadados(pasta, "completo")["titulo"].startswith("A escola travou")
+    assert publicar._metadados(pasta, "short")["titulo"] == "Seu professor repete a frase?"
+
+
+def test_completo_sem_o_texto_dele_nao_cai_no_do_short():
+    pasta, _video, _meta = _episodio()
+    with pytest.raises(SystemExit, match="publicacao-completo.json"):
+        publicar._metadados(pasta, "completo")
+
+
 def test_made_for_kids_fica_falso_no_codigo():
     fonte = (config.RAIZ / "publicar.py").read_text("utf-8")
     assert '"selfDeclaredMadeForKids": False' in fonte

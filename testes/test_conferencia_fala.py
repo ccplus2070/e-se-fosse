@@ -74,6 +74,17 @@ def test_palavra_inventada_pela_transcricao_e_ignorada():
     assert cf.faltando(esperado, dito) == []
 
 
+def test_sem_modelo_carregado_a_transcricao_devolve_none(monkeypatch):
+    from pathlib import Path
+
+    monkeypatch.setattr(cf, "_MODELO", False)
+    assert cf.transcrever(Path("nao-existe.wav")) is None
+
+
+def test_disponivel_diz_se_ha_reconhecedor_sem_carregar_o_modelo():
+    assert isinstance(cf.disponivel(), bool)
+
+
 def test_sem_reconhecedor_o_laudo_fica_so_na_duracao(tmp_path, monkeypatch):
     monkeypatch.setattr(cf, "transcrever", lambda _wav: None)
     wav = _wav(tmp_path / "fala.wav", 2.8)

@@ -188,6 +188,34 @@ def test_api_cria_a_novelinha_inteira(monkeypatch):
     assert [e["serie_numero"] for e in corpo["episodios"]] == [1, 2, 3]
 
 
+def test_formato_vem_do_roteiro_revisado_e_nao_do_banco():
+    from app.servicos import producao
+
+    # banco atrasado: episódio criado como sketch, roteiro revisado como novelinha
+    assert producao.formato_efetivo({"formato": "sketch"},
+                                    {"formato": "novelinha"}) == "novelinha"
+    # roteiro antigo, sem formato: vale o banco
+    assert producao.formato_efetivo({"formato": "novelinha"}, {"cenas": []}) == "novelinha"
+    # "completo" é vídeo montado, nunca um roteiro
+    assert producao.formato_efetivo({"formato": "sketch"}, {"formato": "completo"}) == "sketch"
+
+
+def test_serie_nasce_com_id_e_o_roteiro_carrega_ela(monkeypatch):
+    from app.servicos import roteirista
+
+    async def plano_falso(*_a, **_k):
+        return {"serie": "A escola travou", "premissa": "a escola trava",
+                "episodios": [{"numero": 1, "premissa": "dia 1", "gancho": "e o dia 2?"},
+                              {"numero": 2, "premissa": "dia 2", "gancho": ""}]}
+
+    monkeypatch.setattr(roteirista, "planejar_serie", plano_falso)
+    banco.iniciar()
+    criados, plano = asyncio.run(episodios.criar_novelinha("a escola travou", episodios=2))
+
+    assert plano["serie_id"]
+    assert {e["serie_id"] for e in criados} == {plano["serie_id"]}
+
+
 def test_api_diz_por_que_nao_planejou(monkeypatch):
     # sem provedor de roteiro o painel precisa da frase, não de "Internal Server Error"
     from fastapi.testclient import TestClient

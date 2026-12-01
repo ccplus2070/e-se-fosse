@@ -92,12 +92,28 @@ def test_serie_aberta_mais_antiga_vem_primeiro():
     assert alvo["episodio"]["id"] == primeira[0]["id"]
 
 
-def test_buraco_na_serie_vira_aviso():
+def test_buraco_na_serie_para_a_producao_em_vez_de_avisar():
     criados, _ = _serie()
     _pronto(criados[1]["id"])          # saiu o 2 e o 1 ainda não
+    # produzir o 1 agora gravaria um gancho que promete o que já foi ao ar
+    with pytest.raises(ErroEstudio, match="buraco") as erro:
+        episodios.serie_em_andamento()
+    assert erro.value.codigo == "SERIE_COM_BURACO"
+
+
+def test_duas_series_de_mesmo_nome_ficam_separadas():
+    primeira, _ = _serie(2, "Mesma")
+    segunda, _ = _serie(2, "Mesma")
+    with banco.conectar() as con:
+        con.execute("UPDATE episodio SET serie_id = 'primeira' WHERE serie = 'Mesma' AND id IN (?,?)",
+                    (primeira[0]["id"], primeira[1]["id"]))
+        con.execute("UPDATE episodio SET serie_id = 'segunda' WHERE serie = 'Mesma' AND id IN (?,?)",
+                    (segunda[0]["id"], segunda[1]["id"]))
+    _pronto(primeira[0]["id"])
+    _pronto(segunda[0]["id"])
+
     alvo = episodios.serie_em_andamento()
-    assert alvo["episodio"]["serie_numero"] == 1
-    assert "buraco" in alvo["aviso"] and "episódios 2 " in alvo["aviso"]
+    assert alvo["episodio"]["id"] == primeira[1]["id"]
 
 
 def test_serie_sem_biblia_e_erro_claro():

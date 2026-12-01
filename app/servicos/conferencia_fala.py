@@ -4,17 +4,22 @@ O Edge TTS às vezes come o fim da frase, e ninguém percebe até ouvir o vídeo
 pronto. Duas camadas:
 
   - duração (sempre): o áudio ficou bem mais curto do que o texto pede;
-  - transcrição (quando `faster-whisper` ou `whisper` estão instalados): diz
-    QUAIS palavras faltaram, comparando a fala esperada com a que saiu.
+  - transcrição (com `faster-whisper` ou `whisper` instalados): diz QUAIS
+    palavras faltaram, comparando a fala esperada com a que saiu. O modelo
+    baixa no primeiro uso; `ESTUDIO_WHISPER` escolhe o tamanho (padrão small).
 
 Sem reconhecedor instalado a conferência continua valendo pela duração — ela só
 não sabe apontar a palavra.
 """
 from __future__ import annotations
 
+import os
 import re
 import unicodedata
 from pathlib import Path
+
+# small acerta o pt-BR de fala curta sem pesar no CPU; tiny serve em máquina fraca.
+MODELO = os.environ.get("ESTUDIO_WHISPER", "small")
 
 # Ritmo de fala do português em desenho: ~2,4 palavras por segundo.
 PALAVRAS_POR_SEGUNDO = 2.4
@@ -44,6 +49,12 @@ def conferir_duracao(texto: str, duracao: float, velocidade: float = 1.0) -> dic
     }
 
 
+def disponivel() -> bool:
+    """Há reconhecedor instalado neste processo? (Não carrega o modelo.)"""
+    import importlib.util
+    return any(importlib.util.find_spec(nome) for nome in ("faster_whisper", "whisper"))
+
+
 def _modelo():
     """Carrega o reconhecedor uma vez por processo; False quando não há nenhum."""
     global _MODELO
@@ -57,9 +68,9 @@ def _modelo():
         except Exception:
             _MODELO = False
             return _MODELO
-        _MODELO = ("whisper", whisper.load_model("small"))
+        _MODELO = ("whisper", whisper.load_model(MODELO))
         return _MODELO
-    _MODELO = ("faster", WhisperModel("small", device="cpu", compute_type="int8"))
+    _MODELO = ("faster", WhisperModel(MODELO, device="cpu", compute_type="int8"))
     return _MODELO
 
 

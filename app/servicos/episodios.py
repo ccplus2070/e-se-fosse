@@ -29,7 +29,8 @@ def ler(eid: int) -> dict[str, Any]:
 
 def criar(tema: str, pilar: str = "Escola", elenco: list[str] | None = None,
           origem: str = "", rigoroso: bool = False, *, formato: str = "sketch",
-          serie_nome: str = "", serie_numero: int = 0) -> tuple[dict[str, Any], list[str]]:
+          serie_nome: str = "", serie_numero: int = 0,
+          serie_id: str = "") -> tuple[dict[str, Any], list[str]]:
     """Cria o episódio. rigoroso=True (agente) valida pilar, elenco e regra 3.
 
     Marca registrada no tema não recusa: vira o clichê (regra 2), com aviso.
@@ -65,10 +66,10 @@ def criar(tema: str, pilar: str = "Escola", elenco: list[str] | None = None,
     with banco.conectar() as con:
         cur = con.execute(
             "INSERT INTO episodio (titulo, tema, pilar, passo, status, elenco, origem, criado_em,"
-            " alterado_em, formato, serie, serie_numero)"
-            " VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+            " alterado_em, formato, serie, serie_numero, serie_id)"
+            " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (tema, tema, pilar, 2, "rascunho", json.dumps(elenco, ensure_ascii=False), origem, ts, ts,
-             formato, serie_nome, int(serie_numero)))
+             formato, serie_nome, int(serie_numero), serie_id or ""))
         novo = dict(con.execute("SELECT * FROM episodio WHERE id = ?", (cur.lastrowid,)).fetchone())
     novo["elenco"] = elenco
     (config.EPISODIOS / str(novo["id"])).mkdir(parents=True, exist_ok=True)
@@ -133,14 +134,16 @@ def serie_em_andamento() -> dict[str, Any] | None:
     episódio depois do que falta —, porque aí o gancho do que falta promete um
     episódio que o público já viu.
     """
+    from .serie import chave_da_serie
+
     with banco.conectar() as con:
         pendentes = [dict(r) for r in con.execute(
             "SELECT * FROM episodio WHERE formato = 'novelinha' AND serie <> ''"
             " AND status <> 'pronto' ORDER BY criado_em, id").fetchall()]
     if not pendentes:
         return None
-    nome = pendentes[0]["serie"]
-    ep = min((e for e in pendentes if e["serie"] == nome),
+    nome = chave_da_serie(pendentes[0])
+    ep = min((e for e in pendentes if chave_da_serie(e) == nome),
              key=lambda e: int(e["serie_numero"] or 0))
     numero = int(ep["serie_numero"] or 0)
     if numero < 1:
@@ -155,15 +158,26 @@ def serie_em_andamento() -> dict[str, Any] | None:
                           f"não está em {_arquivo_do_plano(ep['id'])}.",
                           "Planeje a série de novo ou restaure o novelinha.json.")
     with banco.conectar() as con:
-        feitos = sorted(int(r["serie_numero"] or 0) for r in con.execute(
-            "SELECT serie_numero FROM episodio WHERE formato = 'novelinha'"
-            " AND serie = ? AND status = 'pronto'", (nome,)).fetchall())
-    aviso = ""
+        # pela id quando existe: duas séries de mesmo nome não se misturam
+        if ep["serie_id"]:
+            feitos = sorted(int(r["serie_numero"] or 0) for r in con.execute(
+                "SELECT serie_numero FROM episodio WHERE formato = 'novelinha'"
+                " AND serie_id = ? AND status = 'pronto'", (ep["serie_id"],)).fetchall())
+        else:
+            feitos = sorted(int(r["serie_numero"] or 0) for r in con.execute(
+                "SELECT serie_numero FROM episodio WHERE formato = 'novelinha'"
+                " AND serie = ? AND status = 'pronto'", (ep["serie"],)).fetchall())
     if feitos and feitos != list(range(1, len(feitos) + 1)):
+        # O gancho de um episódio é a abertura do seguinte: produzir o que falta
+        # agora gravaria um vídeo que promete algo já publicado. Melhor parar e
+        # dizer o que fazer do que gastar um episódio inteiro errado.
         lista = ", ".join(str(n) for n in feitos)
-        aviso = (f"a série “{nome}” tem buraco: já saíram os episódios {lista} e o "
-                 f"próximo é o {numero}; o gancho dele promete o que já passou")
-    return {"episodio": ep, "aviso": aviso}
+        raise ErroEstudio(409, "SERIE_COM_BURACO",
+                          f"A série “{ep['serie']}” tem buraco: já saíram os episódios "
+                          f"{lista} e o próximo é o {numero}.",
+                          "Recoloque os números da série em ordem (1..N) no painel "
+                          "antes de produzir: o gancho de um é a abertura do outro.")
+    return {"episodio": ep, "aviso": ""}
 
 
 async def criar_novelinha(tema: str, *, episodios: int = 5, pilar: str = "Escola",
@@ -174,14 +188,20 @@ async def criar_novelinha(tema: str, *, episodios: int = 5, pilar: str = "Escola
     A bíblia fica gravada na pasta de cada episódio: é o que permite o roteiro
     de cada um pagar o gancho do anterior e prometer o seguinte.
     """
+    from uuid import uuid4
+
     from . import producao, roteirista
     plano = await roteirista.planejar_serie(tema, producao._elenco(), pilar=pilar,
                                             episodios=episodios,
                                             anteriores=producao._anteriores())
+    # A id nasce com a série: é ela que agrupa os episódios, mesmo se o nome mudar
+    # depois (e duas histórias com o mesmo nome não se misturam).
+    plano["serie_id"] = uuid4().hex
     criados = []
     for item in plano["episodios"]:
         ep, _avisos = criar(item["premissa"], pilar, elenco, origem, formato="novelinha",
-                            serie_nome=plano["serie"], serie_numero=item["numero"])
+                            serie_nome=plano["serie"], serie_numero=item["numero"],
+                            serie_id=plano["serie_id"])
         criados.append(ep)
     for ep in criados:
         _arquivo_do_plano(ep["id"]).write_text(

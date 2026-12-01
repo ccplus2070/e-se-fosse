@@ -1232,6 +1232,9 @@ function midiaHtml(a, todos = []) {
     <a href="${esc(a.url)}" download title="Baixar">${ic('baixar', 'p')}</a></figcaption></figure>`;
 }
 
+const NOME_FORMATO = { short: 'Short (9:16)', longo: 'Vídeo longo (16:9)', completo: 'Novelinha completa (9:16)' };
+const NOME_CURTO = { short: 'Short', longo: 'Longo', completo: 'Completo' };
+
 async function abaPublicar(corpo, d) {
   if (!d.arquivos.length) {
     corpo.innerHTML = vazio('youtube', 'Nada para publicar ainda', 'Quando a produção terminar, o vídeo, as capas e o texto do YouTube aparecem aqui.', '<button class="btn" data-acao="ir-aba" data-aba="producao">Ir para Produção</button>');
@@ -1268,7 +1271,7 @@ async function abaPublicar(corpo, d) {
           const t = d.publicando.find((x) => x.chave === `publicar-${d.id}-${f}`) || {};
           const pub = d.publicados.find((x) => x.formato === f);
           return `<div class="lista-item" style="flex-wrap:wrap">
-            <div class="corpo"><strong>${f === 'short' ? 'Short (9:16)' : 'Vídeo longo (16:9)'}</strong>
+            <div class="corpo"><strong>${NOME_FORMATO[f] || f}</strong>
               <span class="dica">${pub ? `enviado: <a href="${esc(pub.url)}" target="_blank" rel="noopener">${esc(pub.url)}</a> (${esc(pub.privacidade)})`
                 : t.estado === 'rodando' ? 'enviando…' : t.estado === 'falhou' ? `<span class="erro-txt">${esc(t.erro)}</span>` : 'ainda não enviado'}</span></div>
             <select id="priv-${f}" style="width:auto"><option value="private">Privado</option><option value="unlisted">Não listado</option><option value="public">Público</option></select>
@@ -1296,7 +1299,7 @@ async function carregarPedidos(d, formatos) {
       <p>O Grok Bot (ou você) pede; só você aprova, preso ao vídeo exato: outro render invalida a aprovação.</p></div></div>
     ${pedidos.length ? `<div class="lista">${pedidos.map((p) => `
       <div class="lista-item" style="flex-wrap:wrap">
-        <div class="corpo"><strong>#${p.id} · ${p.formato === 'short' ? 'Short' : 'Longo'} · ${esc({ private: 'privado', unlisted: 'não listado', public: 'público' }[p.privacidade] || p.privacidade)}${p.publicar_em ? ` · agendado ${quando(p.publicar_em)}` : ''}</strong>
+        <div class="corpo"><strong>#${p.id} · ${NOME_CURTO[p.formato] || p.formato} · ${esc({ private: 'privado', unlisted: 'não listado', public: 'público' }[p.privacidade] || p.privacidade)}${p.publicar_em ? ` · agendado ${quando(p.publicar_em)}` : ''}</strong>
           <span class="dica">pedido por ${esc(p.criado_por || '?')} · vídeo ${esc(p.video_sha256.slice(0, 12))}…${p.erro ? ` · <span class="erro-txt">${esc(p.erro)}</span>` : ''}${p.video_id ? ` · YouTube ${esc(p.video_id)}` : ''}</span></div>
         <span class="tag ${COR_PEDIDO[p.estado] || ''}">${esc(p.estado.replace('_', ' '))}</span>
         ${p.estado === 'aguardando_aprovacao' ? `
@@ -1306,7 +1309,7 @@ async function carregarPedidos(d, formatos) {
         ${['aguardando_aprovacao', 'aprovado'].includes(p.estado) ? `<button class="btn p fantasma" data-acao="pub-decidir" data-id="${p.id}" data-acao-pub="cancelar">Cancelar</button>` : ''}
       </div>`).join('')}</div>` : '<p class="dica">Nenhum pedido ainda.</p>'}
     <div class="acoes" style="margin-top:14px;flex-wrap:wrap">
-      <select id="ped-formato" style="width:auto">${formatos.map((f) => `<option value="${f}">${f === 'short' ? 'Short' : 'Longo'}</option>`).join('')}</select>
+      <select id="ped-formato" style="width:auto">${formatos.map((f) => `<option value="${f}">${NOME_CURTO[f] || f}</option>`).join('')}</select>
       <select id="ped-priv" style="width:auto"><option value="private">Privado</option><option value="unlisted">Não listado</option><option value="public">Público</option></select>
       <input type="datetime-local" id="ped-quando" style="width:auto" title="Opcional: o YouTube publica sozinho nessa hora">
       <button class="btn p" data-acao="pub-pedir">${ic('mais', 'p')}Pedir publicação</button>
@@ -1458,8 +1461,10 @@ function gruposDeSerie(episodios) {
   const mapa = new Map();
   for (const g of episodios) {
     if (!g.serie) continue;
-    if (!mapa.has(g.serie)) mapa.set(g.serie, { nome: g.serie, total: 0, eps: [], recente: '' });
-    const gr = mapa.get(g.serie);
+    // a id separa duas novelinhas de mesmo nome; sem ela, cai no nome
+    const chave = g.serie_id || g.serie;
+    if (!mapa.has(chave)) mapa.set(chave, { nome: g.serie, total: 0, eps: [], recente: '' });
+    const gr = mapa.get(chave);
     gr.eps.push(g);
     gr.total = Math.max(gr.total, g.serie_total || 0);
     if ((g.produzido_em || '') > gr.recente) gr.recente = g.produzido_em || '';
