@@ -66,3 +66,26 @@ services:
             - driver: nvidia
               count: all
               capabilities: [gpu]
+
+  # Ouvido: confere as vozes (Whisper) na placa de vídeo do PC. O painel do .24 chama
+  # pela Tailscale (ESTUDIO_OUVIDO_URL); sem o PC, confere no processador do servidor.
+  ouvido:
+    profiles: ["gpu"]
+    build: ./ouvido
+    image: e-se-fosse/ouvido
+    container_name: e-se-fosse-ouvido
+    restart: unless-stopped
+    depends_on: [comfyui]
+    ports:
+      - "127.0.0.1:8190:8190"
+    volumes:
+      - ./comfyui/hf-cache:/root/.cache/huggingface
+    environment:
+      TZ: ${TZ:-America/Sao_Paulo}
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]

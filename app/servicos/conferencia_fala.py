@@ -76,9 +76,39 @@ def _modelo():
     return _MODELO
 
 
+def _pelo_ouvido(wav: Path) -> str | None:
+    """Ouvido do PC (Whisper na placa de vídeo, ESTUDIO_OUVIDO_URL). None se o PC não responde."""
+    url = os.environ.get("ESTUDIO_OUVIDO_URL", "").strip().rstrip("/")
+    if not url:
+        return None
+    try:
+        from . import pc_noturno
+        if pc_noturno.ativo() and not pc_noturno.online():
+            return None
+    except Exception:
+        pass
+    try:
+        import httpx
+        r = httpx.post(f"{url}/transcrever", content=Path(wav).read_bytes(), timeout=60)
+        r.raise_for_status()
+        dados = r.json()
+        return str(dados.get("texto", "")).strip() if dados.get("ok") else None
+    except Exception as erro:
+        _LOG.info("Ouvido do PC não respondeu (%s); conferindo no processador.", type(erro).__name__)
+        return None
+
+
 def transcrever(wav: Path) -> str | None:
-    """O que foi realmente falado no arquivo; None quando não há reconhecedor."""
+    """O que foi realmente falado no arquivo; None quando não há reconhecedor.
+
+    Primeiro o ouvido do PC (placa de vídeo). Com ESTUDIO_OUVIDO_URL definido, o servidor
+    nunca roda o Whisper (processamento pesado só no PC): sem o PC, confere pela duração."""
     global _MODELO
+    pelo_pc = _pelo_ouvido(wav)
+    if pelo_pc is not None:
+        return pelo_pc
+    if os.environ.get("ESTUDIO_OUVIDO_URL", "").strip():
+        return None          # com ouvido configurado, nada de Whisper pesado aqui: confere pela duração
     try:
         modelo = _modelo()
     except Exception as erro:

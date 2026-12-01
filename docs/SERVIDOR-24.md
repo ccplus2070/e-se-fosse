@@ -34,3 +34,9 @@ O estúdio **recusa subir** se faltar token para o endereço do Grok ou o Access
    - mudar os retornos de login (TikTok e YouTube) para o endereço novo;
    - tirar `ESTUDIO_SEM_ROTINAS`;
    - parar o painel do Windows (o ComfyUI continua).
+
+## Ouvido do PC (conferência das vozes)
+O Whisper que confere cada fala roda no PC, na placa de vídeo (`docker compose --profile gpu up -d --build ouvido`,
+porta 8190 presa ao IP da Tailscale do PC pelo override local). No `.env` do .24:
+`ESTUDIO_OUVIDO_URL=http://100.105.150.118:8190`. Com essa variável, o servidor nunca roda o Whisper:
+sem o PC, a fala é conferida só pela duração.
