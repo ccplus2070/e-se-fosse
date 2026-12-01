@@ -732,6 +732,21 @@ def manual_do_grok():
     return HTMLResponse(integracao.pagina_manual(app.openapi()), headers={"cache-control": "no-store"})
 
 
+@app.get("/grok/versao", include_in_schema=False)
+def versao_do_manual() -> dict:
+    """Para o Grok conferir de vez em quando se algo mudou (prompt, novidades ou rotas)."""
+    from .servicos import integracao
+    return integracao.versao(app.openapi())
+
+
+@app.get("/grok.md", include_in_schema=False)
+def manual_em_texto():
+    from fastapi.responses import PlainTextResponse
+    from .servicos import integracao
+    return PlainTextResponse(integracao.manual_texto(app.openapi()), media_type="text/markdown; charset=utf-8",
+                             headers={"cache-control": "no-store"})
+
+
 @app.get("/grok/doc/{nome}", include_in_schema=False)
 def documento_do_grok(nome: str):
     from .servicos import integracao
@@ -758,7 +773,8 @@ def integracao_estado() -> dict:
                            for n, (_, t, d) in integracao.DOCUMENTOS.items()],
             "api": {"rotas": sum(len(g["rotas"]) for g in bib), "grupos": len(bib),
                     "manual": "/grok", "openapi": "/api/agente/openapi.json"},
-            "prompt": integracao.prompt_do_grok(), "novidades": integracao.novidades()}
+            "prompt": integracao.prompt_do_grok(), "novidades": integracao.novidades(),
+            "versao": integracao.versao(app.openapi())}
 
 
 @app.get("/api/integracao/atividade", include_in_schema=False)

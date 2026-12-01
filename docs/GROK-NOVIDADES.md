@@ -4,6 +4,11 @@ O que mudou no estúdio para o agente, do mais novo para o mais antigo. Toda mel
 afeta o Grok (rotas, comandos, regras de uso ou o prompt) entra aqui e aparece no painel
 em Sistema › Integração e no Manual (/grok).
 
+## 2026-12-01 · Um link só e conferência de versão
+- O manual `/grok` traz as instruções completas no topo. Basta este link.
+- `GET /grok/versao` devolve a versão do manual. No começo de cada sessão e uma vez por dia,
+  confira; se mudou, releia `/grok` (ou `/grok.md`, em texto).
+
 ## 2026-12-01 · Atividade do Grok e identificação
 - Toda chamada à API do agente fica registrada e aparece no painel em Integração › Atividade do Grok.
 - Identifique-se com `X-Estudio-Agente: grok` e diga o que está fazendo com `X-Estudio-Tarefa`.

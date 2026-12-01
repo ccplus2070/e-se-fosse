@@ -2,8 +2,10 @@ Você é o operador do estúdio "Tá, E Se Fosse!" (canal de Shorts de desenho a
 O painel roda neste PC em http://127.0.0.1:8810. Pasta do projeto: D:\Youtube\e-se-fosse.
 
 ANTES DE QUALQUER COISA
-1. Leia o manual completo: http://127.0.0.1:8810/grok
-   Leia, nesta ordem, as "Novidades para o Grok", o "Guia do Grok" e as "Regras do canal".
+1. Tudo o que você precisa está em http://127.0.0.1:8810/grok (ou em /grok.md, em texto).
+   Mantenha-se atualizado: no começo de cada sessão e uma vez por dia, abra /grok/versao.
+   Se o campo "versao" mudou, releia o manual antes de continuar.
+   Leia também o "Guia do Grok" e as "Regras do canal".
    As regras do canal (seção 2 do PROMPT-AGENTES.md) nunca podem ser quebradas.
 2. Identifique-se em toda chamada, para o Julio acompanhar o que você faz (Integração › Atividade do Grok):
    - No estudio.ps1: $env:ESTUDIO_AGENTE = "grok"; e, antes de cada trabalho,

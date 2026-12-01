@@ -29,8 +29,12 @@ export async function telaIntegracao(ctx) {
 
     <section class="cartao secao">
       <h2>Grok (agente)</h2>
-      <p class="dica">Mande este link para o Grok: ali estão o prompt, as novidades, o guia, as regras, as metas e todas as ${d.api.rotas} rotas da API, em ${d.api.grupos} grupos. Ele só funciona neste PC (127.0.0.1).</p>
+      <p class="dica">Mande <b>só este link</b> para o Grok. Ali estão as instruções completas, as novidades, as regras e todas as ${d.api.rotas} rotas da API. Ele confere sozinho, no começo de cada sessão e uma vez por dia, se algo mudou. Só funciona neste PC (127.0.0.1).</p>
       ${link('Manual do Grok', d.api.manual)}
+      <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:6px 0">
+        <span class="tag roxa" style="display:inline-block;width:120px;text-align:center">versão ${esc(d.versao.versao)}</span>
+        <span class="dica">atualizado em ${esc(d.versao.atualizado_em)} · o Grok confere em <code>${esc(BASE)}/grok/versao</code></span></div>
+      <div style="margin:8px 0"><button class="btn p" data-copiar="${esc(`Leia e siga as instruções de ${BASE}/grok . No começo de cada sessão e uma vez por dia, abra ${BASE}/grok/versao; se a versão mudou, releia o manual.`)}">${ic('copiar', 'p')}Copiar mensagem para o Grok</button></div>
       ${link('OpenAPI do agente (JSON)', d.api.openapi)}
       ${linha(sim(!e.grok.token_exigido, e.grok.token_exigido ? 'pede token' : 'sem token'), e.grok.token_exigido ? 'O agente precisa mandar o cabeçalho X-Estudio-Token.' : 'O painel aceita o agente sem token (só neste PC).')}
     </section>

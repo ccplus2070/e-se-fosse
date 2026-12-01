@@ -217,6 +217,43 @@ def pagina(titulo: str, corpo: str) -> str:
             "<a href='/#/integracao'>Voltar ao painel</a></nav>" + corpo + "</body></html>")
 
 
+def versao(esquema: dict[str, Any]) -> dict[str, Any]:
+    """Assinatura do que o Grok precisa saber: muda quando o prompt, as novidades ou as rotas mudam."""
+    import hashlib
+    rotas = sorted(f"{m.upper()} {p}" for p, ops in esquema.get("paths", {}).items()
+                   if p.startswith("/api/agente") for m in ops)
+    novas = novidades(3)
+    base = prompt_do_grok() + "\n" + "\n".join(rotas) + "\n" + repr(novidades(50))
+    return {"versao": hashlib.sha256(base.encode("utf-8")).hexdigest()[:12],
+            "atualizado_em": novas[0]["data"] if novas else "",
+            "ultimas_novidades": [f"{n['data']} · {n['titulo']}" for n in novas],
+            "rotas": len(rotas), "manual": "/grok", "manual_texto": "/grok.md",
+            "como_usar": "Guarde 'versao'. Se mudar, releia /grok (ou /grok.md) antes de continuar."}
+
+
+def manual_texto(esquema: dict[str, Any]) -> str:
+    """O manual inteiro em Markdown simples: o jeito mais fácil de um agente ler."""
+    v = versao(esquema)
+    partes = [f"# Manual do Grok · Tá, E Se Fosse! (versão {v['versao']}, atualizado em {v['atualizado_em']})", "",
+              "## Suas instruções", "", prompt_do_grok(), "",
+              "## Como se manter atualizado", "",
+              "- No começo de cada sessão e uma vez por dia: GET http://127.0.0.1:8810/grok/versao.",
+              "- Se o campo 'versao' mudou desde a última vez, releia este manual inteiro antes de continuar.", "",
+              "## Novidades recentes", ""]
+    for n in novidades(5):
+        partes.append(f"### {n['data']} · {n['titulo']}")
+        partes += [f"- {i}" for i in n["itens"]]
+        partes.append("")
+    partes += ["## Documentos completos", ""]
+    partes += [f"- {t}: http://127.0.0.1:8810/grok/doc/{n} — {d}" for n, (_, t, d) in DOCUMENTOS.items()]
+    partes += ["", f"## Biblioteca da API ({v['rotas']} rotas; esquema em /api/agente/openapi.json)", ""]
+    for g in biblioteca(esquema):
+        partes.append(f"### {g['grupo']}")
+        partes += [f"- {r['metodo']} {r['caminho']} — {r['resumo']}" for r in g["rotas"]]
+        partes.append("")
+    return "\n".join(partes)
+
+
 def pagina_manual(esquema: dict[str, Any]) -> str:
     docs = "".join(f"<li><a href='/grok/doc/{n}'><b>{html.escape(t)}</b></a> — {html.escape(d)}</li>"
                    for n, (_, t, d) in DOCUMENTOS.items())
@@ -227,8 +264,16 @@ def pagina_manual(esquema: dict[str, Any]) -> str:
             f"<tr><td style='width:64px'><span class='m {r['metodo']}'>{r['metodo']}</span></td>"
             f"<td><code>{html.escape(r['caminho'])}</code></td><td>{html.escape(r['resumo'])}</td></tr>"
             for r in g["rotas"]) + "</table>" for g in bib)
+    v = versao(esquema)
     corpo = (
         "<h1>Manual do Grok · Tá, E Se Fosse! Estúdio</h1>"
+        f"<p class='dica'>Versão <code>{v['versao']}</code> · atualizado em {html.escape(v['atualizado_em'])}. "
+        "Confira <a href='/grok/versao'>/grok/versao</a> no começo de cada sessão e uma vez por dia: se a versão mudou, "
+        "releia esta página. Versão em texto: <a href='/grok.md'>/grok.md</a>.</p>"
+        "<h2>Suas instruções</h2><pre><code>" + html.escape(prompt_do_grok()) + "</code></pre>"
+        "<h2>Novidades recentes</h2>" + "".join(
+            f"<h3>{html.escape(n['data'])} · {html.escape(n['titulo'])}</h3><ul>"
+            + "".join(f"<li>{_inline(i)}</li>" for i in n["itens"]) + "</ul>" for n in novidades(3)) +
         "<p class='dica'>Tudo o que o agente precisa para trabalhar no painel: instruções e a biblioteca da API. "
         "O painel responde em <code>http://127.0.0.1:8810</code> (só neste PC). Toda rota do agente começa com "
         "<code>/api/agente</code>; com <code>ESTUDIO_TOKEN</code> ligado, mande o cabeçalho <code>X-Estudio-Token</code>.</p>"
