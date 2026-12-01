@@ -49,7 +49,7 @@ async function api(caminho, { metodo = 'GET', corpo, tokenHumano = '', tentativa
   return dados;
 }
 
-function pedirToken(titulo, texto, { senha = true } = {}) {
+function pedirToken(titulo, texto, { senha = true, permitirVazio = false } = {}) {
   return new Promise((resolver) => {
     const fundo = $('#modal');
     fundo.innerHTML = `<form class="modal" role="dialog" aria-modal="true" aria-labelledby="tok-titulo">
@@ -59,7 +59,7 @@ function pedirToken(titulo, texto, { senha = true } = {}) {
         <button type="submit" class="btn primario">Confirmar</button></div></form>`;
     fundo.hidden = false;
     const fechar = (v) => { fundo.hidden = true; fundo.innerHTML = ''; resolver(v); };
-    $('form', fundo).onsubmit = (e) => { e.preventDefault(); fechar($('#tok-valor').value.trim() || null); };
+    $('form', fundo).onsubmit = (e) => { e.preventDefault(); const v = $('#tok-valor').value.trim(); fechar(v || (permitirVazio ? '' : null)); };
     $('[data-r="0"]', fundo).onclick = () => fechar(null);
     $('#tok-valor').focus();
   });
@@ -893,6 +893,8 @@ async function telaEpisodios(idAbrir) {
           <p class="ep-titulo">${esc(ep.titulo)}</p>
           <span class="ep-meta">
             <span class="tag amarela">${esc(ep.pilar)}</span>
+            ${ep.nota_ia != null ? `<span class="tag ${ep.nota_ia >= 7 ? 'verde' : (ep.nota_ia >= 5 ? 'amarela' : 'vermelha')}" title="Nota da discussão do roteiro (${esc(ep.debate_ia)})">IA ${ep.nota_ia}/10</span>` : ''}
+            ${ep.nota_ia != null ? `<span class="tag" title="Quanto a reescrita mudou as falas da primeira versão">${ep.alteracao_ia ? `reescrito ${ep.alteracao_ia}%` : 'sem reescrita'}</span>` : ''}
             ${ep.publicar_em ? `<span>${ic('calendario', 'p')} ${quando(ep.publicar_em)}</span>` : ''}
             ${ep.elenco.length ? `<span>${esc(ep.elenco.slice(0, 4).join(', '))}${ep.elenco.length > 4 ? '…' : ''}</span>` : ''}
             <span>· ${relativo(ep.alterado_em)}</span>
@@ -1033,6 +1035,7 @@ async function carregarAprovacoes(eid) {
               ? `${esc(c.estado)} por ${esc(c.por || '?')}${c.nota ? ` · “${esc(c.nota)}”` : ''}`
               : esc(c.motivo || (c.quem_pode === 'julio' ? 'só o Julio aprova' : 'você ou o Grok Bot'))}</span></div>
           <span class="tag ${COR_CP[c.estado] || ''}">${esc(c.estado)}</span>
+          ${c.etapa === 'roteiro' && c.estado === 'reprovado' ? `<button class="btn p primario" data-acao="escrever-roteiro">${ic('girar', 'p')}Refazer roteiro</button>` : ''}
           ${c.estado !== 'aprovado' ? `<button class="btn p" data-acao="cp-decidir" data-etapa="${c.etapa}" data-aprovar="1" ${c.estado === 'bloqueado' ? 'disabled' : ''}>${ic('check', 'p')}Aprovar</button>` : ''}
           <button class="btn p fantasma" data-acao="cp-decidir" data-etapa="${c.etapa}" data-aprovar="0">Reprovar</button>
         </div>`).join('')}</div>`;
@@ -1105,8 +1108,13 @@ ACOES['ep-remover'] = async () => {
   } catch (e) { avisar(e.message, 'erro'); }
 };
 ACOES['escrever-roteiro'] = async (b) => {
-  if (GAVETA.dados?.roteiro && !await perguntar({ titulo: 'Escrever outro roteiro?', texto: 'O roteiro atual e as correções de direção serão trocados.', sim: 'Escrever outro' })) return;
-  const r = await ocupado(b, () => api(`/episodios/${GAVETA.id}/roteiro`, { metodo: 'POST' }), 'a IA está escrevendo…');
+  let pedido = '';
+  if (GAVETA.dados?.roteiro) {
+    const pronto = GAVETA.dados.arquivos?.length > 0;
+    pedido = await pedirToken('Refazer roteiro', `O que mudar? Vai para a IA (vazio = usa o motivo da reprovação). O roteiro atual e as correções de direção serão trocados.${pronto ? ' O vídeo pronto só muda quando você produzir de novo.' : ''}`, { senha: false, permitirVazio: true });
+    if (pedido === null) return;
+  }
+  const r = await ocupado(b, () => api(`/episodios/${GAVETA.id}/roteiro`, { metodo: 'POST', corpo: { pedido } }), 'a IA está escrevendo…');
   if (!r) return;
   avisar(r.novos_personagens?.length ? `Roteiro pronto, com personagem novo: ${r.novos_personagens.join(', ')}.` : 'Roteiro pronto. Revise a direção.', 'bom');
   GAVETA.dados = await api(`/episodios/${GAVETA.id}`);
@@ -1126,7 +1134,7 @@ async function abaRoteiro(corpo, d) {
       <div><h2>${esc(r.titulo)}</h2>${r.titulo_feed ? `<p>No feed: “${esc(r.titulo_feed)}”</p>` : ''}</div>
       <div class="acoes">
         <span class="tag ${d.roteiro_origem === 'revisado' ? 'amarela' : 'verde'}">${d.roteiro_origem === 'revisado' ? 'aguardando produção' : 'usado no vídeo'}</span>
-        ${d.roteiro_origem === 'revisado' || d.status === 'rascunho' ? `<button class="btn p" data-acao="escrever-roteiro">${ic('girar', 'p')}Outro roteiro</button>` : ''}
+        <button class="btn p" data-acao="escrever-roteiro">${ic('girar', 'p')}Refazer roteiro</button>
       </div>
     </div>
     ${htmlDebate(d.debate_roteiro)}
@@ -1182,6 +1190,7 @@ function htmlDebate(db) {
       <span class="tag">${esc(db.autor)} escreve · ${esc(db.revisor)} revisa</span>
       ${db.nota_final != null ? `<span class="tag ${corNota(db.nota_final)}">nota final ${db.nota_final}/10</span>` : ''}
       ${db.decisao ? `<span class="tag">${esc(db.decisao)}</span>` : ''}
+      ${db.alteracao_pct ? `<span class="tag" title="Quanto as falas mudaram da primeira versão para a reescrita">${db.reescrita_usada ? 'reescrito' : 'reescrita descartada'} ${db.alteracao_pct}%</span>` : ''}
     </div>
     ${msgs}
   </section>`;

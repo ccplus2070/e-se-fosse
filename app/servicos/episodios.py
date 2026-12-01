@@ -212,16 +212,25 @@ async def criar_novelinha(tema: str, *, episodios: int = 5, pilar: str = "Escola
     return criados, plano
 
 
-async def escrever_roteiro(eid: int) -> dict[str, Any]:
-    """A IA escreve o roteiro do episódio (5 cenas) e ele fica para revisão."""
+def pedido_de_correcao(eid: int) -> str:
+    """O motivo da reprovação do roteiro (o que o Julio ou o Grok pediram para refazer)."""
+    cp = checkpoints.ler(eid).get("roteiro") or {}
+    return str(cp.get("nota") or "").strip() if cp.get("estado") == "reprovado" else ""
+
+
+async def escrever_roteiro(eid: int, pedido: str = "") -> dict[str, Any]:
+    """A IA escreve o roteiro do episódio (5 cenas) e ele fica para revisão.
+
+    `pedido` (ou, sem ele, o motivo da reprovação do roteiro) vai para a IA como correção."""
     from . import producao, roteirista
     ep = ler(eid)
+    pedido = (pedido or pedido_de_correcao(eid)).strip()[:500]
     tema, _aviso = producao.limpar_tema(ep["tema"] or ep["titulo"])
     personagens = producao._elenco()
     try:
         roteiro = await roteirista.escrever(tema, personagens, pilar=ep["pilar"] or "Escola", cenas=5,
                                             tipo="short", anteriores=producao._anteriores(eid, tema),
-                                            novelinha=novelinha_do_episodio(eid, ep))
+                                            novelinha=novelinha_do_episodio(eid, ep), correcao=pedido)
     except roteirista.ErroRoteiro as erro:
         reprovado = isinstance(erro, roteirista.RoteiroReprovado)
         if reprovado:

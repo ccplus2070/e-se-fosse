@@ -712,10 +712,13 @@ async def escrever(tema: str, personagens: list[dict[str, Any]], *, pilar: str =
                    cenas: int = 5, tipo: str = "short",
                    anteriores: list[str] | None = None,
                    novelinha: dict[str, Any] | None = None,
-                   tentativas: int = 2) -> dict[str, Any]:
+                   tentativas: int = 2, correcao: str = "") -> dict[str, Any]:
     cfg = config.carregar()["roteiro"]
     prompt = montar_prompt(tema, personagens, pilar=pilar, cenas=cenas,
                            tipo=tipo, anteriores=anteriores, novelinha=novelinha)
+    if correcao:
+        prompt += (f"\n\nO ROTEIRO ANTERIOR FOI REPROVADO pelo dono do canal. Pedido dele: \"{correcao}\". "
+                   "Escreva um roteiro novo que resolva isso, mantendo todas as regras.")
     nomes = {p["nome"] for p in personagens}
     ultimo = ""
     reprovado = False
@@ -812,15 +815,19 @@ async def _debater(roteiro: dict, prompt: str, tema: str, pilar: str, personagen
                          dicas=final["dicas"])
             except Exception:
                 final = None
+            debate["alteracao_pct"] = dr.alteracao_pct(roteiro, outro)
             if final is None or final["nota"] >= parecer["nota"]:
                 outro["pilar"] = pilar
                 outro["_revisao"] = rel
                 roteiro = outro
+                debate["reescrita_usada"] = True
             else:
                 dr.falar(debate, A, "roteirista", "A primeira versão teve nota maior: fico com ela.")
                 final = parecer
     nota = final["nota"] if final else parecer["nota"]
     debate["nota_final"] = nota
+    debate.setdefault("alteracao_pct", 0)
+    debate.setdefault("reescrita_usada", False)
     debate["decisao"] = ("aprovado" if nota >= dr.NOTA_MINIMA else "aprovado com ressalvas")
     dr.falar(debate, "Estúdio", "decisao",
              f"Decisão: {debate['decisao']} com nota {nota:g}/10. Vai para a sua revisão no painel.")

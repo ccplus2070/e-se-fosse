@@ -4,6 +4,11 @@ O que mudou no estúdio para o agente, do mais novo para o mais antigo. Toda mel
 afeta o Grok (rotas, comandos, regras de uso ou o prompt) entra aqui e aparece no painel
 em Sistema › Integração e no Manual (/grok).
 
+## 2026-12-01 · Refazer roteiro e nota das IAs na lista
+- `POST /api/episodios/{id}/roteiro` (painel) aceita `{"pedido": "..."}`; sem pedido, usa o motivo da reprovação do roteiro.
+- `GET /api/agente/episodios` traz `nota_ia` (nota final Gemini x Claude) e `alteracao_ia` (% das falas que a reescrita mudou).
+- O debate (`debate_roteiro`) tem `alteracao_pct` e `reescrita_usada`.
+
 ## 2026-12-01 · Duas IAs discutem o roteiro
 - Quando a IA escreve um roteiro, a OUTRA IA revisa (Gemini escreve -> Claude revisa, ou o contrário):
   nota de 0 a 10 em gancho, sátira, ritmo, final e personagens, e até 3 dicas. Nota abaixo de 7: uma reescrita.
