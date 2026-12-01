@@ -164,3 +164,27 @@ def test_saude_sem_dado_e_sem_token(monkeypatch, app_):
         assert c.get("/saude").json() == {"ok": True}
         assert c.get("/api/estado").status_code == 401
         assert "http://100.80.78.66:8810/grok" in c.get("/grok").text      # manual com o endereço da rede
+
+
+def test_um_endereco_so_para_grok_e_painel(monkeypatch, access, app_):
+    """estudio.roterizacao.cloud: /grok e /api/agente com token; o resto com o login do Access."""
+    pem, certs = access
+    unico = "estudio.exemplo.test"
+    monkeypatch.setenv("ESTUDIO_HOST_AGENTE", unico)
+    monkeypatch.setenv("ESTUDIO_HOST_PAINEL", unico)
+    monkeypatch.setenv("ESTUDIO_TOKEN", "token-agente-teste")
+    monkeypatch.setenv("ESTUDIO_TOKEN_LEITURA", "chave-leitura-teste")
+    monkeypatch.setattr(acesso_cloudflare, "_certificados", lambda: certs)
+    seguranca.conferir_inicio()                                   # mesmo nome é aceito
+    with TestClient(app_, base_url=f"https://{unico}") as c:
+        # lado do Grok
+        assert c.get("/grok").status_code == 200
+        assert c.get("/api/agente/pilares").status_code == 401
+        assert c.get("/api/agente/pilares?chave=chave-leitura-teste").status_code == 200
+        assert c.get("/api/agente/pilares", headers={"X-Estudio-Token": "token-agente-teste"}).status_code == 200
+        # o token do Grok não abre o painel
+        assert c.get("/api/pilares", headers={"X-Estudio-Token": "token-agente-teste"}).status_code == 403
+        # lado do painel
+        assert c.get("/api/pilares").status_code == 403
+        ok = c.get("/api/pilares", headers={"Cf-Access-Jwt-Assertion": _jwt(pem, "julio@exemplo.test")})
+        assert ok.status_code == 200
