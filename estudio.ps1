@@ -70,10 +70,17 @@ function Test-Estudio {
     $c.Timeout = [TimeSpan]::FromSeconds(3)
     # /saude não tem dado nenhum e não pede token; servidor antigo sem /saude: 401/403 também é "no ar"
     try {
-        $s = [int]$c.GetAsync("$BASE/saude").Result.StatusCode
-        if ($s -eq 404) { $s = [int]$c.GetAsync("$BASE/api/estado").Result.StatusCode }
+        $r = $null
+        try { $r = $c.GetAsync("$BASE/saude").Result } catch { $r = $null }
+        if ($null -eq $r) { return $false }
+        $s = [int]$r.StatusCode
+        if ($s -eq 404) {
+            try { $r = $c.GetAsync("$BASE/api/estado").Result } catch { $r = $null }
+            if ($null -eq $r) { return $false }
+            $s = [int]$r.StatusCode
+        }
         return ($s -lt 400 -or $s -eq 401 -or $s -eq 403)
-    } catch { return $false } finally { $c.Dispose() }
+    } finally { $c.Dispose() }
 }
 
 function Open-Tunel {

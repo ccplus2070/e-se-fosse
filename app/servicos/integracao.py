@@ -41,15 +41,16 @@ def documento(nome: str) -> tuple[str, str]:
 
 
 LOCAL = "http://127.0.0.1:8810"
+SERVIDOR = "http://100.80.78.66:8810"     # o estúdio oficial (servidor .24, rede do Tailscale)
 
 
 def prompt_do_grok(base: str = LOCAL) -> str:
     """O prompt oficial (docs/PROMPT-GROK.md), com o endereço por onde o Grok chegou."""
     arq = RAIZ / "docs" / "PROMPT-GROK.md"
     texto = arq.read_text("utf-8").strip() if arq.exists() else ""
-    if base != LOCAL:
-        texto = texto.replace(LOCAL, base).replace(
-            "O painel roda neste PC em " + base, "O estúdio responde em " + base)
+    for antigo in (LOCAL, SERVIDOR):                # o prompt cita o servidor; mostra o endereço por onde o Grok chegou
+        if base != antigo:
+            texto = texto.replace(antigo, base)
     return texto
 
 
