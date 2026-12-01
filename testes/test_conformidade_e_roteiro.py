@@ -245,3 +245,5 @@ def test_painel_mostra_erro_do_roteiro_e_registra_sem_detalhe_do_provedor(client
     eventos = cliente.get("/api/agente/eventos?tipos=episodio.roteiro_falhou").json()["eventos"]
     assert eventos[-1]["episodio_id"] == eid
     assert eventos[-1]["dados"]["codigo"] == "ROTEIRO_REPROVADO"
+    registro = cliente.get("/api/registro").json()["linhas"]
+    assert any(f"Episódio {eid} · As tentativas de roteiro" in linha["texto"] for linha in registro)

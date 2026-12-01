@@ -8,7 +8,7 @@ from typing import Any
 
 from .. import banco, config
 from ..erros import ErroEstudio
-from . import checkpoints, conformidade, direcao, eventos, marcas
+from . import checkpoints, conformidade, direcao, eventos, marcas, registro
 from .pilares import PILARES
 
 
@@ -234,6 +234,7 @@ async def escrever_roteiro(eid: int) -> dict[str, Any]:
             dica = "Confira o provedor e a conexão em Ajustes e tente novamente."
         eventos.publicar("episodio.roteiro_falhou", mensagem, "aviso", episodio_id=eid,
                          dados={"codigo": codigo})
+        registro.anotar(f"Episódio {eid} · {mensagem} {dica}", "aviso", "roteiro")
         raise ErroEstudio(502, codigo, mensagem, dica) from None
     roteiro.pop("_revisao", None)
     if not roteiro.get("cenas"):
