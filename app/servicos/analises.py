@@ -40,8 +40,10 @@ META_DURACAO_PCT = 0.80
 OUTLIER = 3.0
 FAIXAS = [(0, 1_000, "até 1 mil"), (1_000, 10_000, "1 mil–10 mil"),
           (10_000, 30_000, "10 mil–30 mil"), (30_000, 10**12, "acima de 30 mil")]
+# "formato" entrou junto com a novelinha: sketch, novelinha e completo são
+# públicos diferentes, e comparar os três é o teste que diz se vale continuar.
 VARIAVEIS = ("tema", "gancho", "primeiro_quadro", "titulo", "capa", "ritmo", "final_cta",
-             "duracao", "horario", "voz", "personagem", "outra")
+             "duracao", "horario", "voz", "personagem", "formato", "outra")
 EXTRA = ("continuaram_pct", "duracao_media_s", "duracao_media_pct", "impressoes", "compartilhamentos",
          "views_engajadas", "trafego_feed_pct", "trafego_busca_pct", "inscritos_video")
 
@@ -304,8 +306,8 @@ def painel(hoje: date | None = None) -> dict[str, Any]:
     hoje = hoje or date.today()
     with banco.conectar() as con:
         eps = banco.dics(con.execute(
-            "SELECT id, titulo, pilar, youtube_id, publicar_em, status FROM episodio "
-            "WHERE youtube_id != '' ORDER BY COALESCE(publicar_em, criado_em)").fetchall())
+            "SELECT id, titulo, pilar, youtube_id, publicar_em, status, formato, serie, serie_numero "
+            "FROM episodio WHERE youtube_id != '' ORDER BY COALESCE(publicar_em, criado_em)").fetchall())
         base = banco.dics(con.execute(
             "SELECT video_id, SUM(views) views, SUM(likes) likes, SUM(comentarios) comentarios, "
             "SUM(inscritos_ganhos) inscritos, MAX(ctr) ctr, MAX(retencao_media) retencao, MIN(data) primeiro_dia "
@@ -334,6 +336,10 @@ def painel(hoje: date | None = None) -> dict[str, Any]:
         if dur_pct is None and x.get("duracao_media_s") and duracao:
             dur_pct = min(1.5, x["duracao_media_s"] / duracao)
         v = {"episodio_id": ep["id"], "titulo": ep["titulo"], "pilar": ep["pilar"], "video_id": vid,
+             # o formato e a série vêm da tabela: é o que permite comparar sketch
+             # com novelinha e episódio com episódio da mesma história
+             "formato": ep.get("formato") or "sketch", "serie": ep.get("serie") or "",
+             "serie_numero": ep.get("serie_numero") or 0,
              "publicado_em": ep.get("publicar_em") or b.get("primeiro_dia"),
              "views": views, "likes": b.get("likes"), "comentarios": b.get("comentarios"),
              "inscritos": x.get("inscritos_video") if x.get("inscritos_video") is not None else b.get("inscritos"),
@@ -375,7 +381,8 @@ def painel(hoje: date | None = None) -> dict[str, Any]:
              "meta_continuaram": META_CONTINUARAM,
              "cadencia": cadencia(videos, hoje), "bonus": bonus(videos, hoje)}
     return {"canal": canal, "videos": list(reversed(videos)), "alertas": alertas,
-            "temas": por_tema(maduros), "variaveis": list(VARIAVEIS)}
+            "temas": por_tema(maduros), "formatos": por_formato(maduros),
+            "series": por_serie(maduros), "variaveis": list(VARIAVEIS)}
 
 
 def _alertas(videos: list[dict], maduros: list[dict], hoje: date) -> list[dict[str, str]]:
@@ -426,19 +433,66 @@ def bonus(videos: list[dict], hoje: date) -> dict[str, Any]:
             "lembrete": "A meta do mês aparece no card \"Bônus ativos\" do Studio (varia por canal)."}
 
 
+def _mediana(lista: list[dict], campo: str) -> float | None:
+    """Mediana, não média: um outlier de 30 mil views não pode esconder os outros quatro."""
+    x = [v[campo] for v in lista if v.get(campo) is not None]
+    return round(statistics.median(x), 3) if x else None
+
+
+def _resumo(lista: list[dict]) -> dict[str, float | None]:
+    """As três colunas que as tabelas do portal mostram, sempre do mesmo jeito."""
+    return {"mediana_views": _mediana(lista, "views"),
+            "mediana_continuaram": _mediana(lista, "continuaram_pct"),
+            "inscritos_por_mil": _mediana(lista, "inscritos_por_mil")}
+
+
 def por_tema(maduros: list[dict]) -> list[dict[str, Any]]:
     grupos: dict[str, list[dict]] = {}
     for v in maduros:
         grupos.setdefault(v.get("pilar") or "sem pilar", []).append(v)
-
-    def med(lista, campo):
-        x = [v[campo] for v in lista if v.get(campo) is not None]
-        return round(statistics.median(x), 3) if x else None
-
-    return sorted(({"tema": k, "videos": len(g), "mediana_views": med(g, "views"),
-                    "mediana_continuaram": med(g, "continuaram_pct"),
-                    "inscritos_por_mil": med(g, "inscritos_por_mil")} for k, g in grupos.items()),
+    return sorted(({"tema": k, "videos": len(g), **_resumo(g)} for k, g in grupos.items()),
                   key=lambda t: -(t["mediana_views"] or 0))
+
+
+def por_formato(maduros: list[dict]) -> list[dict[str, Any]]:
+    """Sketch × novelinha lado a lado: é este número que decide se vale continuar a série.
+
+    Ordem fixa, sketch primeiro: ele é o normal do canal, e a novelinha só se paga
+    se passar dele. Ordem alfabética poria a novelinha primeiro e inverteria a
+    leitura da tabela.
+    """
+    grupos: dict[str, list[dict]] = {}
+    for v in maduros:
+        grupos.setdefault(v.get("formato") or "sketch", []).append(v)
+    ordem = {f: i for i, f in enumerate(("sketch", "novelinha"))}
+    return sorted(({"formato": k, "episodios": len(g), **_resumo(g)} for k, g in grupos.items()),
+                  key=lambda f: ordem.get(f["formato"], 99))
+
+
+def por_serie(maduros: list[dict]) -> list[dict[str, Any]]:
+    """Cada novelinha, episódio por episódio: a série só se paga se o gancho trouxer de volta.
+
+    A retenção do episódio 1 diz se o formato abre bem; a dos seguintes, se quem viu
+    o anterior voltou E ficou. Série que só cai é gancho prometendo o que o episódio
+    seguinte não entrega — aí o problema é o roteiro, não a quantidade.
+    """
+    grupos: dict[str, list[dict]] = {}
+    for v in maduros:
+        if v.get("serie"):
+            grupos.setdefault(v["serie"], []).append(v)
+    saida = []
+    for nome, eps in grupos.items():
+        eps.sort(key=lambda v: v.get("serie_numero") or 0)
+        saida.append({
+            "serie": nome, "episodios": len(eps),
+            "mediana_views": _mediana(eps, "views"),
+            "mediana_continuaram": _mediana(eps, "continuaram_pct"),
+            "por_episodio": [{"numero": v.get("serie_numero") or 0, "titulo": v["titulo"],
+                              "views": v.get("views"),
+                              "continuaram_pct": v.get("continuaram_pct"),
+                              "multiplicador": v.get("multiplicador")} for v in eps],
+        })
+    return sorted(saida, key=lambda s: -(s["mediana_views"] or 0))
 
 
 def vizinhos(a: int, b: int) -> dict[str, Any]:

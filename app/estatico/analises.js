@@ -7,6 +7,8 @@ const idade = (h) => (h == null ? '—' : h < 48 ? `${Math.round(h)} h` : `${Mat
 const TOM = { aguardar: 'azul', comeco: 'vermelha', meio: 'laranja', acao: 'amarela', bom: 'verde', quase: 'amarela', falta: 'roxa' };
 const ROTULO = { aguardar: 'aguardando 48 h', comeco: 'começo fraco', meio: 'queda no meio', acao: 'sem ação', bom: 'bom', quase: 'quase', falta: 'falta número' };
 const NIVEL = { alto: 'erro', medio: 'aviso', bom: 'bom', info: 'info' };
+// a mesma régua em toda a tela: verde na meta do canal, vermelho abaixo de 70%
+const tagCont = (x, meta) => `<span class="tag ${x == null ? '' : x >= meta ? 'verde' : x < 0.7 ? 'vermelha' : 'amarela'}">${pct(x)}</span>`;
 const NOME_VAR = {
   tema: 'Tema', gancho: 'Gancho', primeiro_quadro: '1º quadro', titulo: 'Título', capa: 'Capa', ritmo: 'Ritmo',
   final_cta: 'Final / comentário', duracao: 'Duração', horario: 'Horário', voz: 'Voz', personagem: 'Personagem', outra: 'Outra',
@@ -177,6 +179,32 @@ export async function telaAnalises(ctx) {
             <select id="an-viz-b">${vids.map((v, i) => `<option value="${v.episodio_id}" ${i === 1 ? 'selected' : ''}>${esc(v.titulo)}</option>`).join('')}</select>
             <button class="btn p" data-an="vizinhos">Comparar</button></div><div id="an-viz"></div>`
           : '<p class="dica">Precisa de pelo menos 2 vídeos publicados.</p>'}
+      </section>
+    </div>
+
+    <div class="grade grade-2 secao">
+      <section class="cartao">
+        <div class="cartao-topo"><div><h2>Por formato</h2><p>Sketch × novelinha, mediana dos vídeos com 48 h+. O sketch é o normal do canal: a novelinha só se paga se passar dele.</p></div></div>
+        ${a.formatos.length ? `<table><thead><tr><th>Formato</th><th class="num">Episódios</th><th class="num">Views (mediana)</th><th class="num">Continuaram</th><th class="num">Inscr./mil</th></tr></thead>
+          <tbody>${a.formatos.map((f) => `<tr><td>${esc(f.formato)}</td><td class="num">${f.episodios}</td>
+            <td class="num">${num(f.mediana_views)}</td>
+            <td class="num">${tagCont(f.mediana_continuaram, c.meta_continuaram)}</td>
+            <td class="num">${f.inscritos_por_mil ?? '—'}</td></tr>`).join('')}</tbody></table>`
+          : '<p class="dica">Aparece quando houver vídeos com 48 h.</p>'}
+      </section>
+      <section class="cartao">
+        <div class="cartao-topo"><div><h2>Por série</h2><p>Episódio por episódio. Do 2º em diante, compare com o 1º: se a retenção cai, o gancho está prometendo o que o episódio seguinte não entrega.</p></div></div>
+        ${a.series.length ? a.series.map((s) => `<div style="margin-bottom:14px">
+            <h3 style="margin:0 0 2px">${esc(s.serie)}</h3>
+            <p class="dica" style="margin:0 0 8px">${s.episodios === 1 ? '1 episódio publicado' : `${s.episodios} episódios publicados`} · mediana ${num(s.mediana_views)} views · continuaram ${pct(s.mediana_continuaram)}</p>
+            <table><thead><tr><th>Episódio</th><th class="num">Views</th><th class="num">× normal</th><th class="num">Continuaram</th></tr></thead>
+              <tbody>${s.por_episodio.map((e) => `<tr>
+                <td>${e.numero ? `Ep. ${e.numero} · ` : ''}${esc(e.titulo)}</td>
+                <td class="num">${num(e.views)}</td>
+                <td class="num">${e.multiplicador == null ? '—' : `${e.multiplicador}×`}</td>
+                <td class="num">${tagCont(e.continuaram_pct, c.meta_continuaram)}</td></tr>`).join('')}</tbody></table>
+          </div>`).join('')
+          : '<p class="dica">Quando os episódios de uma novelinha forem publicados, eles aparecem aqui, na ordem.</p>'}
       </section>
     </div>
 

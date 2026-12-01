@@ -58,9 +58,12 @@ def ritmo_da_linha(linha: list[dict[str, Any]]) -> dict[str, Any]:
             continue
         trocas.append(float(b["inicio"]))
         if b["tipo"] == "final":
-            # painel de comentário sobe, a palavra é digitada, entra o gancho
+            # painel de comentário sobe e a palavra é digitada enquanto o pedido é
+            # falado; depois disto só a emenda no primeiro quadro (sem gancho mudo)
             d = b["fim"] - b["inicio"]
-            trocas += [b["inicio"] + 0.45, b["inicio"] + 0.62 * d, b["fim"] - 0.35]
+            trocas += [b["inicio"] + 0.45,
+                       b["inicio"] + max(0.45, min(0.95, d - 0.4)),
+                       b["fim"] - 0.35]
             continue
         if b["tipo"] != "cena":
             continue
@@ -68,7 +71,7 @@ def ritmo_da_linha(linha: list[dict[str, Any]]) -> dict[str, Any]:
         tomadas = b.get("_tomadas") or camera.tomadas_da_cena(
             cena, b["inicio"], b["fim"], b.get("falas", []),
             bool(cena.get("acoes") or cena.get("objetos_cena")),
-            len(cena.get("personagens", [])))
+            len(cena.get("personagens", [])), b.get("reacoes"))
         for tm in tomadas[1:]:
             trocas.append(tm.inicio)
         close += sum(tm.fim - tm.inicio for tm in tomadas if tm.tipo == "fala")

@@ -71,9 +71,16 @@ def _linha():
     falas = _falas(2.0, 2.0, 2.0, 2.0, inicio=1.15)
     for fa in falas:
         fa["arquivo"] = None
+    # o fim do vídeo é o pedido de comentário falado, e não mais um bloco mudo
+    inicio_final = falas[-1]["fim"] + 0.3
+    fala_cta = {"cena": 0, "personagem": "Narrador", "texto": "Comenta X",
+                "arquivo": None, "duracao": 1.6, "emocao": "feliz",
+                "movimento": "fala", "final": True,
+                "inicio": inicio_final + 0.12, "fim": inicio_final + 1.72}
     return [{"tipo": "quadro0", "inicio": 0.0, "fim": 0.9},
-            {"tipo": "cena", "cena": cena, "inicio": 0.9, "fim": falas[-1]["fim"] + 0.3, "falas": falas, "pausa": 0},
-            {"tipo": "final", "inicio": falas[-1]["fim"] + 0.3, "fim": falas[-1]["fim"] + 3.5, "falas": [], "pausa": 0}]
+            {"tipo": "cena", "cena": cena, "inicio": 0.9, "fim": inicio_final, "falas": falas, "pausa": 0},
+            {"tipo": "final", "inicio": inicio_final, "fim": fala_cta["fim"] + 0.35,
+             "cta": "Comenta X", "falas": [fala_cta], "pausa": 0}]
 
 
 def test_ritmo_da_linha_mede_trocas_e_close():

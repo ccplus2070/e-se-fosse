@@ -46,8 +46,8 @@ def registrar(itens: list[dict[str, Any]], fonte: str = "manual") -> int:
 
 
 def consultar(episodio_id: int | None = None, desde: str = "", ate: str = "") -> dict[str, Any]:
-    sql = ("SELECT m.*, e.titulo, e.pilar FROM metrica m LEFT JOIN episodio e ON e.id = m.episodio_id "
-           "WHERE 1=1")
+    sql = ("SELECT m.*, e.titulo, e.pilar, e.formato FROM metrica m "
+           "LEFT JOIN episodio e ON e.id = m.episodio_id WHERE 1=1")
     valores: list[Any] = []
     if episodio_id:
         sql += " AND m.episodio_id = ?"
@@ -67,9 +67,13 @@ def consultar(episodio_id: int | None = None, desde: str = "", ate: str = "") ->
 
     por_ep: dict[Any, list[dict[str, Any]]] = {}
     por_pilar: dict[str, list[dict[str, Any]]] = {}
+    por_formato: dict[str, list[dict[str, Any]]] = {}
     for l in serie:
         por_ep.setdefault(l["episodio_id"] or l["video_id"], []).append(l)
         por_pilar.setdefault(l.get("pilar") or "sem pilar", []).append(l)
+        # sketch e novelinha têm públicos diferentes: comparar os dois é o que
+        # diz se o formato pegou, antes de produzir mais cinco no escuro.
+        por_formato.setdefault(l.get("formato") or "sketch", []).append(l)
     episodios = [{"episodio_id": k if isinstance(k, int) else None, "video_id": v[0]["video_id"],
                   "titulo": v[0].get("titulo"), "pilar": v[0].get("pilar"),
                   "views": sum(x.get("views") or 0 for x in v),
@@ -79,5 +83,10 @@ def consultar(episodio_id: int | None = None, desde: str = "", ate: str = "") ->
                 "views": sum(x.get("views") or 0 for x in v),
                 "retencao_media": media(v, "retencao_media"), "ctr": media(v, "ctr")}
                for k, v in por_pilar.items()]
+    formatos = [{"formato": k, "episodios": len({x["video_id"] for x in v}),
+                 "views": sum(x.get("views") or 0 for x in v),
+                 "retencao_media": media(v, "retencao_media"), "ctr": media(v, "ctr")}
+                for k, v in por_formato.items()]
     return {"serie": serie, "por_episodio": episodios, "por_pilar": pilares,
+            "por_formato": formatos,
             "top5": sorted(episodios, key=lambda e: e["views"], reverse=True)[:5]}

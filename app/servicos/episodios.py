@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import re
+from pathlib import Path
 from typing import Any
 
 from .. import banco, config
@@ -27,7 +28,8 @@ def ler(eid: int) -> dict[str, Any]:
 
 
 def criar(tema: str, pilar: str = "Escola", elenco: list[str] | None = None,
-          origem: str = "", rigoroso: bool = False) -> tuple[dict[str, Any], list[str]]:
+          origem: str = "", rigoroso: bool = False, *, formato: str = "sketch",
+          serie_nome: str = "", serie_numero: int = 0) -> tuple[dict[str, Any], list[str]]:
     """Cria o episódio. rigoroso=True (agente) valida pilar, elenco e regra 3.
 
     Marca registrada no tema não recusa: vira o clichê (regra 2), com aviso.
@@ -62,9 +64,11 @@ def criar(tema: str, pilar: str = "Escola", elenco: list[str] | None = None,
     ts = banco.agora()
     with banco.conectar() as con:
         cur = con.execute(
-            "INSERT INTO episodio (titulo, tema, pilar, passo, status, elenco, origem, criado_em, alterado_em)"
-            " VALUES (?,?,?,?,?,?,?,?,?)",
-            (tema, tema, pilar, 2, "rascunho", json.dumps(elenco, ensure_ascii=False), origem, ts, ts))
+            "INSERT INTO episodio (titulo, tema, pilar, passo, status, elenco, origem, criado_em,"
+            " alterado_em, formato, serie, serie_numero)"
+            " VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+            (tema, tema, pilar, 2, "rascunho", json.dumps(elenco, ensure_ascii=False), origem, ts, ts,
+             formato, serie_nome, int(serie_numero)))
         novo = dict(con.execute("SELECT * FROM episodio WHERE id = ?", (cur.lastrowid,)).fetchone())
     novo["elenco"] = elenco
     (config.EPISODIOS / str(novo["id"])).mkdir(parents=True, exist_ok=True)
@@ -86,6 +90,108 @@ def salvar_roteiro(eid: int, roteiro: dict[str, Any], por: str = "") -> None:
                      dados={"cenas": len(roteiro.get("cenas") or [])})
 
 
+def _arquivo_do_plano(eid: int) -> Path:
+    return config.EPISODIOS / str(eid) / "novelinha.json"
+
+
+def plano_da_serie(eid: int) -> dict[str, Any] | None:
+    """A bíblia da novelinha que este episódio integra (o mesmo arquivo em todos)."""
+    alvo = _arquivo_do_plano(eid)
+    if not alvo.exists():
+        return None
+    try:
+        return json.loads(alvo.read_text("utf-8"))
+    except json.JSONDecodeError:
+        return None
+
+
+def novelinha_do_episodio(eid: int, ep: dict[str, Any]) -> dict[str, Any] | None:
+    """O plano da série para o roteirista — None em sketch ou sem a bíblia no disco."""
+    plano = plano_da_serie(eid) if ep.get("serie") else None
+    return {"plano": plano, "numero": int(ep.get("serie_numero") or 1)} if plano else None
+
+
+def pasta_do_episodio(eid: int) -> Path | None:
+    """A pasta que a produção criou (dados/episodios/ep<id>-<titulo>).
+
+    Procura pelo prefixo do id, não pelo título: o título pode ter sido
+    corrigido depois e a pasta continua a mesma.
+    """
+    if not config.EPISODIOS.exists():
+        return None
+    prefixo = f"ep{int(eid):03d}-"
+    achadas = [p for p in config.EPISODIOS.iterdir()
+               if p.is_dir() and p.name.startswith(prefixo)]
+    return max(achadas, key=lambda p: p.stat().st_mtime) if achadas else None
+
+
+def serie_em_andamento() -> dict[str, Any] | None:
+    """O episódio que falta na novelinha mais antiga ainda aberta.
+
+    Devolve {"episodio": linha do banco, "aviso": texto} ou None quando não há
+    série pendente. O aviso só sai quando a série tem buraco — já foi ao ar um
+    episódio depois do que falta —, porque aí o gancho do que falta promete um
+    episódio que o público já viu.
+    """
+    with banco.conectar() as con:
+        pendentes = [dict(r) for r in con.execute(
+            "SELECT * FROM episodio WHERE formato = 'novelinha' AND serie <> ''"
+            " AND status <> 'pronto' ORDER BY criado_em, id").fetchall()]
+    if not pendentes:
+        return None
+    nome = pendentes[0]["serie"]
+    ep = min((e for e in pendentes if e["serie"] == nome),
+             key=lambda e: int(e["serie_numero"] or 0))
+    numero = int(ep["serie_numero"] or 0)
+    if numero < 1:
+        raise ErroEstudio(409, "SERIE_SEM_NUMERO",
+                          f"O episódio {ep['id']} é da novelinha “{nome}”, mas está sem o "
+                          "número dele na série.",
+                          "Abra o episódio no painel e informe o número (1 a 5).")
+    if plano_da_serie(ep["id"]) is None:
+        # produzir assim sairia como sketch, sem o gancho: falha dizendo o arquivo
+        raise ErroEstudio(409, "SERIE_SEM_PLANO",
+                          f"A série “{nome}” está no banco, mas a bíblia do episódio {numero} "
+                          f"não está em {_arquivo_do_plano(ep['id'])}.",
+                          "Planeje a série de novo ou restaure o novelinha.json.")
+    with banco.conectar() as con:
+        feitos = sorted(int(r["serie_numero"] or 0) for r in con.execute(
+            "SELECT serie_numero FROM episodio WHERE formato = 'novelinha'"
+            " AND serie = ? AND status = 'pronto'", (nome,)).fetchall())
+    aviso = ""
+    if feitos and feitos != list(range(1, len(feitos) + 1)):
+        lista = ", ".join(str(n) for n in feitos)
+        aviso = (f"a série “{nome}” tem buraco: já saíram os episódios {lista} e o "
+                 f"próximo é o {numero}; o gancho dele promete o que já passou")
+    return {"episodio": ep, "aviso": aviso}
+
+
+async def criar_novelinha(tema: str, *, episodios: int = 5, pilar: str = "Escola",
+                          elenco: list[str] | None = None,
+                          origem: str = "novelinha") -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    """Planeja a série inteira e cria um episódio por degrau (até cinco).
+
+    A bíblia fica gravada na pasta de cada episódio: é o que permite o roteiro
+    de cada um pagar o gancho do anterior e prometer o seguinte.
+    """
+    from . import producao, roteirista
+    plano = await roteirista.planejar_serie(tema, producao._elenco(), pilar=pilar,
+                                            episodios=episodios,
+                                            anteriores=producao._anteriores())
+    criados = []
+    for item in plano["episodios"]:
+        ep, _avisos = criar(item["premissa"], pilar, elenco, origem, formato="novelinha",
+                            serie_nome=plano["serie"], serie_numero=item["numero"])
+        criados.append(ep)
+    for ep in criados:
+        _arquivo_do_plano(ep["id"]).write_text(
+            json.dumps(plano, ensure_ascii=False, indent=2), "utf-8")
+    eventos.publicar("novelinha.criada",
+                     f"Novelinha “{plano['serie']}”: {len(criados)} episódios criados.",
+                     dados={"serie": plano["serie"], "episodios": [e["id"] for e in criados]})
+    return criados, plano
+
+
 async def escrever_roteiro(eid: int) -> dict[str, Any]:
     """A IA escreve o roteiro do episódio (5 cenas) e ele fica para revisão."""
     from . import producao, roteirista
@@ -93,7 +199,8 @@ async def escrever_roteiro(eid: int) -> dict[str, Any]:
     tema, _aviso = producao.limpar_tema(ep["tema"] or ep["titulo"])
     personagens = producao._elenco()
     roteiro = await roteirista.escrever(tema, personagens, pilar=ep["pilar"] or "Escola", cenas=5,
-                                        tipo="short", anteriores=producao._anteriores())
+                                        tipo="short", anteriores=producao._anteriores(),
+                                        novelinha=novelinha_do_episodio(eid, ep))
     roteiro.pop("_revisao", None)
     if not roteiro.get("cenas"):
         raise ErroEstudio(502, "ROTEIRO_VAZIO", "A IA não devolveu um roteiro válido.",
