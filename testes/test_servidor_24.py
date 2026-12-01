@@ -131,6 +131,9 @@ def test_assinatura_do_login_e_conferida(access):
     assert acesso_cloudflare.email_do_login(_jwt(pem, "julio@exemplo.test"), certs) == "julio@exemplo.test"
     assert acesso_cloudflare.email_do_login(_jwt(pem, "outro@exemplo.test"), certs) is None      # fora da lista
     assert acesso_cloudflare.email_do_login(_jwt(pem, "julio@exemplo.test", aud="outra"), certs) is None
+    # a Cloudflare de verdade manda "aud" como lista
+    assert acesso_cloudflare.email_do_login(_jwt(pem, "julio@exemplo.test", aud=["aud-teste"]), certs) == "julio@exemplo.test"
+    assert acesso_cloudflare.email_do_login(_jwt(pem, "julio@exemplo.test", aud=["outra"]), certs) is None
     falso, _ = _chave_e_certificado()                                                       # outra chave
     assert acesso_cloudflare.email_do_login(_jwt(falso, "julio@exemplo.test"), certs) is None
     assert acesso_cloudflare.email_do_login("lixo", certs) is None
