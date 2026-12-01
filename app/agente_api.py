@@ -1198,6 +1198,96 @@ def ver_analises() -> dict[str, Any]:
     return {"ok": True, **analises.painel()}
 
 
+class PropostaDoAgente(BaseModel):
+    """Proposta do Grok para os gerentes. Nasce pendente: só o Julio aprova, no painel."""
+    papel: str = "estudio"
+    tipo: str = "acao"
+    titulo: str
+    detalhe: str = ""
+    motivo: str = ""
+    prioridade: str = "media"
+    fonte: str = ""
+    tema: str = ""
+    pilar: dict[str, Any] | None = None
+
+
+@rota.get("/consultoria", response_model=Resposta, operation_id="agente_consultoria", responses=ERROS,
+          summary="Gerentes do estúdio: relatórios, propostas pendentes e aprovadas (a fazer)")
+def ver_consultoria() -> dict[str, Any]:
+    from .servicos import consultoria
+    return {"ok": True, **consultoria.painel()}
+
+
+@rota.get("/consultoria/contexto", response_model=Resposta, operation_id="agente_consultoria_contexto",
+          responses=ERROS, summary="Retrato do painel que os gerentes analisam (métricas, conferência, produção)")
+def ver_contexto_consultoria() -> dict[str, Any]:
+    from .servicos import consultoria
+    return {"ok": True, "contexto": consultoria.contexto()}
+
+
+@rota.post("/consultoria/propostas", response_model=Resposta, operation_id="agente_criar_proposta",
+           responses=ERROS, summary="Criar uma proposta (pendente). Aprovar é só com o Julio, no painel")
+def criar_proposta_agente(p: PropostaDoAgente) -> dict[str, Any]:
+    from .servicos import consultoria
+    return {"ok": True, "proposta": consultoria.criar_proposta(p.papel, "grok", p.model_dump())}
+
+
+@rota.post("/consultoria/rodar", response_model=Resposta, operation_id="agente_rodar_consultoria",
+           responses=ERROS, summary="Pedir uma análise dos gerentes (Gemini); no máximo 1 a cada 6 h")
+async def rodar_consultoria_agente() -> dict[str, Any]:
+    from datetime import datetime, timedelta
+    from .servicos import consultoria
+    ult = consultoria.ultima_rodada()
+    if ult and datetime.fromisoformat(ult) > datetime.now() - timedelta(hours=6):
+        raise ErroEstudio(429, "CONSULTORIA_RECENTE", "Os gerentes rodaram há menos de 6 h.",
+                          "Leia o relatório atual em GET /api/agente/consultoria.")
+    return {"ok": True, **await consultoria.rodar()}
+
+
+class RelatorioDoAgente(BaseModel):
+    """O Grok assumindo um papel de gerente: resumo + até 5 propostas (todas nascem pendentes)."""
+    papel: str
+    resumo: str
+    propostas: list[dict[str, Any]] = []
+    fontes: list[dict[str, str]] = []
+
+
+@rota.get("/consultoria/papeis", response_model=Resposta, operation_id="agente_papeis_gerentes",
+          responses=ERROS, summary="Papéis que o agente pode assumir (foco, tipos de proposta, regras do canal)")
+def ver_papeis_gerentes() -> dict[str, Any]:
+    from .servicos import consultoria
+    return {"ok": True, "papeis": consultoria.PAPEIS, "tipos": list(consultoria.TIPOS),
+            "prioridades": list(consultoria.PRIORIDADES), "regras_e_metas": consultoria._referencias(),
+            "como_usar": ("1) GET /consultoria/contexto; 2) analise como o papel escolhido; "
+                          "3) POST /consultoria/relatorios com resumo e até 5 propostas. "
+                          "Nada muda sem o Julio aprovar no painel.")}
+
+
+@rota.post("/consultoria/relatorios", response_model=Resposta, operation_id="agente_enviar_relatorio",
+           responses=ERROS, summary="Entregar um relatório como Gerente de Qualidade ou de Estúdio (autor grok)")
+def enviar_relatorio_agente(r: RelatorioDoAgente) -> dict[str, Any]:
+    from .servicos import consultoria
+    if r.papel not in consultoria.PAPEIS:
+        raise ErroEstudio(400, "PAPEL_INVALIDO", f"Papel '{r.papel}' não existe.", "Use qualidade ou estudio.")
+    if not r.resumo.strip():
+        raise ErroEstudio(400, "RELATORIO_VAZIO", "O relatório veio sem resumo.", "Escreva 3 a 6 frases citando números.")
+    return {"ok": True, **consultoria._gravar(r.papel, "grok", r.resumo, r.propostas, r.fontes)}
+
+
+@rota.get("/pilares", response_model=Resposta, operation_id="agente_pilares", responses=ERROS,
+          summary="Pilares disponíveis (fixos, sátiras e os novos aprovados)")
+def ver_pilares() -> dict[str, Any]:
+    from .servicos import pilares
+    return {"ok": True, "todos": list(pilares.todos()), "extras": pilares.extras()}
+
+
+@rota.get("/tiktok/estatisticas", response_model=Resposta, operation_id="agente_tiktok_estatisticas",
+          responses=ERROS, summary="Números do TikTok (perfil e vídeos públicos); só leitura")
+def ver_tiktok_estatisticas() -> dict[str, Any]:
+    from .servicos import tiktok
+    return {"ok": True, "estado": tiktok.estado(), **tiktok.estatisticas()}
+
+
 @rota.get("/publico/pedidos", response_model=Resposta, operation_id="agente_pedidos_publico", responses=ERROS,
           summary="Pedidos do público: ideias 'e se' agrupadas e votos (só leitura; quem aprova é o Julio)")
 def ver_pedidos_publico() -> dict[str, Any]:

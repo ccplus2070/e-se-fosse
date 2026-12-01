@@ -285,7 +285,7 @@ def montar_prompt(tema: str, personagens: list[dict[str, Any]], *,
 
     pedido = tema.strip() or "Escolha você um tema bom, no pilar indicado."
     extra = REGRAS_SATIRA if pilar.lower().startswith("sátira") or pilar.lower().startswith("satira") else ""
-    orientacao = pilares.SATIRAS.get(pilar, "")
+    orientacao = pilares.orientacao(pilar)
     return (
         f"Você é o roteirista do canal de desenho animado \"E Se Fosse?\".\n\n"
         f"{REGRAS}\n{extra}\n"
@@ -756,7 +756,7 @@ async def planejar_serie(tema: str, personagens: list[dict[str, Any]], *, pilar:
     """A bíblia da novelinha: até cinco episódios em que um paga o gancho do outro."""
     pedido = tema.strip() or "Escolha você uma história boa, no pilar indicado."
     historico = ("\nJá existem: " + "; ".join(anteriores[:12])) if anteriores else ""
-    orientacao = pilares.SATIRAS.get(pilar, "")
+    orientacao = pilares.orientacao(pilar)
     prompt = (
         f"Você é o roteirista do canal de desenho animado \"E Se Fosse?\".{historico}\n\n"
         f"Vai nascer uma NOVELINHA de {episodios} episódios curtos (Shorts de 40 a 55 s), "
@@ -783,7 +783,7 @@ async def sugerir_temas(personagens: list[dict[str, Any]], pilar: str = "Escola"
     historico = ("\nJá existem: " + "; ".join(anteriores[:12])) if anteriores else ""
     prompt = (
         f"Canal de desenho de humor para 10 a 16 anos, pilar {pilar}.\n"
-        f"{pilares.SATIRAS.get(pilar, '')}\n"
+        f"{pilares.orientacao(pilar)}\n"
         f"Elenco: {', '.join(p['nome'] for p in personagens)}.{historico}\n\n"
         f"{ORIGINALIDADE} Cada sugestão deve explorar um conflito diferente.\n"
         f"Dê {quantos} temas novos no formato \"E se ...?\", ligados à vida de quem assiste "

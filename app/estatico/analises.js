@@ -22,6 +22,7 @@ function htmlAbas(ic) {
     <button role="tab" data-an="aba" data-aba="youtube" aria-selected="${ABA === 'youtube'}">${ic('youtube', 'p')}YouTube</button>
     <button role="tab" data-an="aba" data-aba="tiktok" aria-selected="${ABA === 'tiktok'}">${ic('play', 'p')}TikTok</button>
     <button role="tab" data-an="aba" data-aba="instagram" aria-selected="${ABA === 'instagram'}">${ic('imagem', 'p')}Instagram</button>
+    <button role="tab" data-an="aba" data-aba="gerentes" aria-selected="${ABA === 'gerentes'}">${ic('pessoas', 'p')}Gerentes</button>
   </div>`;
 }
 
@@ -103,6 +104,7 @@ export async function telaAnalises(ctx) {
   const { api, esc, ic, alerta, vazio, tela } = ctx;
   if (ABA === 'tiktok') return telaTiktok(ctx);
   if (ABA === 'instagram') return telaInstagram(ctx);
+  if (ABA === 'gerentes') return telaGerentes(ctx);
   const [a, eps, pub] = await Promise.all([api('/analises'), api('/episodios').catch(() => []),
     api('/publico/pedidos').catch(() => null)]);
   const c = a.canal;
@@ -508,4 +510,87 @@ async function secaoTiktokNumeros(ctx) {
           <td class="num">${v.engajamento_pct == null ? '—' : `${v.engajamento_pct}%`}</td></tr>`).join('')}</tbody></table></div>`
         : vazio('filme', 'Nenhum vídeo público ainda', 'Os rascunhos não contam: os números aparecem quando o vídeo for publicado no app.')}
     </section>`;
+}
+
+
+// ---------------------------------------------------------------- gerentes do estúdio
+const TIPO_PROPOSTA = { acao: 'ação', ajuste: 'ajuste', tema: 'tema', novo_pilar: 'pilar novo' };
+const COR_PRIORIDADE = { alta: 'vermelha', media: 'amarela', baixa: '' };
+const quandoBr = (iso) => (iso ? new Date(iso).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }) : '—');
+
+async function telaGerentes(ctx) {
+  const { api, esc, ic, vazio, tela } = ctx;
+  const c = await api('/consultoria');
+  const aj = c.ajustes;
+  const porPapel = (papel) => c.relatorios.find((r) => r.papel === papel);
+  const cartaoRelatorio = (papel, nome) => {
+    const r = porPapel(papel);
+    const fontes = r && r.fontes.length
+      ? `<p class="dica">Fontes: ${r.fontes.map((f) => `<a href="${esc(f.url)}" target="_blank" rel="noopener">${esc(f.titulo)}</a>`).join(' · ')}</p>` : '';
+    return `<section class="cartao"><div class="cartao-topo"><div><h2>${esc(nome)}</h2>
+      <p>${r ? `${esc(r.autor)} · ${quandoBr(r.criado_em)}` : 'Ainda não analisou.'}</p></div></div>
+      ${r ? `<p>${esc(r.resumo)}</p>${fontes}` : '<p class="dica">Clique em "Analisar agora" ou espere a próxima rodada.</p>'}</section>`;
+  };
+  const linhaProposta = (p, acoes) => `<div class="lista-item" style="flex-wrap:wrap;align-items:flex-start">
+      <div class="corpo" style="min-width:280px"><strong>${esc(p.titulo)}</strong>
+        <span class="dica">${esc(c.papeis[p.papel] || p.papel)} · ${esc(p.autor)}${p.motivo ? ` · por quê: ${esc(p.motivo)}` : ''}</span>
+        ${p.detalhe ? `<span style="white-space:pre-line">${esc(p.detalhe)}</span>` : ''}
+        ${p.dados.pilar ? `<span class="dica">Pilar: <b>${esc(p.dados.pilar.nome)}</b> — ${esc(p.dados.pilar.descricao || '')}</span>` : ''}
+        ${p.dados.tema ? `<span class="dica">Tema: <b>${esc(p.dados.tema)}</b></span>` : ''}
+        ${p.dados.fonte ? `<a class="dica" href="${esc(p.dados.fonte)}" target="_blank" rel="noopener">fonte</a>` : ''}</div>
+      <span class="tag ${COR_PRIORIDADE[p.prioridade] || ''}">${esc(p.prioridade)}</span>
+      <span class="tag roxa">${esc(TIPO_PROPOSTA[p.tipo] || p.tipo)}</span>
+      ${acoes}</div>`;
+  const botoesDecidir = (p) => `<div style="display:flex;gap:6px"><button class="btn p primario" data-gr="aprovar" data-id="${p.id}">Aprovar</button>
+      <button class="btn p" data-gr="recusar" data-id="${p.id}">Recusar</button></div>`;
+  tela.innerHTML = `
+    <header class="cabeca" style="min-height:${ALTURA_CABECA}">
+      <div><h1>Análises · Gerentes</h1><p>O Gerente de Qualidade e o Gerente de Estúdio leem o painel a cada ${aj.intervalo_horas} h e propõem ações. Nada muda sem a sua aprovação. O Grok também pode assumir esses papéis e propor por aqui.</p></div>
+      <div class="acoes"><button class="btn primario" data-gr="rodar">${ic('varinha', 'p')}Analisar agora</button></div>
+    </header>
+    ${htmlAbas(ic)}
+    <section class="grade grade-2 secao">${cartaoRelatorio('qualidade', c.papeis.qualidade)}${cartaoRelatorio('estudio', c.papeis.estudio)}</section>
+    <section class="cartao secao"><div class="cartao-topo"><div><h2>Propostas para você decidir</h2>
+      <p>Pilar novo aprovado entra na lista de pilares; tema aprovado vira episódio; ação aprovada vai para "a fazer".</p></div>
+      <span class="tag ${c.pendentes.length ? 'laranja' : 'verde'}">${c.pendentes.length} pendente(s)</span></div>
+      ${c.pendentes.length ? `<div class="lista">${c.pendentes.map((p) => linhaProposta(p, botoesDecidir(p))).join('')}</div>`
+        : vazio('check', 'Nenhuma proposta pendente', 'As próximas chegam na próxima rodada dos gerentes.')}
+    </section>
+    <section class="cartao secao"><div class="cartao-topo"><div><h2>Aprovadas, a fazer</h2></div></div>
+      ${c.a_fazer.length ? `<div class="lista">${c.a_fazer.map((p) => linhaProposta(p,
+        `<button class="btn p" data-gr="feita" data-id="${p.id}">${ic('check', 'p')}Feita</button>`)).join('')}</div>`
+        : '<p class="dica">Nada aprovado esperando.</p>'}
+    </section>
+    <section class="cartao secao"><div class="cartao-topo"><div><h2>Rodada automática</h2>
+      <p>Última: ${quandoBr(c.ultima_rodada)} · próxima: ${aj.ligada ? quandoBr(c.proxima_rodada) : 'desligada'}. Usa a chave do Gemini (centavos por rodada).</p></div></div>
+      <div style="display:flex;gap:14px;flex-wrap:wrap;align-items:flex-end">
+        <label><span class="dica">Rodar sozinho</span><select id="gr-ligada"><option value="1" ${aj.ligada ? 'selected' : ''}>Sim</option><option value="0" ${aj.ligada ? '' : 'selected'}>Não</option></select></label>
+        <label><span class="dica">A cada (horas)</span><input id="gr-horas" type="number" min="12" max="168" value="${aj.intervalo_horas}" style="width:100px"></label>
+        <label><span class="dica">Pesquisar na internet</span><select id="gr-web"><option value="1" ${aj.busca_web ? 'selected' : ''}>Sim</option><option value="0" ${aj.busca_web ? '' : 'selected'}>Não</option></select></label>
+        <button class="btn" data-gr="ajustes">Salvar</button></div>
+    </section>`;
+  tela.onclick = async (ev) => {
+    const aba = ev.target.closest('[data-an="aba"]');
+    if (aba) { ABA = aba.dataset.aba; await telaAnalises(ctx); return; }
+    const el = ev.target.closest('[data-gr]');
+    if (!el) return;
+    try {
+      el.disabled = true;
+      const g = el.dataset.gr;
+      if (g === 'rodar') {
+        ctx.avisar('Os gerentes estão lendo o painel (leva uns segundos)…', '');
+        await api('/consultoria/rodar', { metodo: 'POST' });
+      } else if (g === 'ajustes') {
+        await api('/consultoria/ajustes', { metodo: 'POST', corpo: {
+          ligada: document.getElementById('gr-ligada').value === '1',
+          intervalo_horas: Number(document.getElementById('gr-horas').value) || 48,
+          busca_web: document.getElementById('gr-web').value === '1' } });
+      } else {
+        const r = await api(`/consultoria/propostas/${el.dataset.id}/${g}`, { metodo: 'POST', corpo: { nota: '' } });
+        if (r.pilar) ctx.avisar(`Pilar novo: ${r.pilar.nome}. Já aparece em "Criar episódio".`, 'bom');
+        if (r.episodio) ctx.avisar(`Episódio criado: ${r.episodio.titulo}`, 'bom');
+      }
+      await telaGerentes(ctx);
+    } catch (e) { ctx.avisar(e.message, 'erro'); el.disabled = false; }
+  };
 }

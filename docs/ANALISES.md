@@ -152,3 +152,24 @@ A aba TikTok mostra seguidores, curtidas e vídeos do perfil e, por vídeo públ
 (`GET /api/tiktok/estatisticas`, escopos `user.info.stats` e `video.list`). A API do TikTok
 entrega só a **contagem** de comentários, não o texto: os pedidos do público continuam vindo
 do YouTube. Depois de adicionar escopos no app, é preciso **Conectar TikTok de novo**.
+
+## 8. Gerentes do estúdio (Análises › Gerentes)
+
+`servicos/consultoria.py`. A cada 48 h (ajustável de 12 a 168 h), o Gemini lê o retrato do
+painel junto com este documento e a seção 2 do PROMPT-AGENTES.md e, se ligado, pesquisa na
+internet (busca do Google, com as fontes guardadas). Dois papéis:
+
+- **Gerente de Qualidade:** conferência, retenção, degrau, falhas e regras.
+- **Gerente de Estúdio:** cadência, pilares e temas, outliers, pedidos do público, custo,
+  redes e **pilares novos**.
+
+Cada um entrega um resumo e até 5 propostas (`acao`, `ajuste`, `tema`, `novo_pilar`), todas
+pendentes. Ao aprovar:
+
+- **Pilar novo:** entra em `pilar_extra`. Aparece em "Criar episódio" e o roteirista recebe a
+  orientação do pilar.
+- **Tema:** vira episódio.
+- **Ação ou ajuste:** vai para "a fazer" até ser marcado como feito.
+
+O Grok pode assumir os papéis pela API (ver docs/GROKBOT.md), mas não aprova. A rodada
+automática começa 10 min depois de o painel ligar e confere a cada hora.

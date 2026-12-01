@@ -1022,3 +1022,49 @@ def tiktok_legenda(eid: int) -> dict:
 async def tiktok_estatisticas() -> dict:
     from .servicos import tiktok
     return await asyncio.to_thread(tiktok.estatisticas)
+
+
+# --------------------------------------------------------------------------- #
+# Gerentes do estúdio (consultoria): o Gemini propõe, o Julio decide
+# --------------------------------------------------------------------------- #
+
+class AjustesConsultoria(BaseModel):
+    ligada: bool = True
+    intervalo_horas: int = 48
+    busca_web: bool = True
+
+
+class DecisaoProposta(BaseModel):
+    nota: str = ""
+
+
+@rota.get("/consultoria")
+def consultoria_painel() -> dict:
+    from .servicos import consultoria
+    return consultoria.painel()
+
+
+@rota.post("/consultoria/rodar")
+async def consultoria_rodar() -> dict:
+    from .servicos import consultoria
+    return {"ok": True, **await consultoria.rodar()}
+
+
+@rota.post("/consultoria/propostas/{pid}/{decisao}")
+def consultoria_decidir(pid: int, decisao: str, d: DecisaoProposta | None = None) -> dict:
+    from .servicos import consultoria
+    return {"ok": True, **consultoria.decidir(pid, decisao, (d.nota if d else ""))}
+
+
+@rota.post("/consultoria/ajustes")
+def consultoria_ajustes(a: AjustesConsultoria) -> dict:
+    from .servicos import consultoria
+    config.salvar({"consultoria": {"ligada": a.ligada, "intervalo_horas": max(12, min(168, a.intervalo_horas)),
+                                   "busca_web": a.busca_web}})
+    return {"ok": True, "ajustes": consultoria.ajustes()}
+
+
+@rota.get("/pilares")
+def pilares_lista() -> dict:
+    from .servicos import pilares
+    return {"todos": list(pilares.todos()), "extras": pilares.extras()}

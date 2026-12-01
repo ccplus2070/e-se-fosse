@@ -9,7 +9,7 @@ from typing import Any
 from .. import banco, config
 from ..erros import ErroEstudio
 from . import checkpoints, conformidade, direcao, eventos, marcas, registro
-from .pilares import PILARES
+from . import pilares as _pilares
 
 
 def elenco_valido() -> list[str]:
@@ -41,9 +41,9 @@ def criar(tema: str, pilar: str = "Escola", elenco: list[str] | None = None,
     avisos: list[str] = []
     elenco = list(elenco or [])
     if rigoroso:
-        if pilar not in PILARES:
+        if pilar not in _pilares.todos():
             raise ErroEstudio(400, "PILAR_INVALIDO", f"Pilar '{pilar}' não existe.",
-                              f"Use um destes: {', '.join(PILARES)}.")
+                              f"Use um destes: {', '.join(_pilares.todos())}.")
         validos = elenco_valido()
         fora = [n for n in elenco if n not in validos]
         if fora:

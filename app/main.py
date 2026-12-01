@@ -31,6 +31,17 @@ def _erro_estudio(_pedido, exc: ErroEstudio) -> JSONResponse:
 
 
 @app.on_event("startup")
+async def _gerentes() -> None:
+    """Gerentes do estúdio: rodam sozinhos a cada intervalo (padrão 48 h), sempre só propondo."""
+    import asyncio
+    import os
+    if os.environ.get("ESTUDIO_SEM_ROTINAS") == "1" or "PYTEST_CURRENT_TEST" in os.environ:
+        return
+    from .servicos import consultoria
+    asyncio.get_running_loop().create_task(consultoria.laco())
+
+
+@app.on_event("startup")
 def _iniciar() -> None:
     from .servicos import registro
     seguranca.conferir_inicio()      # ESTUDIO_LAN sem token: não sobe

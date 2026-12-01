@@ -67,14 +67,20 @@ function pedirToken(titulo, texto, { senha = true } = {}) {
 
 const PILARES = ['Escola', 'Família', 'Jogo', 'Brasil', 'Sátira'];
 const SATIRAS = ['Filmes', 'Escola', 'Jogos', 'Contos e lendas'];
+// pilares novos aprovados nos Gerentes (Análises › Gerentes)
+let PILARES_NOVOS = [];
+api('/pilares').then((r) => { PILARES_NOVOS = (r.extras || []).map((p) => p.nome); }).catch(() => {});
 
 function opcoesPilar(atual = 'Escola') {
   const opcao = (valor, rotulo = valor) =>
     `<option value="${esc(valor)}"${valor === atual ? ' selected' : ''}>${esc(rotulo)}</option>`;
   const satiras = SATIRAS.map((nome) => opcao(`Sátira > ${nome}`, `Sátira → ${nome}`)).join('');
-  const anterior = atual && !PILARES.includes(atual) && !SATIRAS.some((nome) => atual === `Sátira > ${nome}`)
-    ? opcao(atual) : '';
-  return PILARES.map((p) => opcao(p)).join('') + `<optgroup label="Tipos de sátira">${satiras}</optgroup>` + anterior;
+  const novos = PILARES_NOVOS.filter((p) => !PILARES.includes(p) && !SATIRAS.some((n) => p === `Sátira > ${n}`));
+  const anterior = atual && !PILARES.includes(atual) && !novos.includes(atual)
+    && !SATIRAS.some((nome) => atual === `Sátira > ${nome}`) ? opcao(atual) : '';
+  return PILARES.map((p) => opcao(p)).join('') + `<optgroup label="Tipos de sátira">${satiras}</optgroup>`
+    + (novos.length ? `<optgroup label="Pilares novos">${novos.map((p) => opcao(p, p.replace(' > ', ' → '))).join('')}</optgroup>` : '')
+    + anterior;
 }
 
 // ------------------------------------------------------------------ ícones
