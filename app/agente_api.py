@@ -572,7 +572,7 @@ def listar_episodios(status: str = Query("", description="rascunho|pronto|public
         if status and ep.get("status") != status:
             continue
         itens.append({k: ep.get(k) for k in ("id", "titulo", "tema", "pilar", "status", "elenco",
-                                              "youtube_id", "alterado_em")}
+                                              "youtube_id", "alterado_em", "nota_ia", "alteracao_ia")}
                      | {"publicar_em": agenda.com_fuso(ep.get("publicar_em"))})
     return {"ok": True, "episodios": itens}
 

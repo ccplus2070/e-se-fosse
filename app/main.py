@@ -302,6 +302,7 @@ PASSOS = ["Tema", "Roteiro", "Vozes", "Cenas", "Montagem", "Prévia", "Publicar"
 
 @app.get("/api/episodios")
 def listar_episodios() -> list[dict]:
+    from .servicos import debate_roteiro
     with banco.conectar() as con:
         linhas = con.execute("SELECT * FROM episodio ORDER BY alterado_em DESC").fetchall()
     saida = []
@@ -309,6 +310,10 @@ def listar_episodios() -> list[dict]:
         ep["elenco"] = json.loads(ep["elenco"] or "[]")
         ep["passo_nome"] = PASSOS[min(ep["passo"], len(PASSOS)) - 1]
         ep["total_passos"] = len(PASSOS)
+        debate = debate_roteiro.ler(ep["id"]) or {}
+        ep["nota_ia"] = debate.get("nota_final")          # nota da discussão Gemini x Claude
+        ep["debate_ia"] = f"{debate['autor']} × {debate['revisor']}" if debate.get("autor") else ""
+        ep["alteracao_ia"] = debate.get("alteracao_pct") if debate.get("reescrita_usada") else (0 if debate else None)
         saida.append(ep)
     return saida
 
@@ -429,12 +434,16 @@ def corrigir_direcao(eid: int, corpo: CorrecaoDirecao) -> dict:
     return mapa
 
 
+class PedidoRoteiro(BaseModel):
+    pedido: str = ""
+
+
 @app.post("/api/episodios/{eid}/roteiro")
-async def escrever_roteiro(eid: int) -> dict:
-    """Escreve o roteiro agora, sem produzir, para você revisar a direção."""
+async def escrever_roteiro(eid: int, corpo: PedidoRoteiro | None = None) -> dict:
+    """Escreve (ou refaz) o roteiro agora, sem produzir. Sem pedido, usa o motivo da última reprovação."""
     from .servicos import episodios
     _episodio_ou_404(eid)
-    return await episodios.escrever_roteiro(eid)
+    return await episodios.escrever_roteiro(eid, pedido=(corpo.pedido if corpo else ""))
 
 
 class PedidoDesenho(BaseModel):

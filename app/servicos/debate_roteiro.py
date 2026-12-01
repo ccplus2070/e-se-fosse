@@ -15,6 +15,7 @@ As regras do canal são as mesmas do roteirista (REGRAS); o revisor só as confe
 """
 from __future__ import annotations
 
+import difflib
 import json
 from datetime import datetime
 from pathlib import Path
@@ -117,3 +118,15 @@ def resumo_roteiro(roteiro: dict[str, Any]) -> str:
     primeira = next((f.get("texto") for c in cenas for f in (c.get("falas") or []) if f.get("texto")), "")
     return (f"Escrevi “{roteiro.get('titulo', '?')}”: {len(cenas)} cenas. "
             f"Abre com “{primeira}”." + (f" Final: {roteiro.get('pergunta')}" if roteiro.get("pergunta") else ""))
+
+
+def texto_falas(roteiro: dict[str, Any]) -> str:
+    return " ".join(str(f.get("texto", "")) for c in (roteiro.get("cenas") or []) for f in (c.get("falas") or []))
+
+
+def alteracao_pct(original: dict[str, Any], reescrito: dict[str, Any]) -> int:
+    """Quanto das falas mudou entre a primeira versão e a reescrita (0 = igual, 100 = tudo novo)."""
+    a, b = texto_falas(original).split(), texto_falas(reescrito).split()
+    if not a and not b:
+        return 0
+    return round((1 - difflib.SequenceMatcher(None, a, b).ratio()) * 100)
