@@ -454,6 +454,9 @@ def gerar(prompt: str, referencia: Image.Image | None = None,
           permitir_sdxl: bool | None = None, final: bool = True,
           semente: int | None = None) -> Image.Image:
     """Gera uma imagem no ComfyUI, usando o melhor caminho disponível."""
+    from . import pc_noturno
+    if pc_noturno.ativo() and not pc_noturno.esperar_pc("desenho avulso"):
+        raise ErroComfy("O PC não ligou o ComfyUI a tempo (porteiro). Confira se o PC está ligado.")
     caminho = caminho_disponivel(permitir_sdxl, final=final)
     if not caminho["ok"]:
         if caminho.get("licenca") is False:

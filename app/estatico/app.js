@@ -396,6 +396,7 @@ async function batimento() {
       pil.hidden = false;
       pil.innerHTML = `${anel(t.progresso, t.estado, 26)}<span><b>${Math.round(t.progresso * 100)}%</b> · ${esc(t.etapa_atual)} · ${esc(t.titulo)}</span>`;
     } else pil.hidden = true;
+    bannerProducao(GLOBAL.trabalho);
     if (antes !== ativos) montarMenu();
     if (antes && !ativos) {
       const ultimo = trabalhos[0];
@@ -410,11 +411,58 @@ async function batimento() {
   }
 }
 
+// Banner fixo da produção: etapa anterior, atual e próxima. Minimiza num botão discreto
+// (fica minimizado entre telas e recargas) e some quando nada está rodando.
+function bannerProducao(t) {
+  let el = document.getElementById('banner-producao');
+  if (!t) { if (el) el.remove(); return; }
+  if (!el) {
+    el = document.createElement('aside');
+    el.id = 'banner-producao';
+    el.setAttribute('aria-live', 'polite');
+    document.body.appendChild(el);
+  }
+  const min = localStorage.getItem('banner-producao-min') === '1';
+  const pct = Math.round((t.progresso || 0) * 100);
+  el.className = `banner-producao${min ? ' minimizado' : ''}`;
+  if (min) {
+    el.innerHTML = `<button class="bp-chip" data-acao="banner-abrir" title="Mostrar as etapas">${anel(t.progresso, t.estado, 22)}<span><b>${pct}%</b> · ${esc(t.etapa_atual)}</span></button>`;
+    return;
+  }
+  const etapas = t.etapas || [];
+  let i = etapas.findIndex((e) => e.estado === 'rodando');
+  if (i < 0) i = etapas.findIndex((e) => e.estado === 'na_fila');
+  const feitas = etapas.filter((e, k) => k < i && e.estado !== 'na_fila');
+  const anterior = feitas[feitas.length - 1];
+  const atual = i >= 0 ? etapas[i] : null;
+  const proxima = i >= 0 ? etapas.slice(i + 1).find((e) => e.estado === 'na_fila') : null;
+  const esperandoPC = t.estado === 'na_fila' && GLOBAL.pc && GLOBAL.pc.ativo && !GLOBAL.pc.online;
+  const linha = (rotulo, e, classe, extra = '') => `<div class="bp-linha ${classe}">
+      <span class="bp-rotulo">${rotulo}</span>
+      <div><b>${e ? esc(e.nome) : '—'}</b>${extra}</div></div>`;
+  const detalheAtual = atual ? [
+    atual.detalhe ? `<span class="dica">${esc(atual.detalhe)}</span>` : '',
+    atual.estado === 'rodando' && atual.fracao ? `<div class="bp-barra"><i style="width:${Math.round(atual.fracao * 100)}%"></i></div>` : '',
+  ].join('') : '';
+  el.innerHTML = `
+    <div class="bp-topo">${anel(t.progresso, t.estado, 30)}
+      <div class="bp-titulo"><b>${esc(t.titulo)}</b><span class="dica">${pct}% · ${t.estado === 'rodando' ? 'produzindo' : 'na fila'}</span></div>
+      <button class="btn p bp-min" data-acao="banner-minimizar" title="Minimizar" aria-label="Minimizar">–</button></div>
+    ${esperandoPC ? '<p class="dica bp-aviso">Esperando o PC ligar o Docker (o porteiro liga sozinho em até 1–2 min).</p>' : ''}
+    ${linha('antes', anterior, 'feita', anterior?.segundos ? `<span class="dica"> · ${Math.round(anterior.segundos)} s</span>` : '')}
+    ${linha('agora', atual, 'atual', detalheAtual)}
+    ${linha('depois', proxima, 'proxima')}
+    ${t.episodio_id ? `<a class="bp-link" href="#/episodios/${t.episodio_id}">Abrir o episódio</a>` : ''}`;
+}
+
+
 // =========================================================================
 // Delegação de cliques
 // =========================================================================
 
 const ACOES = {};
+ACOES['banner-minimizar'] = () => { localStorage.setItem('banner-producao-min', '1'); bannerProducao(GLOBAL.trabalho); };
+ACOES['banner-abrir'] = () => { localStorage.removeItem('banner-producao-min'); bannerProducao(GLOBAL.trabalho); };
 
 document.addEventListener('click', (e) => {
   const el = e.target.closest('[data-acao]');

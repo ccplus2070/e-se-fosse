@@ -176,6 +176,13 @@ def openapi_agente(app) -> dict[str, Any]:
                            "securitySchemes": completo.get("components", {}).get("securitySchemes", {})}}
 
 
+@rota.get("/pc/demanda", operation_id="agente_pc_demanda", include_in_schema=False)
+def pc_demanda() -> dict:
+    """Para o porteiro do PC: há trabalho pesado esperando ou rodando? (liga/desliga o Docker)"""
+    from .servicos import pc_noturno
+    return pc_noturno.demanda()
+
+
 @rota.get("/versao", response_model=Versao, operation_id="agente_versao", responses=ERROS,
           summary="Versão do código, do banco e da API do agente")
 def versao(pedido: Request) -> dict[str, Any]:

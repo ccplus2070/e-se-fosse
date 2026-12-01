@@ -4,6 +4,11 @@ O que mudou no estúdio para o agente, do mais novo para o mais antigo. Toda mel
 afeta o Grok (rotas, comandos, regras de uso ou o prompt) entra aqui e aparece no painel
 em Sistema › Integração e no Manual (/grok).
 
+## 2026-12-01 · Porteiro do Docker do PC e banner de etapas
+- `GET /api/agente/pc/demanda`: `precisa` (há desenho ou produção na fila/rodando, ou pedido avulso nos últimos 10 min), `motivos`, `rodando`, `na_fila`, `pc_online`. Quem lê é o porteiro do PC, que liga e desliga o ComfyUI e o ouvido.
+- Com o PC desligando o Docker sozinho, o primeiro desenho de uma produção pode levar 1 a 2 min a mais para começar. Não é erro.
+- Painel: banner fixo com etapa anterior, atual e próxima, que minimiza.
+
 ## 2026-12-01 · Revisor reserva: Gemini grátis e DeepSeek
 - O revisor do roteiro agora é uma lista tentada em ordem: Gemini (chave `gemini_gratis` primeiro, depois a dos desenhos), DeepSeek e Claude, sem repetir quem escreveu.
 - `deepseek` também pode ser o roteirista (Ajustes › Roteiro).

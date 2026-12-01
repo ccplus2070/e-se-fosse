@@ -19,6 +19,10 @@ TIPOS_DO_PC = {"desenhista", "producao"}
 INTERVALO_S = 60
 
 _estado: dict[str, Any] = {"online": None, "desde": None, "ultima_checagem": None}
+# Porteiro do PC: o Docker do Windows só fica ligado quando há trabalho pesado.
+# Um pedido avulso (ex.: desenhar um personagem fora da fila) vale por PEDIDO_VALE_S.
+PEDIDO_VALE_S = 600
+_pedido: dict[str, Any] = {"em": 0.0, "motivo": ""}
 
 
 def ativo() -> bool:
@@ -31,6 +35,44 @@ def online() -> bool:
 
 def precisa_esperar(tipo: str) -> bool:
     return ativo() and tipo in TIPOS_DO_PC and not online()
+
+
+def pedir_pc(motivo: str) -> None:
+    """Avisa o porteiro do PC que alguém vai precisar do ComfyUI ou do ouvido."""
+    import time
+    _pedido.update(em=time.time(), motivo=motivo)
+
+
+def demanda() -> dict[str, Any]:
+    """O que o porteiro do PC lê a cada minuto: liga o Docker se precisa=True."""
+    import time
+    from .producao import fila
+    pesados = [t for t in fila.ativos() if t.get("tipo") in TIPOS_DO_PC]
+    avulso = (time.time() - _pedido["em"]) < PEDIDO_VALE_S
+    motivos = [f"{t['titulo']} ({'rodando' if t['estado'] == 'rodando' else 'na fila'})" for t in pesados]
+    if avulso and _pedido["motivo"]:
+        motivos.append(_pedido["motivo"])
+    return {"precisa": bool(pesados) or avulso, "motivos": motivos[:10],
+            "rodando": sum(1 for t in pesados if t["estado"] == "rodando"),
+            "na_fila": sum(1 for t in pesados if t["estado"] == "na_fila"),
+            "pc_online": _estado["online"]}
+
+
+def esperar_pc(motivo: str, limite_s: int = 240) -> bool:
+    """Fora da fila (ex.: arte do elenco): pede o PC e espera o ComfyUI responder. Síncrono."""
+    import time
+    from . import comfyui
+    if not ativo():
+        return True
+    pedir_pc(motivo)
+    fim = time.time() + limite_s
+    while True:
+        if comfyui.no_ar():
+            marcar(True)
+            return True
+        if time.time() >= fim:
+            return False
+        time.sleep(10)
 
 
 def estado() -> dict[str, Any]:
