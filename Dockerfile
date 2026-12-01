@@ -26,6 +26,6 @@ EXPOSE 8810 8812
 # demorar. Com 5 s e 3 tentativas o container era marcado "unhealthy" no meio
 # do trabalho. Nada reinicia por unhealthy aqui; não ligue autoheal.
 HEALTHCHECK --interval=60s --timeout=30s --start-period=60s --retries=10 \
-  CMD python -c "import urllib.request;urllib.request.urlopen('http://127.0.0.1:8810/api/estado')" || exit 1
+  CMD python -c "import urllib.request;urllib.request.urlopen('http://127.0.0.1:8810/saude')" || exit 1
 
 CMD ["python", "-m", "uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8810"]

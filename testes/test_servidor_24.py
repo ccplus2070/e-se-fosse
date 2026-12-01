@@ -154,3 +154,13 @@ def test_painel_publico_sem_access_nao_sobe(monkeypatch):
     monkeypatch.delenv("ESTUDIO_CF_AUD", raising=False)
     with pytest.raises(seguranca.ConfiguracaoInsegura):
         seguranca.conferir_inicio()
+
+
+def test_saude_sem_dado_e_sem_token(monkeypatch, app_):
+    monkeypatch.setenv("ESTUDIO_TOKEN", "t")
+    monkeypatch.setenv("ESTUDIO_LAN", "1")
+    monkeypatch.setenv("ESTUDIO_HOSTS", "100.80.78.66")
+    with TestClient(app_, base_url="http://100.80.78.66:8810") as c:
+        assert c.get("/saude").json() == {"ok": True}
+        assert c.get("/api/estado").status_code == 401
+        assert "http://100.80.78.66:8810/grok" in c.get("/grok").text      # manual com o endereço da rede

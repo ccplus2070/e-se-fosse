@@ -737,12 +737,21 @@ def pagina_inicial():
 
 
 def _base(request: Request) -> str:
-    """Endereço por onde o pedido chegou: o público (https, pelo túnel) ou o local."""
+    """Endereço por onde o pedido chegou: o público (https, pelo túnel), o da rede (Tailscale) ou o local."""
     from . import seguranca
-    nome = seguranca.nome_do_host(request.headers.get("host", ""))
+    host = (request.headers.get("host") or "").strip()
+    nome = seguranca.nome_do_host(host)
     if nome and nome in {seguranca.host_agente(), seguranca.host_painel()}:
         return f"https://{nome}"
+    if nome and nome not in seguranca.HOSTS_LOCAIS and nome in seguranca.hosts_permitidos():
+        return f"http://{host}"
     return "http://127.0.0.1:8810"
+
+
+@app.get("/saude", include_in_schema=False)
+def saude() -> dict:
+    """Para o Docker e o estudio.ps1 saberem se o estúdio está no ar. Sem nenhum dado."""
+    return {"ok": True}
 
 
 @app.get("/grok", include_in_schema=False)
