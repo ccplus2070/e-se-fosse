@@ -62,6 +62,16 @@ def limpar_plano(plano: dict[str, Any], episodios: int = MAX_EPISODIOS) -> dict[
     return {"serie": nome, "premissa": premissa, "episodios": saida}
 
 
+def chave_da_serie(ep: dict[str, Any]) -> str:
+    """Como agrupar os episódios de uma série: pela id, não pelo nome.
+
+    O nome pode ser corrigido depois (ou repetido por outra história); a id é
+    a mesma em todos os episódios que nasceram juntos. Episódio antigo, sem id,
+    ainda cai no nome para não sumir do agrupamento.
+    """
+    return str(ep.get("serie_id") or ep.get("serie") or "").strip()
+
+
 def episodio_do_plano(plano: dict[str, Any], numero: int) -> dict[str, Any]:
     """A parte do plano que este episódio usa, conferida contra o plano.
 
@@ -88,7 +98,7 @@ def pode_juntar(episodios: list[dict[str, Any]]) -> tuple[bool, str]:
         return False, "um completo não entra em outro completo"
     if formato != "novelinha":
         return True, ""
-    series = {str(e.get("serie") or "").strip() for e in episodios}
+    series = {chave_da_serie(e) for e in episodios}
     if len(series) != 1 or not series.pop():
         return False, "novelinhas de séries diferentes não se juntam"
     numeros = [int(e.get("serie_numero") or 0) for e in episodios]

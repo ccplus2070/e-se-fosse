@@ -707,6 +707,7 @@ async def escrever(tema: str, personagens: list[dict[str, Any]], *, pilar: str =
             # ANTES de conferir, para o gancho obrigatório ser cobrado aqui
             roteiro.update(formato="novelinha", serie=novelinha["plano"]["serie"],
                            serie_numero=int(novelinha["numero"]),
+                           serie_id=novelinha["plano"].get("serie_id", ""),
                            serie_total=len(novelinha["plano"]["episodios"]))
         rel = conferir(roteiro, nomes | {p["nome"] for p in inventados})
         cortes = [aviso for aviso in rel["avisos"] if "fala encurtada" in aviso]

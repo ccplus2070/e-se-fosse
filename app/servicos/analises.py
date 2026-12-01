@@ -306,8 +306,9 @@ def painel(hoje: date | None = None) -> dict[str, Any]:
     hoje = hoje or date.today()
     with banco.conectar() as con:
         eps = banco.dics(con.execute(
-            "SELECT id, titulo, pilar, youtube_id, publicar_em, status, formato, serie, serie_numero "
-            "FROM episodio WHERE youtube_id != '' ORDER BY COALESCE(publicar_em, criado_em)").fetchall())
+            "SELECT id, titulo, pilar, youtube_id, publicar_em, status, formato, serie, serie_id, "
+            "serie_numero FROM episodio WHERE youtube_id != '' "
+            "ORDER BY COALESCE(publicar_em, criado_em)").fetchall())
         base = banco.dics(con.execute(
             "SELECT video_id, SUM(views) views, SUM(likes) likes, SUM(comentarios) comentarios, "
             "SUM(inscritos_ganhos) inscritos, MAX(ctr) ctr, MAX(retencao_media) retencao, MIN(data) primeiro_dia "
@@ -339,6 +340,7 @@ def painel(hoje: date | None = None) -> dict[str, Any]:
              # o formato e a série vêm da tabela: é o que permite comparar sketch
              # com novelinha e episódio com episódio da mesma história
              "formato": ep.get("formato") or "sketch", "serie": ep.get("serie") or "",
+             "serie_id": ep.get("serie_id") or "",
              "serie_numero": ep.get("serie_numero") or 0,
              "publicado_em": ep.get("publicar_em") or b.get("primeiro_dia"),
              "views": views, "likes": b.get("likes"), "comentarios": b.get("comentarios"),
@@ -479,12 +481,14 @@ def por_serie(maduros: list[dict]) -> list[dict[str, Any]]:
     grupos: dict[str, list[dict]] = {}
     for v in maduros:
         if v.get("serie"):
-            grupos.setdefault(v["serie"], []).append(v)
+            # agrupa pela id: renomear a série não parte o gráfico em dois
+            grupos.setdefault(str(v.get("serie_id") or v["serie"]), []).append(v)
     saida = []
-    for nome, eps in grupos.items():
+    for chave, eps in grupos.items():
         eps.sort(key=lambda v: v.get("serie_numero") or 0)
+        nome = eps[0].get("serie") or chave
         saida.append({
-            "serie": nome, "episodios": len(eps),
+            "serie": nome, "serie_id": eps[0].get("serie_id") or "", "episodios": len(eps),
             "mediana_views": _mediana(eps, "views"),
             "mediana_continuaram": _mediana(eps, "continuaram_pct"),
             "por_episodio": [{"numero": v.get("serie_numero") or 0, "titulo": v["titulo"],
