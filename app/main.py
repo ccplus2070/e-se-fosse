@@ -286,9 +286,15 @@ async def criar_novelinha(n: NovaNovelinha) -> dict:
     último fecha a história. Depois de produzidos, o completo só junta a série
     inteira, na ordem (a trava fica em serie.pode_juntar).
     """
-    from .servicos import episodios
-    criados, plano = await episodios.criar_novelinha(
-        n.tema, episodios=n.episodios, pilar=n.pilar, elenco=n.elenco, origem=n.origem)
+    from .servicos import episodios, roteirista
+    try:
+        criados, plano = await episodios.criar_novelinha(
+            n.tema, episodios=n.episodios, pilar=n.pilar, elenco=n.elenco, origem=n.origem)
+    except (roteirista.ErroRoteiro, serie.ErroSerie) as erro:
+        # aqui o plano é pedido na hora: sem provedor de roteiro (ou com plano
+        # torto) a tela precisa do motivo, não de um 500 sem texto
+        raise ErroEstudio(502, "SERIE_NAO_PLANEJADA", str(erro),
+                          "Confira o provedor de roteiro em Ajustes e tente de novo.") from erro
     return {"plano": plano,
             "episodios": [{"id": e["id"], "tema": e["tema"],
                            "serie_numero": e["serie_numero"]} for e in criados]}

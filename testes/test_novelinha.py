@@ -188,6 +188,24 @@ def test_api_cria_a_novelinha_inteira(monkeypatch):
     assert [e["serie_numero"] for e in corpo["episodios"]] == [1, 2, 3]
 
 
+def test_api_diz_por_que_nao_planejou(monkeypatch):
+    # sem provedor de roteiro o painel precisa da frase, não de "Internal Server Error"
+    from fastapi.testclient import TestClient
+
+    from app.main import app
+
+    async def sem_provedor(*_a, **_k):
+        raise roteirista.ErroRoteiro("O comando `claude` não está no PATH.")
+
+    monkeypatch.setattr(roteirista, "planejar_serie", sem_provedor)
+    with TestClient(app, base_url="http://127.0.0.1:8810") as c:
+        r = c.post("/api/novelinhas", json={"tema": "a escola travou", "episodios": 3})
+    assert r.status_code == 502
+    corpo = r.json()
+    assert corpo["erro"]["codigo"] == "SERIE_NAO_PLANEJADA"
+    assert "claude" in corpo["erro"]["mensagem"]
+
+
 @pytest.mark.parametrize("quantos", [1, 6])
 def test_api_recusa_quantidade_fora_da_faixa(quantos):
     from fastapi.testclient import TestClient

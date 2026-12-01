@@ -551,9 +551,16 @@ async function telaIdeias() {
     <section class="cartao destaque">
       <h2 style="margin-bottom:12px">Escrever um tema</h2>
       <div class="campo"><input id="tema-novo" class="entrada-grande" placeholder="E se o professor fosse um NPC?" maxlength="160" autocomplete="off"></div>
+      <div class="acoes" style="margin-bottom:10px">
+        ${segmentos('formato-novo', [['sketch', 'Sketch'], ['novelinha', 'Novelinha']], 'sketch')}
+        <label id="qtd-novelinha-caixa" style="display:none;align-items:center;gap:6px">
+          <span class="dica">Episódios</span>
+          <select id="qtd-novelinha" style="width:auto">${[2, 3, 4, 5].map((n) => `<option value="${n}"${n === 5 ? ' selected' : ''}>${n}</option>`).join('')}</select>
+        </label>
+      </div>
       <div class="acoes" style="justify-content:space-between">
         ${segmentos('pilar-novo', PILARES.map((p) => [p, p]), 'Escola')}
-        <button class="btn primario g" data-acao="criar-tema">${ic('mais')}Criar episódio</button>
+        <button class="btn primario g" id="criar-tema-btn" data-acao="criar-tema">${ic('mais')}Criar episódio</button>
       </div>
       <p class="dica" style="margin:10px 0 0">Nome de marca no tema (um jogo, um filme) vira o clichê na hora de produzir, para não levar bloqueio. Dá para mudar isso em Ajustes.</p>
     </section>
@@ -568,11 +575,30 @@ async function telaIdeias() {
     </div>`;
 
   let pilarNovo = 'Escola';
+  let formatoNovo = 'sketch';
   ligarSegmentos(tela, 'pilar-novo', (v) => { pilarNovo = v; });
+  // Novelinha é a mesma ideia de partida, mas vira uma série: o painel pergunta
+  // quantos episódios e cria todos de uma vez, em vez de um sketch só.
+  ligarSegmentos(tela, 'formato-novo', (v) => {
+    formatoNovo = v;
+    $('#qtd-novelinha-caixa').style.display = v === 'novelinha' ? 'flex' : 'none';
+    const b = $('#criar-tema-btn');
+    if (b) b.innerHTML = `${ic('mais')}${v === 'novelinha' ? 'Criar novelinha' : 'Criar episódio'}`;
+  });
   $('#tema-novo').addEventListener('keydown', (e) => { if (e.key === 'Enter') ACOES['criar-tema']($('[data-acao="criar-tema"]')); });
   ACOES['criar-tema'] = async (b) => {
     const tema = $('#tema-novo').value.trim();
     if (!tema) { $('#tema-novo').focus(); return avisar('Escreva o tema primeiro.', 'erro'); }
+    if (formatoNovo === 'novelinha') {
+      const episodios = Number($('#qtd-novelinha').value);
+      const r = await ocupado(b, () => api('/novelinhas', { metodo: 'POST',
+        corpo: { tema, pilar: pilarNovo, episodios } }), 'planejando a série…');
+      if (!r) return;
+      $('#tema-novo').value = '';
+      avisar(`Novelinha “${r.plano.serie}”: ${plural(r.episodios.length, 'episódio criado', 'episódios criados')}. Cada um termina na pergunta do próximo.`, 'bom');
+      abrirEpisodio(r.episodios[0].id, 'resumo');
+      return;
+    }
     const ep = await ocupado(b, () => criarEpisodio(tema, pilarNovo), 'criando…');
     if (ep) { $('#tema-novo').value = ''; abrirEpisodio(ep.id, 'resumo'); }
   };
