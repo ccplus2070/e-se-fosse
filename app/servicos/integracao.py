@@ -17,6 +17,8 @@ RAIZ = Path(__file__).resolve().parents[2]
 
 # nome curto -> (arquivo, título, para quê)
 DOCUMENTOS = {
+    "prompt": ("docs/PROMPT-GROK.md", "Prompt do Grok", "A instrução oficial para colar no começo da conversa com o Grok"),
+    "novidades": ("docs/GROK-NOVIDADES.md", "Novidades para o Grok", "O que mudou para o agente, do mais novo para o mais antigo"),
     "grokbot": ("docs/GROKBOT.md", "Guia do Grok", "Como ligar, comandos, o que pode e não pode, análises e gerentes"),
     "regras": ("docs/PROMPT-AGENTES.md", "Regras do canal", "As regras que nenhum agente pode quebrar (seção 2)"),
     "analises": ("docs/ANALISES.md", "Ritmo, conferência e análises", "Metas de vídeo, conferência automática, portal, gerentes"),
@@ -30,7 +32,37 @@ def documento(nome: str) -> tuple[str, str]:
         raise KeyError(nome)
     arq, titulo, _ = DOCUMENTOS[nome]
     caminho = RAIZ / arq
-    return titulo, caminho.read_text("utf-8") if caminho.exists() else f"# {titulo}\n\n(arquivo {arq} não encontrado)"
+    if not caminho.exists():
+        return titulo, f"# {titulo}\n\n(arquivo {arq} não encontrado)"
+    texto = caminho.read_text("utf-8")
+    if nome == "prompt":                       # texto para colar: mostra como está, sem virar lista
+        return titulo, f"# {titulo}\n\nCole no começo da conversa com o Grok.\n\n```\n{texto.strip()}\n```"
+    return titulo, texto
+
+
+def prompt_do_grok() -> str:
+    """O prompt oficial (docs/PROMPT-GROK.md), em texto puro para copiar."""
+    arq = RAIZ / "docs" / "PROMPT-GROK.md"
+    return arq.read_text("utf-8").strip() if arq.exists() else ""
+
+
+def novidades(limite: int = 6) -> list[dict[str, Any]]:
+    """Entradas de docs/GROK-NOVIDADES.md: "## data · título" seguido dos itens."""
+    arq = RAIZ / "docs" / "GROK-NOVIDADES.md"
+    if not arq.exists():
+        return []
+    saida: list[dict[str, Any]] = []
+    for bloco in re.split(r"^## ", arq.read_text("utf-8"), flags=re.M)[1:]:
+        linhas = bloco.strip().splitlines()
+        data, _, titulo = linhas[0].partition("·")
+        itens: list[str] = []
+        for l in linhas[1:]:
+            if l.startswith("- "):
+                itens.append(l[2:].strip())
+            elif l.startswith("  ") and itens:
+                itens[-1] += " " + l.strip()
+        saida.append({"data": data.strip(), "titulo": titulo.strip(), "itens": itens})
+    return saida[:limite]
 
 
 # --------------------------------------------------------------------------- #
@@ -201,6 +233,9 @@ def pagina_manual(esquema: dict[str, Any]) -> str:
         "O painel responde em <code>http://127.0.0.1:8810</code> (só neste PC). Toda rota do agente começa com "
         "<code>/api/agente</code>; com <code>ESTUDIO_TOKEN</code> ligado, mande o cabeçalho <code>X-Estudio-Token</code>.</p>"
         "<h2>Comece por aqui</h2><ol>"
+        "<li>Siga o <a href='/grok/doc/prompt'>Prompt do Grok</a> e veja as <a href='/grok/doc/novidades'>Novidades</a>.</li>"
+        "<li>Identifique-se em toda chamada: <code>X-Estudio-Agente: grok</code> e <code>X-Estudio-Tarefa: o que está fazendo</code> "
+        "(no estudio.ps1: <code>$env:ESTUDIO_AGENTE</code> e <code>$env:ESTUDIO_TAREFA</code>). O Julio acompanha em Integração.</li>"
         "<li>Leia o <a href='/grok/doc/grokbot'>Guia do Grok</a> e as <a href='/grok/doc/regras'>Regras do canal</a>.</li>"
         "<li>Rode <code>GET /api/agente/diagnostico</code> antes de qualquer trabalho.</li>"
         "<li>Para propor melhorias: <code>GET /api/agente/consultoria/papeis</code> → <code>/consultoria/contexto</code> → "

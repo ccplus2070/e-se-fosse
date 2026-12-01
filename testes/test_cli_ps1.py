@@ -146,3 +146,16 @@ def test_leituras_novas_pelo_cli(servidor):
         assert r.returncode == 0, (comando, r.stderr.decode("utf-8", "replace"))
     assert "Escola" in texto(cli(servidor, "pilares"))
     assert "ainda não tem conferência" in texto(cli(servidor, "conferencia", "999"))
+
+
+def test_cli_identifica_agente_e_tarefa(servidor):
+    env = {k: v for k, v in os.environ.items() if not k.startswith("ESTUDIO_")}
+    env.update({"ESTUDIO_URL": servidor, "ESTUDIO_AGENTE": "grok", "ESTUDIO_TAREFA": "revisão das métricas",
+                "LOCALAPPDATA": str(Path(env.get("TEMP", RAIZ)) / "estudio-cli-teste")})
+    r = subprocess.run([PS, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(RAIZ / "estudio.ps1"),
+                        "pilares", "-Modo", "local"], capture_output=True, timeout=90, env=env)
+    assert r.returncode == 0
+    import httpx
+    a = httpx.get(f"{servidor}/api/integracao/atividade?horas=1", headers={"host": "127.0.0.1:8810"}).json()
+    ult = next(x for x in a["ultimas"] if x["caminho"] == "/api/agente/pilares")
+    assert ult["origem"] == "estudio.ps1" and ult["agente"] == "grok" and ult["tarefa"] == "revisão das métricas"
