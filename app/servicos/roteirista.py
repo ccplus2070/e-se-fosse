@@ -248,6 +248,15 @@ def _bloco_serie(novelinha: dict[str, Any]) -> str:
     return "\n".join(linhas) + "\n"
 
 
+ORIGINALIDADE = (
+    "Compare a premissa com os episódios anteriores. Dê ao protagonista uma escolha "
+    "que só faz sentido sob a regra deste episódio. Mostre uma consequência visível "
+    "dessa escolha e use-a na piada final. Se bastar trocar nomes, objeto ou cenário "
+    "para contar uma história anterior, mude o conflito e o desfecho. "
+    "Pode reutilizar elenco, cenários e gestos."
+)
+
+
 def montar_prompt(tema: str, personagens: list[dict[str, Any]], *,
                   pilar: str = "Escola", cenas: int = 5, tipo: str = "short",
                   anteriores: list[str] | None = None,
@@ -281,7 +290,7 @@ def montar_prompt(tema: str, personagens: list[dict[str, Any]], *,
         f"Você é o roteirista do canal de desenho animado \"E Se Fosse?\".\n\n"
         f"{REGRAS}\n{extra}\n"
         f"ELENCO DISPONÍVEL (use só estes nomes):\n{_ficha_elenco(personagens)}\n"
-        f"{historico}\n\n"
+        f"{historico}\n{ORIGINALIDADE}\n\n"
         f"PILAR: {pilar}\n{orientacao}\nTEMA: {pedido}\n\n{forma}\n\n"
         + (_bloco_serie(novelinha) + "\n" if novelinha else "")
         + "Antes de entregar, releia o episódio como uma sequência de causa e consequência. "
@@ -754,7 +763,7 @@ async def planejar_serie(tema: str, personagens: list[dict[str, Any]], *, pilar:
         f"pilar {pilar}. Cada episódio fecha a própria piada, mas termina na pergunta que só "
         f"o seguinte responde: é isso que faz quem assistiu voltar amanhã.\n\n"
         f"{REGRAS}\n\nELENCO DISPONÍVEL (use só estes nomes):\n{_ficha_elenco(personagens)}\n\n"
-        f"{orientacao}\nTEMA: {pedido}\n\n"
+        f"{orientacao}\n{ORIGINALIDADE}\nTEMA: {pedido}\n\n"
         "REGRAS DA NOVELINHA\n"
         "- A série tem uma premissa que cabe em uma frase e um lugar que cresce a cada dia.\n"
         "- Cada episódio sobe um degrau: o problema do anterior vira o começo do seguinte.\n"
@@ -776,6 +785,7 @@ async def sugerir_temas(personagens: list[dict[str, Any]], pilar: str = "Escola"
         f"Canal de desenho de humor para 10 a 16 anos, pilar {pilar}.\n"
         f"{pilares.SATIRAS.get(pilar, '')}\n"
         f"Elenco: {', '.join(p['nome'] for p in personagens)}.{historico}\n\n"
+        f"{ORIGINALIDADE} Cada sugestão deve explorar um conflito diferente.\n"
         f"Dê {quantos} temas novos no formato \"E se ...?\", ligados à vida de quem assiste "
         f"(escola, família, jogos, Brasil). Sem marca registrada.\n"
         f"Responda só um JSON: {{\"temas\": [\"E se ...?\"]}}")

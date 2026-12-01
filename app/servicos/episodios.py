@@ -220,7 +220,7 @@ async def escrever_roteiro(eid: int) -> dict[str, Any]:
     personagens = producao._elenco()
     try:
         roteiro = await roteirista.escrever(tema, personagens, pilar=ep["pilar"] or "Escola", cenas=5,
-                                            tipo="short", anteriores=producao._anteriores(),
+                                            tipo="short", anteriores=producao._anteriores(eid),
                                             novelinha=novelinha_do_episodio(eid, ep))
     except roteirista.ErroRoteiro as erro:
         reprovado = isinstance(erro, roteirista.RoteiroReprovado)

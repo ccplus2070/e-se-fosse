@@ -48,10 +48,28 @@ def _elenco() -> list[dict]:
         return [dict(p) for p in con.execute("SELECT * FROM personagem").fetchall()]
 
 
-def _anteriores() -> list[str]:
+def _anteriores(excluir: int = 0) -> list[str]:
     with banco.conectar() as con:
-        return [r["titulo"] for r in con.execute(
-            "SELECT titulo FROM episodio ORDER BY id DESC LIMIT 20").fetchall()]
+        linhas = con.execute(
+            "SELECT titulo, tema, roteiro FROM episodio WHERE id != ? ORDER BY id DESC LIMIT 20",
+            (excluir,)).fetchall()
+    historico = []
+    for linha in linhas:
+        titulo, tema, roteiro = linha
+        resumo = [titulo]
+        if tema and tema != titulo:
+            resumo.append(tema[:220])
+        try:
+            dados = json.loads(roteiro or "{}")
+        except ValueError:
+            dados = {}
+        cenas = dados.get("cenas") if isinstance(dados, dict) else None
+        if isinstance(cenas, list) and cenas and isinstance(cenas[-1], dict):
+            final = cenas[-1].get("descricao")
+            if isinstance(final, str) and final.strip():
+                resumo.append(f"Última cena: {final[:220]}")
+        historico.append(" — ".join(resumo))
+    return historico
 
 
 def formato_efetivo(ep: dict[str, Any], roteiro: dict[str, Any] | None = None) -> str:
@@ -276,7 +294,7 @@ async def _produzir_episodio(t: Trabalho, episodio_id: int, *,
         roteiro = await roteirista.escrever(
             tema, personagens, pilar=ep["pilar"] or "Escola",
             cenas=14 if longo else 5, tipo="longo" if longo else "short",
-            anteriores=_anteriores(), novelinha=novelinha)
+            anteriores=_anteriores(episodio_id), novelinha=novelinha)
         rel = roteiro.pop("_revisao", {})
         fila.terminar(t, "roteiro",
                       f"“{roteiro['titulo']}” · {len(roteiro['cenas'])} cenas · "

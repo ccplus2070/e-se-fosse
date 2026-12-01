@@ -897,7 +897,7 @@ def render_formato(roteiro: dict, linha: list[dict], personagens: dict[str, dict
 
         # --- câmera: uma troca de imagem a cada ~1 s (ritmo dos virais) ---
         # Corta em toda fala nova e, dentro da fala, alterna o close de quem
-        # fala com o plano médio. Cena encenada alterna médio e aberto.
+        # fala com o plano médio. O plano aberto preserva a ação entre closes.
         acao = bloco.setdefault("_acao", camera.acao_da_cena(cena))
         if "_tomadas" not in bloco:
             encenada = bool(acoes or objetos_cena) or acao in ("atravessa", "caminha")

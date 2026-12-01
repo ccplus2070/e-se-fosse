@@ -32,10 +32,11 @@ def test_tomadas_cortam_a_cada_segundo_e_fecham_em_quem_fala():
         assert abs(a.fim - b.inicio) < 1e-6
 
 
-def test_cena_encenada_nao_fecha_no_rosto():
+def test_cena_encenada_alterna_rosto_e_acao():
     falas = _falas(3.0)
     tms = camera.tomadas_da_cena({}, 0.0, 4.0, falas, True, 2)
-    assert all(tm.tipo != "fala" for tm in tms)
+    assert any(tm.foco == "Léo" for tm in tms)
+    assert any(tm.tipo == "aberto" for tm in tms)
     assert len(tms) >= 3
 
 
@@ -103,3 +104,17 @@ def test_buraco_de_som(tmp_path):
         w.writeframes((onda * 32767).astype(np.int16).tobytes())
     a = conferencia_video.medir_audio(caminho, linha)
     assert a["buracos"], "silêncio total entre falas tem de aparecer como buraco"
+
+def test_historico_do_roteirista_inclui_desfecho_e_exclui_o_proprio_episodio():
+    from app import banco
+    from app.servicos import episodios, producao
+
+    banco.iniciar()
+    anterior, _ = episodios.criar("Campainha")
+    atual, _ = episodios.criar("Relógio")
+    with banco.conectar() as con:
+        con.execute("UPDATE episodio SET roteiro=? WHERE id=?",
+                    ('{"cenas":[{"descricao":"Mel responde por Léo."}]}', anterior["id"]))
+    historico = producao._anteriores(atual["id"])
+    assert any("Mel responde por Léo." in item for item in historico)
+    assert all("Relógio" not in item for item in historico)
