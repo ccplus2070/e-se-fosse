@@ -443,7 +443,26 @@ def ver_radar() -> dict:
         "ideias": _ler_json(ideias_arq[-1], []) if ideias_arq else [],
         "coleta": tarefas.estado("radar"),
         "ytdlp": bool(shutil.which("yt-dlp")),
+        "moldes": _moldes_do_radar(),
+        "quebra": tarefas.estado("moldes"),
     }
+
+
+def _moldes_do_radar() -> list:
+    from .servicos import moldes
+    try:
+        return moldes.listar(8)
+    except Exception:
+        return []
+
+
+@rota.post("/radar/moldes")
+async def quebrar_moldes() -> dict:
+    """Quebra o roteiro de até 3 outliers curtos do radar (legenda + Gemini; centavos)."""
+    from .servicos import moldes
+    if not moldes.candidatos():
+        raise HTTPException(400, "Nenhum outlier novo para quebrar: rode o radar primeiro.")
+    return tarefas.rodar("moldes", "Moldes dos virais", lambda: moldes.quebrar_varios())
 
 
 @rota.post("/radar/coletar")
@@ -1048,6 +1067,12 @@ def consultoria_painel() -> dict:
 async def consultoria_rodar() -> dict:
     from .servicos import consultoria
     return {"ok": True, **await consultoria.rodar()}
+
+
+@rota.post("/consultoria/validar/{pid}")
+async def consultoria_validar(pid: int) -> dict:
+    from .servicos import consultoria
+    return {"ok": True, **await asyncio.to_thread(consultoria.validar_proposta, pid)}
 
 
 @rota.post("/consultoria/propostas/{pid}/{decisao}")

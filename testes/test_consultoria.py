@@ -22,6 +22,8 @@ def _falso_gemini(resposta):
 
 
 def test_rodada_grava_relatorios_e_propostas_pendentes(cliente, monkeypatch):
+    from app.servicos import radar
+    monkeypatch.setattr(radar, "buscar_por_termo", lambda termo, quantos=12: [])   # sem rede no teste
     monkeypatch.setattr(consultoria, "_gemini", _falso_gemini({
         "resumo": "Canal novo, sem vídeo público ainda.",
         "propostas": [
@@ -34,6 +36,8 @@ def test_rodada_grava_relatorios_e_propostas_pendentes(cliente, monkeypatch):
     p = cliente.get("/api/consultoria").json()
     assert len(p["relatorios"]) == 2 and p["relatorios"][0]["fontes"][0]["url"].startswith("https://")
     assert len(p["pendentes"]) == 4 and all(x["status"] == "pendente" for x in p["pendentes"])
+    pilar = next(x for x in p["pendentes"] if x["tipo"] == "novo_pilar")
+    assert pilar["dados"]["validacao"]["veredito"] == "sem dados"   # a rodada já valida o pilar novo
 
 
 def test_aprovar_pilar_novo_entra_na_lista_e_no_roteirista(cliente):

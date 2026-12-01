@@ -276,5 +276,16 @@ O Grok pode **assumir o papel** de Gerente de Qualidade ou de Gerente de Estúdi
 
 Outras leituras: `GET /api/agente/pilares` e `GET /api/agente/tiktok/estatisticas`.
 
+**Moldes dos virais e validação de pilar** (ver docs/ANALISES.md, seção 9):
+
+- `GET /api/agente/radar/moldes`: a estrutura do roteiro dos outliers do radar (gancho,
+  degraus, virada, molde, o que não copiar). Use o **molde**, nunca o conteúdo, ao propor temas.
+- `POST /api/agente/radar/moldes`: quebra até 3 outliers novos. É uma tarefa leve e custa
+  centavos de Gemini.
+- `POST /api/agente/consultoria/validar/{id}`: busca no YouTube uma proposta de pilar novo e
+  grava a nota de demanda, abertura e vídeo curto. Validar **não** aprova.
+
+Ao propor `novo_pilar`, mande `pilar.termos` com 2 ou 3 buscas que o público digitaria.
+
 **Toda proposta nasce pendente. Aprovar, recusar ou marcar como feita é só no painel, pelo Julio**
 (Análises › Gerentes). Nenhuma proposta pode mudar as regras do canal (seção 2) nem publicar.

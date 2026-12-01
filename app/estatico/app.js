@@ -695,6 +695,7 @@ async function desenharAbaIdeias() {
   corpo.innerHTML = '<p class="carregando">Abrindo o radar…</p>';
   const r = await api('/radar');
   const rodando = r.coleta.estado === 'rodando';
+  const quebrando = r.quebra && r.quebra.estado === 'rodando';
   corpo.innerHTML = `
     ${!r.ytdlp ? alerta('', 'alerta', '<b>yt-dlp não está instalado.</b> Sem ele o radar só lê os canais já vigiados e não descobre canais novos. Rode <code>pip install yt-dlp</code> no ambiente do estúdio.') : ''}
     <div class="grade grade-lado">
@@ -718,6 +719,13 @@ async function desenharAbaIdeias() {
               <td class="num">${Number(v.views_por_dia || 0).toLocaleString('pt-BR')}</td></tr>`).join('')}</tbody></table></div>`
             : vazio('radar', 'Sem ranking ainda', 'Rode o radar para ler os canais vigiados e procurar virais do público jovem.')}
         </section>
+        <section class="cartao">
+          <div class="cartao-topo"><div><h2>Moldes dos virais</h2>
+            <p>A estrutura do roteiro dos outliers curtos (gancho, degraus, virada, final), lida da legenda. Copiamos o molde, nunca o vídeo.</p></div></div>
+          <div style="margin-bottom:10px"><button class="btn" data-acao="radar-moldes" ${quebrando || !r.ranking.length ? 'disabled' : ''}>${quebrando ? `<span class="girando">${ic('girar', 'p')}</span>quebrando…` : `${ic('varinha', 'p')}Quebrar os virais (até 3)`}</button></div>
+          ${r.quebra && r.quebra.estado === 'falhou' ? alerta('erro', 'alerta', esc(r.quebra.erro)) : ''}
+          <div class="lista">${(r.moldes || []).map(cartaoMolde).join('') || '<p class="dica">Nenhum molde ainda. Os gerentes também quebram 2 virais novos a cada rodada.</p>'}</div>
+        </section>
       </div>
       <div class="pilha">
         <section class="cartao">
@@ -738,6 +746,15 @@ async function desenharAbaIdeias() {
       </div>
     </div>`;
 
+  if (quebrando) relogio(async () => {
+    const e = await api('/tarefas/moldes').catch(() => null);
+    if (e && e.estado !== 'rodando') { avisar(e.estado === 'pronto' ? 'Moldes prontos.' : `Moldes: ${e.erro}`, e.estado === 'pronto' ? 'bom' : 'erro'); desenharAbaIdeias(); }
+  }, 3000);
+  ACOES['radar-moldes'] = async (b) => {
+    await ocupado(b, () => api('/radar/moldes', { metodo: 'POST' }), 'começando…');
+    avisar('Lendo a legenda dos virais e quebrando o roteiro (1 a 2 min).');
+    desenharAbaIdeias();
+  };
   if (rodando) relogio(async () => {
     const e = await api('/tarefas/radar').catch(() => null);
     if (e && e.estado !== 'rodando') { avisar(e.estado === 'pronto' ? 'Radar terminou.' : `Radar: ${e.erro}`, e.estado === 'pronto' ? 'bom' : 'erro'); desenharAbaIdeias(); }
@@ -762,6 +779,31 @@ async function desenharAbaIdeias() {
     await ocupado(b, () => api(`/radar/canais/${encodeURIComponent(b.dataset.id)}`, { metodo: 'DELETE' }));
     desenharAbaIdeias();
   };
+}
+
+// Molde de um viral: tudo alinhado à esquerda, um bloco embaixo do outro.
+function cartaoMolde(m) {
+  const g = m.gancho && typeof m.gancho === 'object' ? m.gancho : { como: m.gancho };
+  const degraus = (m.degraus || []).map((d) => `<li><b>${esc(String(d.segundo ?? ''))}s</b> ${esc(d.o_que_acontece || '')}${d.por_que_segura ? ` <span class="dica">— ${esc(d.por_que_segura)}</span>` : ''}</li>`).join('');
+  return `<div class="lista-item" style="display:block">
+    <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-bottom:6px">
+      <span class="tag verde" style="display:inline-block;width:104px;text-align:center">${esc(String(m.outlier ?? '?'))}× o canal</span>
+      <span class="tag" style="display:inline-block;width:104px;text-align:center">${m.duracao ? esc(String(m.duracao)) + ' s' : '—'}</span>
+      ${m.serve_para_short === false ? '<span class="tag laranja" style="display:inline-block;width:104px;text-align:center">não serve</span>' : ''}
+      <span class="dica">${esc(m.canal || '')}</span></div>
+    <a href="https://youtube.com/watch?v=${esc(m.video_id)}" target="_blank" rel="noopener"><b>${esc(m.titulo || m.video_id)}</b></a>
+    <span style="display:block;margin-top:4px"><b>Molde:</b> ${esc(m.molde || '—')}</span>
+    <span class="dica" style="display:block">Gancho (${esc(String(g.segundo ?? 0))}s): ${esc(g.como || '—')}</span>
+    ${m.premissa ? `<span class="dica" style="display:block">Premissa: ${esc(m.premissa)}</span>` : ''}
+    ${degraus ? `<ol style="margin:6px 0 4px 18px;padding:0">${degraus}</ol>` : ''}
+    ${m.virada ? `<span class="dica" style="display:block">Virada: ${esc(m.virada.como || m.virada)}</span>` : ''}
+    ${m.final ? `<span class="dica" style="display:block">Final: ${esc(m.final)}</span>` : ''}
+    ${m.como_usar ? `<span style="display:block;margin-top:4px"><b>No nosso canal:</b> ${esc(m.como_usar)}</span>` : ''}
+    ${m.nao_copiar ? `<span class="dica" style="display:block">Não copiar: ${esc(m.nao_copiar)}</span>` : ''}
+    ${m.exemplo_tema ? `<div style="margin-top:8px;display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+      <button class="btn p primario" data-acao="criar-ideia" data-tema="${esc(m.exemplo_tema)}" data-pilar="${esc(m.pilar || 'Escola')}" data-origem="${esc('molde: ' + (m.titulo || ''))}">${ic('mais', 'p')}Criar</button>
+      <span>${esc(m.exemplo_tema)}</span></div>` : ''}
+  </div>`;
 }
 
 function cartaoIdeiaRadar(i) {

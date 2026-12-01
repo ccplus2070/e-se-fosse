@@ -173,3 +173,32 @@ pendentes. Ao aprovar:
 
 O Grok pode assumir os papéis pela API (ver docs/GROKBOT.md), mas não aprova. A rodada
 automática começa 10 min depois de o painel ligar e confere a cada hora.
+
+## 9. Moldes dos virais e validação de pilar
+
+Ideias adaptadas do repositório TubeLabHQ/youtube-research-skills (licença MIT: `script-breakdown`
+e `niche-validator`). Usamos só os nossos dados, sem o serviço pago da TubeLab.
+
+**Moldes dos virais** (`servicos/moldes.py`, Ideias › Radar de virais):
+
+- Entram os outliers do radar que são **curtos** (até 180 s) e têm **3x ou mais** o normal do
+  próprio canal.
+- Para cada um, o `yt-dlp` traz só a legenda (o vídeo não é baixado). O Gemini quebra o roteiro
+  em gancho, premissa, degraus (com o segundo), virada e final.
+- Ele também devolve o **molde** (o formato sem o conteúdo), como usar no nosso canal, um tema
+  "E se…?" de exemplo e o que **não** copiar.
+- A transcrição não é guardada: fica só o molde, em `dados/radar/moldes/<id>.json`.
+- Vídeo sem legenda é marcado e não é tentado de novo.
+- Os moldes alimentam o "Virar temas nossos" do radar e o contexto dos gerentes. A cada rodada,
+  o Gerente de Estúdio quebra até 2 virais novos (centavos de Gemini).
+
+**Validação de pilar novo** (`servicos/nicho.py`):
+
+- Toda proposta "Pilar novo" é buscada no YouTube com 2 ou 3 termos: os que o gerente mandou ou
+  os montados a partir do nome. Recebe três notas de 0 a 10:
+  - **demanda:** mediana de views; 1 mil = 0 e 1 milhão = 10.
+  - **abertura:** quantos canais diferentes aparecem e quanto os 3 maiores concentram das views.
+  - **curto:** a parte dos resultados com até 70 s.
+- Nota geral = 45% demanda + 35% abertura + 20% curto. Com 6,5 ou mais, "vale testar"; de 4,5 a
+  6,5, "testar com 1 episódio"; abaixo de 4,5, "fraco: rever o recorte".
+- É grátis e não aprova nada: a nota aparece na proposta, e o Julio decide.

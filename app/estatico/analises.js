@@ -524,6 +524,23 @@ const etiqueta = (texto, cor = '') => `<span class="tag ${cor}" style="display:i
 const COR_PRIORIDADE = { alta: 'vermelha', media: 'amarela', baixa: '' };
 const quandoBr = (iso) => (iso ? new Date(iso).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }) : '—');
 
+// Validação do pilar novo no YouTube (demanda, abertura, curto): etiquetas no começo, à esquerda.
+const COR_NOTA = (n) => (n >= 6.5 ? 'verde' : n >= 4.5 ? 'amarela' : 'vermelha');
+function htmlValidacao(p) {
+  const esc = (t) => String(t ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const v = p.dados.validacao;
+  if (!v) return `<div style="margin-top:6px"><button class="btn p" data-gr="validar" data-id="${p.id}">Validar no YouTube</button>
+    <span class="dica">busca o assunto e dá nota de demanda, abertura e vídeo curto (grátis)</span></div>`;
+  const n = v.numeros || {};
+  return `<div style="margin-top:8px">
+    <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
+      ${etiqueta(`nota ${v.nota}`, COR_NOTA(v.nota))}${etiqueta(`demanda ${v.demanda}`)}${etiqueta(`abertura ${v.abertura}`)}${etiqueta(`curto ${v.curto}`)}
+      <b>${esc(v.veredito)}</b></div>
+    <span class="dica" style="display:block;margin-top:4px">${n.videos || 0} vídeos · mediana ${Number(n.mediana_views || 0).toLocaleString('pt-BR')} views · ${n.canais || 0} canais · 3 maiores com ${n.tres_maiores_pct ?? '?'}% das views · ${n.curtos_pct ?? '?'}% curtos · buscas: ${esc((v.termos || []).join(' | '))}</span>
+    ${(v.exemplos || []).length ? `<span class="dica" style="display:block">Maiores: ${v.exemplos.slice(0, 3).map((e) => `<a href="https://youtube.com/watch?v=${esc(e.video_id)}" target="_blank" rel="noopener">${esc(e.titulo)}</a> (${Number(e.views || 0).toLocaleString('pt-BR')})`).join(' · ')}</span>` : ''}
+    <button class="btn p" style="margin-top:6px" data-gr="validar" data-id="${p.id}">Validar de novo</button></div>`;
+}
+
 async function telaGerentes(ctx) {
   const { api, esc, ic, vazio, tela } = ctx;
   const c = await api('/consultoria');
@@ -549,6 +566,7 @@ async function telaGerentes(ctx) {
       ${p.motivo ? `<span class="dica" style="display:block">Por quê: ${esc(p.motivo)}</span>` : ''}
       ${p.detalhe ? `<span style="display:block;white-space:pre-line;margin-top:4px">${esc(p.detalhe)}</span>` : ''}
       ${p.dados.pilar ? `<span class="dica" style="display:block">Pilar: <b>${esc(p.dados.pilar.nome)}</b> — ${esc(p.dados.pilar.descricao || '')}</span>` : ''}
+      ${p.tipo === 'novo_pilar' ? htmlValidacao(p) : ''}
       ${p.dados.tema ? `<span class="dica" style="display:block">Tema: <b>${esc(p.dados.tema)}</b></span>` : ''}
       ${p.dados.fonte ? `<a class="dica" style="display:block" href="${esc(p.dados.fonte)}" target="_blank" rel="noopener">fonte</a>` : ''}
       <div style="margin-top:10px">${acoes}</div></div>`;
@@ -599,6 +617,10 @@ async function telaGerentes(ctx) {
       if (g === 'rodar') {
         ctx.avisar('Os gerentes estão lendo o painel (leva uns segundos)…', '');
         await api('/consultoria/rodar', { metodo: 'POST' });
+      } else if (g === 'validar') {
+        ctx.avisar('Buscando o assunto no YouTube (uns 20 s)…', '');
+        const r = await api(`/consultoria/validar/${el.dataset.id}`, { metodo: 'POST' });
+        ctx.avisar(`Nota ${r.validacao.nota}: ${r.validacao.veredito}.`, 'bom');
       } else if (g === 'ajustes') {
         await api('/consultoria/ajustes', { metodo: 'POST', corpo: {
           ligada: document.getElementById('gr-ligada').value === '1',
