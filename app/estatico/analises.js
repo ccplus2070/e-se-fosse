@@ -19,7 +19,59 @@ function htmlAbas(ic) {
   return `<div class="abas secao" role="tablist" style="margin-bottom:16px">
     <button role="tab" data-an="aba" data-aba="youtube" aria-selected="${ABA === 'youtube'}">${ic('youtube', 'p')}YouTube</button>
     <button role="tab" data-an="aba" data-aba="tiktok" aria-selected="${ABA === 'tiktok'}">${ic('play', 'p')}TikTok</button>
+    <button role="tab" data-an="aba" data-aba="instagram" aria-selected="${ABA === 'instagram'}">${ic('imagem', 'p')}Instagram</button>
   </div>`;
+}
+
+// Instagram: conta pronta, integração com a Meta ainda não ligada (a aba mostra o que falta).
+const PASSOS_INSTAGRAM = [
+  ['ok', 'Conta @taesefosse criada, profissional (Criador de conteúdo), com nome, foto e bio'],
+  ['ok', 'Páginas públicas da Meta no ar: retorno do login e exclusão de dados'],
+  ['falta', 'App no Meta for Developers (tipo Empresa) com "API com login do Instagram"'],
+  ['falta', 'Conta @taesefosse como testadora do app (aceitar o convite no Instagram)'],
+  ['falta', 'Estúdio: conectar, publicar Reels direto, números de cada Reel e comentários para os pedidos do público'],
+];
+
+const SITE = 'https://ccplus2070.github.io/taesefosse-site/';
+const LINKS_INSTAGRAM = [
+  ['Perfil do canal', 'https://www.instagram.com/taesefosse/'],
+  ['Meta for Developers (criar o app)', 'https://developers.facebook.com/apps/'],
+  ['Termos de Uso', `${SITE}termos.html`],
+  ['Política de Privacidade', `${SITE}privacidade.html`],
+  ['Exclusão de dados (exigida pela Meta)', `${SITE}exclusao-de-dados.html`],
+  ['Retorno do login (Redirect URI)', `${SITE}instagram-retorno.html`],
+  ['Site do app', SITE],
+];
+
+async function telaInstagram(ctx) {
+  const { ic, tela, esc } = ctx;
+  tela.innerHTML = `
+    <header class="cabeca" style="min-height:${ALTURA_CABECA}">
+      <div><h1>Análises · Instagram</h1><p>Reels publicados direto pela API (depois da sua aprovação), com alcance, reproduções e o texto dos comentários entrando nos pedidos do público.</p></div>
+      <div class="acoes"><button class="btn primario" disabled title="Liga quando o app da Meta estiver pronto">${ic('externo', 'p')}Conectar Instagram</button></div>
+    </header>
+    ${htmlAbas(ic)}
+    <section class="cartao secao">
+      <div class="cartao-topo"><div><h2>Instagram</h2><p>Conta do canal: <a href="https://www.instagram.com/taesefosse/" target="_blank" rel="noopener">@taesefosse</a></p></div>
+        <span class="tag laranja">integração ainda não ligada</span></div>
+      <div class="lista">${PASSOS_INSTAGRAM.map(([st, txt]) => `
+        <div class="lista-item"><span class="tag ${st === 'ok' ? 'verde' : ''}">${st === 'ok' ? 'pronto' : 'falta'}</span>
+          <div class="corpo"><span>${esc(txt)}</span></div></div>`).join('')}</div>
+      <p class="sobre" style="margin-top:16px">Links para configurar o app da Meta</p>
+      <div class="lista">${LINKS_INSTAGRAM.map(([nome, url]) => `
+        <div class="lista-item" style="flex-wrap:wrap"><div class="corpo"><strong>${esc(nome)}</strong>
+          <a class="dica" href="${esc(url)}" target="_blank" rel="noopener">${esc(url)}</a></div>
+          <button class="btn p" data-copiar="${esc(url)}">${ic('copiar', 'p')}Copiar</button></div>`).join('')}</div>
+      <p class="dica" style="margin-top:12px">Para ligar, peça "vamos fazer o Instagram": o app da Meta é criado e configurado pela janela do navegador, e você só faz os logins.</p>
+    </section>`;
+  tela.onclick = async (ev) => {
+    const cp = ev.target.closest('[data-copiar]');
+    if (cp) { navigator.clipboard?.writeText(cp.dataset.copiar).then(() => ctx.avisar('Link copiado.', 'bom')); return; }
+    const el = ev.target.closest('[data-an="aba"]');
+    if (!el) return;
+    ABA = el.dataset.aba;
+    await telaAnalises(ctx);
+  };
 }
 
 async function telaTiktok(ctx) {
@@ -48,6 +100,7 @@ async function telaTiktok(ctx) {
 export async function telaAnalises(ctx) {
   const { api, esc, ic, alerta, vazio, tela } = ctx;
   if (ABA === 'tiktok') return telaTiktok(ctx);
+  if (ABA === 'instagram') return telaInstagram(ctx);
   const [a, eps, pub] = await Promise.all([api('/analises'), api('/episodios').catch(() => []),
     api('/publico/pedidos').catch(() => null)]);
   const c = a.canal;
