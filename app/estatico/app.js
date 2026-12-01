@@ -97,6 +97,7 @@ const ICONES = {
   mais: '<path d="M12 5v14M5 12h14"/>',
   play: '<path d="M7 4v16l13-8Z"/>',
   x: '<path d="M18 6 6 18M6 6l12 12"/>',
+  conversa: '<path d="M21 12a8 8 0 0 1-11.6 7.1L4 20.5l1.4-4.6A8 8 0 1 1 21 12Z"/><path d="M8.5 11h.01M12 11h.01M15.5 11h.01"/>',
   check: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
   girar: '<path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/>',
   enviar: '<path d="M12 16V4M7 9l5-5 5 5"/><path d="M4 16v4h16v-4"/>',
@@ -452,15 +453,72 @@ function bannerProducao(t) {
     ${linha('antes', anterior, 'feita', anterior?.segundos ? `<span class="dica"> · ${Math.round(anterior.segundos)} s</span>` : '')}
     ${linha('agora', atual, 'atual', detalheAtual)}
     ${linha('depois', proxima, 'proxima')}
-    ${t.episodio_id ? `<a class="bp-link" href="#/episodios/${t.episodio_id}">Abrir o episódio</a>` : ''}`;
+    ${t.episodio_id ? `<div class="bp-pe"><button class="btn p" data-acao="mesa-abrir" data-eid="${t.episodio_id}" title="A conversa das IAs sobre o roteiro e a direção">${ic('conversa', 'p')}Mesa das IAs</button>
+      <a class="bp-link" href="#/episodios/${t.episodio_id}">Abrir o episódio</a></div>` : ''}`;
 }
 
+
+// Mesa das IAs: a conversa (roteiro e direção) num painel lateral, ao vivo enquanto acontece.
+const MESA = { eid: null, relogio: null, total: -1 };
+const NOME_FASE = { roteiro: 'Roteiro', direcao: 'Direção', fim: 'Fim' };
+async function abrirMesa(eid) {
+  fecharMesa();
+  MESA.eid = Number(eid);
+  MESA.total = -1;
+  const el = document.createElement('aside');
+  el.id = 'mesa-ias';
+  el.className = 'mesa-ias';
+  el.setAttribute('role', 'dialog');
+  el.setAttribute('aria-label', 'Mesa das IAs');
+  el.innerHTML = `<div class="mesa-topo"><div><b>Mesa das IAs</b><span class="dica" id="mesa-estado">carregando…</span></div>
+      <button class="btn p" data-acao="mesa-fechar" aria-label="Fechar">${ic('x', 'p')}</button></div>
+    <div class="mesa-quem" id="mesa-quem"></div>
+    <div class="mesa-corpo" id="mesa-corpo"></div>`;
+  document.body.appendChild(el);
+  await atualizarMesa();
+  MESA.relogio = setInterval(atualizarMesa, 2000);
+}
+function fecharMesa() {
+  if (MESA.relogio) clearInterval(MESA.relogio);
+  MESA.relogio = null;
+  document.getElementById('mesa-ias')?.remove();
+}
+async function atualizarMesa() {
+  if (!MESA.eid || !document.getElementById('mesa-ias')) return fecharMesa();
+  let db;
+  try { db = await api(`/episodios/${MESA.eid}/mesa`); } catch { return; }
+  const msgs = db.mensagens || [];
+  $('#mesa-estado').innerHTML = db.ao_vivo ? '<span class="ponto"></span> ao vivo · conversando agora'
+    : (msgs.length ? `encerrada${db.nota_final != null ? ` · nota ${db.nota_final}/10` : ''}` : 'ainda sem conversa neste episódio');
+  const fora = new Set(db.fora_da_mesa || []);
+  $('#mesa-quem').innerHTML = (db.participantes || []).map((p) =>
+    `<span class="tag ${fora.has(p) ? '' : (COR_QUEM[p] || '')}" style="${fora.has(p) ? 'text-decoration:line-through;opacity:.6' : ''}">${esc(p)}</span>`).join('');
+  if (msgs.length === MESA.total) return;
+  const corpo = $('#mesa-corpo');
+  MESA.total = msgs.length;
+  let fase = '';
+  corpo.innerHTML = msgs.map((m) => {
+    const f = m.fase || 'roteiro';
+    const sep = f !== fase ? `<div class="mesa-fase">${esc(NOME_FASE[f] || f)}</div>` : '';
+    fase = f;
+    const sistema = m.quem === 'Estúdio' || m.papel === 'saiu';
+    return `${sep}<div class="mesa-msg${sistema ? ' sistema' : ''}">
+      ${sistema ? '' : `<span class="tag ${COR_QUEM[m.quem] || ''}" style="flex:none;width:78px;text-align:center">${esc(m.quem)}</span>`}
+      <div class="mesa-bolha"><div class="dica">${esc(m.papel)}${m.reescrita ? ' · reescreveu' : ''}${m.em ? ' · ' + new Date(m.em).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', second: '2-digit' }) : ''}</div>
+        <div>${esc(m.texto)}</div>
+        ${m.notas ? `<div class="acoes" style="margin-top:4px;justify-content:flex-start">${Object.entries(m.notas).map(([k, v]) => `<span class="tag">${esc(k)} ${v}</span>`).join('')}</div>` : ''}
+        ${(m.dicas || []).length ? `<ul>${m.dicas.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}</div></div>`;
+  }).join('') || '<p class="dica">Quando a IA começar a escrever, a conversa aparece aqui.</p>';
+  corpo.scrollTop = corpo.scrollHeight;   // mensagem nova: desce até ela
+}
 
 // =========================================================================
 // Delegação de cliques
 // =========================================================================
 
 const ACOES = {};
+ACOES['mesa-abrir'] = (b) => abrirMesa(b.dataset.eid);
+ACOES['mesa-fechar'] = () => fecharMesa();
 ACOES['banner-minimizar'] = () => { localStorage.setItem('banner-producao-min', '1'); bannerProducao(GLOBAL.trabalho); };
 ACOES['banner-abrir'] = () => { localStorage.removeItem('banner-producao-min'); bannerProducao(GLOBAL.trabalho); };
 
@@ -1175,7 +1233,11 @@ ACOES['escrever-roteiro'] = async (b) => {
 
 function botaoRefazer(cls = 'btn p primario') {
   const rodando = GAVETA.dados?.roteiro_tarefa?.estado === 'rodando';
-  if (rodando) { vigiarRoteiro(GAVETA.id); return `<button class="${cls}" disabled>${ic('girar', 'p')}A IA está escrevendo…</button>`; }
+  if (rodando) {
+    vigiarRoteiro(GAVETA.id);
+    return `<button class="${cls}" disabled>${ic('girar', 'p')}A IA está escrevendo…</button>
+      <button class="btn p" data-acao="mesa-abrir" data-eid="${GAVETA.id}">${ic('conversa', 'p')}Acompanhar a mesa</button>`;
+  }
   return `<button class="${cls}" data-acao="escrever-roteiro">${ic('girar', 'p')}Refazer roteiro</button>`;
 }
 
@@ -1242,7 +1304,7 @@ async function abaRoteiro(corpo, d) {
 }
 
 // Gemini x Claude: a conversa em que uma IA escreve e a outra revisa o roteiro.
-const COR_QUEM = { Gemini: 'azul', Claude: 'roxa', 'Estúdio': 'verde' };
+const COR_QUEM = { Gemini: 'azul', Claude: 'roxa', DeepSeek: 'amarela', 'Estúdio': 'verde' };
 function htmlDebate(db) {
   if (!db || !(db.mensagens || []).length) {
     return `<section class="cartao" style="margin:12px 0"><h2>Discussão do roteiro</h2>
@@ -1259,10 +1321,16 @@ function htmlDebate(db) {
         ${(m.dicas || []).length ? `<ul style="margin:6px 0 0 18px;padding:0">${m.dicas.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}
       </div>
     </div>`).join('');
+  const sugestoes = (db.sugestoes_texto || []).length ? `<div class="alerta info" style="margin:10px 0">
+      <b>Sugestões de texto da mesa (você decide; o roteiro não mudou):</b>
+      <ul style="margin:6px 0 0 18px;padding:0">${db.sugestoes_texto.map((s) => `<li>cena ${esc(s.cena)}, fala ${esc(s.fala)} · <b>${esc(s.de)}</b>: “${esc(s.texto)}”${s.porque ? ` <span class="dica">(${esc(s.porque)})</span>` : ''}</li>`).join('')}</ul></div>` : '';
   return `<section class="cartao" style="margin:12px 0">
     <h2 style="margin-bottom:4px">Discussão do roteiro</h2>
+    <div style="margin:4px 0 8px"><button class="btn p" data-acao="mesa-abrir" data-eid="${esc(db.episodio ?? GAVETA.id)}">${ic('conversa', 'p')}${db.ao_vivo ? 'Acompanhar ao vivo' : 'Abrir a conversa'}</button></div>
+    ${sugestoes}
     <div class="acoes" style="justify-content:flex-start;margin-bottom:6px">
-      <span class="tag">${esc(db.autor)} escreve · ${esc(db.revisor)} revisa</span>
+      <span class="tag">${esc((db.participantes || []).join(' · ') || db.autor + ' · ' + db.revisor)}</span>
+      ${(db.fora_da_mesa || []).length ? `<span class="tag vermelha">saiu: ${esc(db.fora_da_mesa.join(', '))}</span>` : ''}
       ${db.nota_final != null ? `<span class="tag ${corNota(db.nota_final)}">nota final ${db.nota_final}/10</span>` : ''}
       ${db.decisao ? `<span class="tag">${esc(db.decisao)}</span>` : ''}
       ${db.alteracao_pct ? `<span class="tag" title="Quanto as falas mudaram da primeira versão para a reescrita">${db.reescrita_usada ? 'reescrito' : 'reescrita descartada'} ${db.alteracao_pct}%</span>` : ''}

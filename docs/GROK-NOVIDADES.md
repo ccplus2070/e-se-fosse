@@ -4,6 +4,12 @@ O que mudou no estúdio para o agente, do mais novo para o mais antigo. Toda mel
 afeta o Grok (rotas, comandos, regras de uso ou o prompt) entra aqui e aparece no painel
 em Sistema › Integração e no Manual (/grok).
 
+## 2026-12-01 · Mesa das 3 IAs (roteiro e direção, ao vivo)
+- O roteiro passa por uma mesa: quem escreve (Ajustes › Roteiro) e as outras IAs com chave (Gemini, DeepSeek, Claude). Cada revisor lê o que os outros disseram.
+- Se a IA escolhida cai, outra escreve no lugar. Quem cai sai da mesa (`fora_da_mesa`) e as outras seguem.
+- Depois do roteiro, a mesa discute a **direção** (câmera, desenho, emoção, ação e efeito de cada fala). Quem escreveu decide. O texto aprovado nunca muda; sugestões de texto ficam em `sugestoes_texto` para o Julio.
+- `GET /api/episodios/{id}/mesa` (painel) devolve a conversa, gravada a cada fala (`ao_vivo`). Desligar a rodada de direção: Ajustes › Roteiro `mesa_direcao: false`.
+
 ## 2026-12-01 · Porteiro do Docker do PC e banner de etapas
 - `GET /api/agente/pc/demanda`: `precisa` (há desenho ou produção na fila/rodando, ou pedido avulso nos últimos 10 min), `motivos`, `rodando`, `na_fila`, `pc_online`. Quem lê é o porteiro do PC, que liga e desliga o ComfyUI e o ouvido.
 - Com o PC desligando o Docker sozinho, o primeiro desenho de uma produção pode levar 1 a 2 min a mais para começar. Não é erro.

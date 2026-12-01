@@ -320,6 +320,8 @@ async def _produzir_episodio(t: Trabalho, episodio_id: int, *,
         # longo é uma história guarda-chuva, não um degrau da novelinha.
         from . import episodios
         novelinha = None if longo else episodios.novelinha_do_episodio(episodio_id, ep)
+        from . import debate_roteiro as _dr
+        _dr.EPISODIO.set(episodio_id)           # a conversa das IAs aparece ao vivo no painel
         roteiro = await roteirista.escrever(
             tema, personagens, pilar=ep["pilar"] or "Escola",
             cenas=14 if longo else 5, tipo="longo" if longo else "short",

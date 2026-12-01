@@ -755,6 +755,25 @@ async def _pedir(prompt: str, provedor: str | None = None, modelo: str | None = 
     return await _pelo_cli(prompt, modelo)
 
 
+async def _pedir_autor(prompt: str) -> tuple[dict, str]:
+    """Pede o roteiro à IA escolhida; se ela cair (crédito, limite, fora do ar), a próxima escreve."""
+    from . import debate_roteiro as dr
+    escolhido = config.carregar()["roteiro"].get("provedor", "cli")
+    try:
+        return await _pedir(prompt), escolhido
+    except ErroRoteiro as erro:
+        ultimo = erro
+    base = "api" if escolhido == "cli" else escolhido
+    for prov in dr.ORDEM_REVISORES:
+        if prov == base or not dr._tem_chave(prov):
+            continue
+        try:
+            return await _pedir(prompt, prov), prov
+        except ErroRoteiro as erro:
+            ultimo = erro
+    raise ultimo
+
+
 async def escrever(tema: str, personagens: list[dict[str, Any]], *, pilar: str = "Escola",
                    cenas: int = 5, tipo: str = "short",
                    anteriores: list[str] | None = None,
@@ -771,11 +790,12 @@ async def escrever(tema: str, personagens: list[dict[str, Any]], *, pilar: str =
     reprovado = False
     for n in range(tentativas):
         try:
-            roteiro = await _pedir(prompt)
+            roteiro, autor_real = await _pedir_autor(prompt)
         except ErroRoteiro as erro:
             ultimo = str(erro)
             reprovado = False
             continue
+        roteiro["_autor"] = autor_real
         # os personagens que a história inventou passam a valer na conferência
         inventados = novos_personagens(roteiro, nomes)
         roteiro["novos_personagens"] = inventados
@@ -803,9 +823,11 @@ async def escrever(tema: str, personagens: list[dict[str, Any]], *, pilar: str =
 
 
 async def _revisar(roteiro: dict, tema: str, pilar: str, personagens: list[dict[str, Any]],
-                   revisor: str, autor: str) -> dict:
+                   revisor: str, autor: str, conversa: str = "") -> dict:
     from . import debate_roteiro as dr
-    bruto = await _pedir(dr.montar_prompt(roteiro, tema, pilar, personagens, REGRAS, dr.NOME.get(autor, autor)),
+    extra = {"conversa": conversa} if conversa else {}
+    bruto = await _pedir(dr.montar_prompt(roteiro, tema, pilar, personagens, REGRAS, dr.NOME.get(autor, autor),
+                                          **extra),
                          revisor, dr.MODELO_REVISOR.get(revisor))
     return dr._limpar_parecer(bruto)
 
@@ -815,44 +837,72 @@ def _fala_do_parecer(parecer: dict) -> str:
     return f"Nota {parecer['nota']:g}/10 ({notas}). {parecer['comentario']}".strip()
 
 
+async def _rodada(debate: dict, roteiro: dict, tema: str, pilar: str, personagens: list[dict[str, Any]],
+                  revisores: list[str], autor: str) -> tuple[list[str], list[dict]]:
+    """Cada revisor fala na sua vez, lendo o que os outros já disseram. Quem cai sai da mesa."""
+    from . import debate_roteiro as dr
+    presentes, pareceres = [], []
+    for rev in revisores:
+        nome = dr.NOME.get(rev, rev)
+        if nome in debate.get("fora_da_mesa", []):
+            continue
+        try:
+            conversa = dr.conversa_ate_aqui(debate, "roteiro") if pareceres else ""
+            parecer = await _revisar(roteiro, tema, pilar, personagens, rev, autor,
+                                     **({"conversa": conversa} if conversa else {}))
+        except Exception as erro:
+            dr.saiu(debate, nome, erro)
+            continue
+        dr.falar(debate, nome, "revisor", _fala_do_parecer(parecer), notas=parecer["notas"], nota=parecer["nota"],
+                 dicas=parecer["dicas"], fase="roteiro")
+        presentes.append(rev)
+        pareceres.append(parecer)
+    return presentes, pareceres
+
+
 async def _debater(roteiro: dict, prompt: str, tema: str, pilar: str, personagens: list[dict[str, Any]],
                    nomes: set[str], novelinha: dict[str, Any] | None) -> dict:
-    """A outra IA revisa; nota baixa vira UMA reescrita com as dicas. Nunca trava o roteiro."""
+    """A mesa: quem escreveu + até duas outras IAs. Revisam, o autor reescreve uma vez se a nota
+    for baixa, e depois a mesa discute a direção. Quem cai sai da mesa; nunca trava o roteiro."""
     from . import debate_roteiro as dr
-    autor = config.carregar()["roteiro"].get("provedor", "cli")
+    cfg = config.carregar()["roteiro"]
+    autor = roteiro.pop("_autor", None) or cfg.get("provedor", "cli")
     revisores = dr.revisores_para(autor)
     if not revisores:
         return roteiro
     debate = dr.novo(autor, revisores[0])
+    debate["participantes"] += [dr.NOME.get(r, r) for r in revisores]
+    escolhido = cfg.get("provedor", "cli")
     A = debate["autor"]
-    dr.falar(debate, A, "roteirista", dr.resumo_roteiro(roteiro))
-    parecer = None
-    falhas = []
-    for revisor in revisores:                       # o primeiro que responder revisa
-        try:
-            parecer = await _revisar(roteiro, tema, pilar, personagens, revisor, autor)
-            break
-        except Exception as erro:
-            falhas.append(f"{dr.NOME.get(revisor, revisor)}: {str(erro)[:100]}")
-    if parecer is None:                             # nenhum revisor respondeu: segue com o roteiro
-        dr.falar(debate, debate["revisor"], "revisor",
-                 f"Não consegui revisar agora ({'; '.join(falhas)}). Fica o roteiro original.")
+    if autor != escolhido and dr.NOME.get(escolhido, escolhido) != A:
+        dr.falar(debate, "Estúdio", "aviso", f"{dr.NOME.get(escolhido, escolhido)} não respondeu: "
+                 f"{A} escreveu no lugar.", fase="roteiro")
+    dr.falar(debate, A, "roteirista", dr.resumo_roteiro(roteiro), fase="roteiro")
+    presentes, pareceres = await _rodada(debate, roteiro, tema, pilar, personagens, revisores, autor)
+    if not pareceres:                               # ninguém conseguiu revisar: segue com o roteiro
+        dr.falar(debate, "Estúdio", "decisao", "Nenhuma IA conseguiu revisar agora. Fica o roteiro original.",
+                 fase="roteiro")
         debate["decisao"] = "sem revisão"
+        dr.fechar(debate)
         roteiro["_debate"] = debate
         return roteiro
-    debate["revisor"] = R = dr.NOME.get(revisor, revisor)
-    if falhas:
-        debate["revisores_falharam"] = falhas
-    dr.falar(debate, R, "revisor", _fala_do_parecer(parecer), notas=parecer["notas"], nota=parecer["nota"],
-             dicas=parecer["dicas"])
+    debate["revisor"] = " + ".join(dr.NOME.get(r, r) for r in presentes)
+    parecer = dr.juntar(pareceres)
     final = parecer
     if parecer["nota"] < dr.NOTA_MINIMA and parecer["dicas"]:
         dicas = "\n".join(f"- {d}" for d in parecer["dicas"])
-        novo_prompt = (prompt + f"\n\nO REVISOR ({R}) leu sua versão e deu nota {parecer['nota']:g}/10: "
+        novo_prompt = (prompt + f"\n\nA MESA ({debate['revisor']}) leu sua versão e deu nota {parecer['nota']:g}/10: "
                        f"{parecer['comentario']}\nDicas:\n{dicas}\n"
                        "Reescreva o roteiro inteiro aplicando as dicas, mantendo todas as regras e o mesmo formato JSON.")
         try:
-            outro = await _pedir(novo_prompt)
+            try:
+                outro = await _pedir(novo_prompt, autor)
+            except ErroRoteiro as erro:                # o autor caiu: outra IA da mesa reescreve
+                dr.saiu(debate, A, erro)
+                substituto = presentes[0]
+                A = dr.NOME.get(substituto, substituto)
+                outro = await _pedir(novo_prompt, substituto)
+            outro.pop("_autor", None)
             outro["novos_personagens"] = novos_personagens(outro, nomes)
             if novelinha:
                 outro.update({k: roteiro[k] for k in ("formato", "serie", "serie_numero", "serie_id", "serie_total")
@@ -862,16 +912,12 @@ async def _debater(roteiro: dict, prompt: str, tema: str, pilar: str, personagen
                 raise ErroRoteiro("; ".join(rel["erros"])[:200])
         except Exception as erro:
             dr.falar(debate, A, "roteirista", f"Tentei reescrever, mas a nova versão não passou nas regras "
-                     f"({str(erro)[:140]}). Mantenho a primeira.")
+                     f"({str(erro)[:140]}). Mantenho a primeira.", fase="roteiro")
         else:
             dr.falar(debate, A, "roteirista", "Apliquei as dicas: " + "; ".join(parecer["dicas"])[:400]
-                     + " " + dr.resumo_roteiro(outro), reescrita=True)
-            try:
-                final = await _revisar(outro, tema, pilar, personagens, revisor, autor)
-                dr.falar(debate, R, "revisor", _fala_do_parecer(final), notas=final["notas"], nota=final["nota"],
-                         dicas=final["dicas"])
-            except Exception:
-                final = None
+                     + " " + dr.resumo_roteiro(outro), reescrita=True, fase="roteiro")
+            _, finais = await _rodada(debate, outro, tema, pilar, personagens, presentes, autor)
+            final = dr.juntar(finais) if finais else None
             debate["alteracao_pct"] = dr.alteracao_pct(roteiro, outro)
             if final is None or final["nota"] >= parecer["nota"]:
                 outro["pilar"] = pilar
@@ -879,7 +925,7 @@ async def _debater(roteiro: dict, prompt: str, tema: str, pilar: str, personagen
                 roteiro = outro
                 debate["reescrita_usada"] = True
             else:
-                dr.falar(debate, A, "roteirista", "A primeira versão teve nota maior: fico com ela.")
+                dr.falar(debate, A, "roteirista", "A primeira versão teve nota maior: fico com ela.", fase="roteiro")
                 final = parecer
     nota = final["nota"] if final else parecer["nota"]
     debate["nota_final"] = nota
@@ -887,8 +933,73 @@ async def _debater(roteiro: dict, prompt: str, tema: str, pilar: str, personagen
     debate.setdefault("reescrita_usada", False)
     debate["decisao"] = ("aprovado" if nota >= dr.NOTA_MINIMA else "aprovado com ressalvas")
     dr.falar(debate, "Estúdio", "decisao",
-             f"Decisão: {debate['decisao']} com nota {nota:g}/10. Vai para a sua revisão no painel.")
+             f"Roteiro: {debate['decisao']} com nota {nota:g}/10.", fase="roteiro")
+    if cfg.get("mesa_direcao", True) is not False:
+        roteiro = await _mesa_direcao(roteiro, debate, tema, autor, presentes, nomes)
+    dr.falar(debate, "Estúdio", "decisao", "A mesa terminou. Vai para a sua revisão no painel.", fase="fim")
+    dr.fechar(debate)
     roteiro["_debate"] = debate
+    return roteiro
+
+
+async def _mesa_direcao(roteiro: dict, debate: dict, tema: str, autor: str, presentes: list[str],
+                        nomes: set[str]) -> dict:
+    """As IAs que sobraram propõem a direção (câmera, desenho, emoção, ação, efeito); o autor decide.
+    O texto das falas nunca muda aqui: sugestão de texto fica para o Julio."""
+    from . import debate_roteiro as dr
+    from .vetor import efeitos
+    lista_efeitos = list(efeitos.EFEITOS)
+    propostas: list[dict] = []
+    dr.falar(debate, "Estúdio", "aviso", "Agora a mesa discute a direção: enquadramento, desenho, emoção e ação "
+             "de cada fala. O texto aprovado não muda.", fase="direcao")
+    for rev in presentes:
+        nome = dr.NOME.get(rev, rev)
+        if nome in debate.get("fora_da_mesa", []):
+            continue
+        try:
+            bruto = await _pedir(dr.prompt_direcao(roteiro, tema, nome, dr.conversa_ate_aqui(debate, "direcao"),
+                                                   EMOCOES, lista_efeitos), rev, dr.MODELO_REVISOR.get(rev))
+        except Exception as erro:
+            dr.saiu(debate, nome, erro)
+            continue
+        p = dr.limpar_proposta(bruto, nome)
+        propostas.append(p)
+        texto = p["comentario"] or "Sem ajustes."
+        dr.falar(debate, nome, "diretor", texto, fase="direcao",
+                 dicas=[f"cena {a['cena']}" + (f" fala {a['fala']}" if a["fala"] is not None else "")
+                        + f" · {a['campo']}: {a['valor']}" for a in p["ajustes"]])
+    ajustes = [a for p in propostas for a in p["ajustes"]]
+    sugestoes = [s for p in propostas for s in p["sugestoes_texto"]]
+    if sugestoes:
+        debate["sugestoes_texto"] = sugestoes
+    if not ajustes:
+        dr.falar(debate, "Estúdio", "decisao", "Direção: a mesa não pediu mudanças.", fase="direcao")
+        return roteiro
+    A = dr.NOME.get(autor, autor)
+    quem_decide = autor if A not in debate.get("fora_da_mesa", []) else (presentes[0] if presentes else autor)
+    try:
+        decisao = await _pedir(dr.prompt_decisao(roteiro, dr.NOME.get(quem_decide, quem_decide), ajustes,
+                                                 dr.conversa_ate_aqui(debate, "direcao")), quem_decide)
+        aceitos = [ajustes[i] for i in decisao.get("aceitos") or [] if isinstance(i, int) and 0 <= i < len(ajustes)]
+        comentario = str(decisao.get("comentario") or "").strip()[:500]
+    except Exception as erro:
+        dr.saiu(debate, dr.NOME.get(quem_decide, quem_decide), erro)
+        aceitos, comentario = [], "Sem quem decida: a direção fica como estava."
+    novo, aplicados = dr.aplicar_direcao(roteiro, aceitos, EMOCOES, lista_efeitos)
+    if aplicados:
+        rel = conferir(novo, nomes | {p["nome"] for p in novo.get("novos_personagens") or []})
+        if rel["ok"]:
+            novo["_revisao"] = rel
+            roteiro = novo
+        else:
+            aplicados = []
+            comentario += " (Os ajustes quebrariam uma regra do canal: ficaram de fora.)"
+    debate["direcao_aplicada"] = aplicados
+    dr.falar(debate, dr.NOME.get(quem_decide, quem_decide), "coordena", comentario or "Decidido.", fase="direcao",
+             dicas=[f"cena {a['cena']}" + (f" fala {a['fala']}" if a["fala"] is not None else "")
+                    + f" · {a['campo']}: {a['valor']} (de {a['de']})" for a in aplicados])
+    dr.falar(debate, "Estúdio", "decisao", f"Direção: {len(aplicados)} de {len(ajustes)} ajustes aceitos."
+             + (f" {len(sugestoes)} sugestão(ões) de texto esperam você." if sugestoes else ""), fase="direcao")
     return roteiro
 
 

@@ -5,7 +5,7 @@ from app.servicos import roteirista as rt
 
 
 def _chaves(monkeypatch, tem):
-    monkeypatch.setattr(dr.config, "carregar", lambda: {"roteiro": {"revisor": "auto", "provedor": "api"}})
+    monkeypatch.setattr(dr.config, "carregar", lambda: {"roteiro": {"revisor": "auto", "provedor": "api", "mesa_direcao": False}})
     monkeypatch.setattr(dr.config, "segredo", lambda k: "x" if k in tem else None)
 
 
@@ -21,7 +21,7 @@ def test_ordem_dos_revisores(monkeypatch):
 
 def test_gemini_falha_e_deepseek_revisa(monkeypatch):
     _chaves(monkeypatch, {"gemini", "deepseek"})
-    monkeypatch.setattr(rt.config, "carregar", lambda: {"roteiro": {"revisor": "auto", "provedor": "api"}})
+    monkeypatch.setattr(rt.config, "carregar", lambda: {"roteiro": {"revisor": "auto", "provedor": "api", "mesa_direcao": False}})
     chamados = []
 
     async def revisar(roteiro, tema, pilar, pers, revisor, autor):
@@ -34,12 +34,12 @@ def test_gemini_falha_e_deepseek_revisa(monkeypatch):
     r = asyncio.run(rt._debater({"titulo": "t", "cenas": []}, "p", "tema", "Escola", [], set(), None))
     assert chamados == ["gemini", "deepseek"]
     assert r["_debate"]["revisor"] == "DeepSeek"
-    assert r["_debate"]["revisores_falharam"]
+    assert r["_debate"]["fora_da_mesa"] == ["Gemini"]
 
 
 def test_todos_falham_nao_trava(monkeypatch):
     _chaves(monkeypatch, {"gemini", "deepseek"})
-    monkeypatch.setattr(rt.config, "carregar", lambda: {"roteiro": {"revisor": "auto", "provedor": "api"}})
+    monkeypatch.setattr(rt.config, "carregar", lambda: {"roteiro": {"revisor": "auto", "provedor": "api", "mesa_direcao": False}})
 
     async def revisar(*a, **k):
         raise rt.ErroRoteiro("fora")

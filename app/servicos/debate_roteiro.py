@@ -15,6 +15,7 @@ As regras do canal são as mesmas do roteirista (REGRAS); o revisor só as confe
 """
 from __future__ import annotations
 
+import contextvars
 import difflib
 import json
 from datetime import datetime
@@ -23,6 +24,8 @@ from typing import Any
 
 from .. import config
 
+# Episódio da conversa em andamento: cada fala é gravada na hora (o painel mostra ao vivo).
+EPISODIO: contextvars.ContextVar[int | None] = contextvars.ContextVar("mesa_episodio", default=None)
 NOTA_MINIMA = 7.0
 CRITERIOS = {
     "gancho": "os 2 primeiros segundos fazem parar de rolar o feed?",
@@ -80,7 +83,7 @@ def revisores_para(provedor: str) -> list[str]:
 
 
 def montar_prompt(roteiro: dict[str, Any], tema: str, pilar: str, personagens: list[dict[str, Any]],
-                  regras: str, autor: str) -> str:
+                  regras: str, autor: str, conversa: str = "") -> str:
     ficha = "\n".join(f"- {p.get('nome')}: {p.get('papel', '')}. {p.get('descricao', '')}"
                       f" Nunca: {p.get('nunca_faz', '')}" for p in personagens)
     criterios = "\n".join(f"- {k}: {v}" for k, v in CRITERIOS.items())
@@ -91,7 +94,9 @@ def montar_prompt(roteiro: dict[str, Any], tema: str, pilar: str, personagens: l
         f"e se a sátira acerta, e dar dicas concretas para melhorar. Não reescreva o roteiro inteiro.\n\n"
         f"{regras}\n\nELENCO:\n{ficha}\n\nPILAR: {pilar}\nTEMA: {tema}\n\n"
         f"ROTEIRO (JSON):\n{json.dumps(limpo, ensure_ascii=False)[:14000]}\n\n"
-        f"Dê nota de 0 a 10 para cada critério:\n{criterios}\n\n"
+        + (f"O QUE OS OUTROS REVISORES JÁ DISSERAM (concorde ou discorde pelo nome, sem repetir):\n{conversa}\n\n"
+           if conversa else "")
+        + f"Dê nota de 0 a 10 para cada critério:\n{criterios}\n\n"
         "Se a sátira ofender alguém de verdade ou quebrar uma regra do canal, a nota de sátira é no máximo 3.\n"
         "Responda SOMENTE com JSON válido:\n"
         '{"notas": {"gancho": 0, "satira": 0, "ritmo": 0, "final": 0, "personagens": 0},\n'
@@ -121,11 +126,175 @@ def agora() -> str:
 def novo(autor: str, revisor: str) -> dict[str, Any]:
     return {"autor": NOME.get(autor, autor), "revisor": NOME.get(revisor, revisor),
             "nota_minima": NOTA_MINIMA, "mensagens": [], "decisao": "", "nota_final": None,
-            "criado_em": agora()}
+            "criado_em": agora(), "episodio": EPISODIO.get(), "ao_vivo": True,
+            "participantes": [NOME.get(autor, autor)], "fora_da_mesa": []}
 
 
 def falar(debate: dict[str, Any], quem: str, papel: str, texto: str, **extra: Any) -> None:
     debate["mensagens"].append({"quem": quem, "papel": papel, "texto": texto, "em": agora(), **extra})
+    _ao_vivo(debate)
+
+
+def _ao_vivo(debate: dict[str, Any]) -> None:
+    """Grava a conversa a cada fala, para o painel acompanhar em tempo real. Nunca derruba quem chamou."""
+    eid = debate.get("episodio")
+    if eid is None:
+        return
+    try:
+        salvar(int(eid), debate)
+    except Exception:
+        pass
+
+
+def fechar(debate: dict[str, Any]) -> None:
+    debate["ao_vivo"] = False
+    debate["encerrado_em"] = agora()
+    _ao_vivo(debate)
+
+
+def saiu(debate: dict[str, Any], quem: str, erro: Any) -> None:
+    """Uma IA caiu (sem crédito, limite, fora do ar): avisa na conversa e as outras seguem."""
+    motivo = str(erro)[:140]
+    if quem not in debate.setdefault("fora_da_mesa", []):
+        debate["fora_da_mesa"].append(quem)
+    falar(debate, quem, "saiu", f"{quem} saiu da mesa ({motivo}). As outras seguem a conversa.")
+
+
+def juntar(pareceres: list[dict[str, Any]]) -> dict[str, Any]:
+    """Um parecer só a partir de vários revisores: média das notas, dicas de todos (até 4)."""
+    if len(pareceres) == 1:
+        return pareceres[0]
+    notas = {k: round(sum(p["notas"].get(k, 0) for p in pareceres) / len(pareceres), 1) for k in CRITERIOS}
+    nota = round(sum(p["nota"] for p in pareceres) / len(pareceres), 1)
+    dicas: list[str] = []
+    for p in pareceres:
+        for d in p["dicas"]:
+            if d not in dicas:
+                dicas.append(d)
+    return {"notas": notas, "nota": nota, "dicas": dicas[:4],
+            "comentario": " ".join(p["comentario"] for p in pareceres)[:800]}
+
+
+def conversa_ate_aqui(debate: dict[str, Any], fase: str, limite: int = 2400) -> str:
+    """O que os outros já disseram nesta fase, para quem fala agora concordar ou discordar."""
+    linhas = [f"{m['quem']} ({m['papel']}): {m['texto']}" + (
+        (" Dicas: " + "; ".join(m["dicas"])) if m.get("dicas") else "")
+        for m in debate.get("mensagens", []) if m.get("fase", "roteiro") == fase and m["papel"] != "saiu"]
+    return "\n".join(linhas)[-limite:]
+
+
+# --------------------------------------------------------------- mesa de direção
+CAMPOS_CENA = {"camera", "descricao_visual", "desenho"}
+CAMPOS_FALA = {"emocao", "acao_visual", "efeito"}
+CAMERAS = {"close", "medio", "aberto"}
+
+
+def _cenas_para_direcao(roteiro: dict[str, Any]) -> str:
+    linhas = []
+    for c in roteiro.get("cenas") or []:
+        linhas.append(f"CENA {c.get('id')} · {c.get('cenario')} · câmera {c.get('camera', 'medio')} · "
+                      f"{c.get('descricao_visual', '')}")
+        for a in c.get("arte") or []:
+            linhas.append(f"  desenho de {a.get('personagem')}: {a.get('desenho', '')}")
+        for i, f in enumerate(c.get("falas") or []):
+            linhas.append(f"  fala {i} · {f.get('personagem')}: \"{f.get('texto', '')}\" · emoção {f.get('emocao', '')}"
+                          f" · ação {f.get('acao_visual', '')}" + (f" · efeito {f['efeito']}" if f.get("efeito") else ""))
+    return "\n".join(linhas)[:9000]
+
+
+def prompt_direcao(roteiro: dict[str, Any], tema: str, quem: str, conversa: str,
+                   emocoes: list[str], efeitos: list[str]) -> str:
+    return (
+        f"Você é {quem}, na MESA DE DIREÇÃO do canal de desenho \"E Se Fosse?\" (Shorts de humor, 10 a 16 anos). "
+        "O roteiro já foi aprovado: o TEXTO das falas não muda. A mesa decide como cada cena vai ser vista: "
+        "enquadramento, o que desenhar, a emoção e a ação de cada fala, e onde vale um efeito. "
+        "Pense no que faz a piada aparecer na tela e prende quem rola o feed.\n\n"
+        f"TEMA: {tema}\n\nROTEIRO:\n{_cenas_para_direcao(roteiro)}\n\n"
+        + (f"O QUE A MESA JÁ DISSE (concorde ou discorde pelo nome):\n{conversa}\n\n" if conversa else "")
+        + f"Câmeras: close|medio|aberto. Emoções: {'|'.join(emocoes)}. Efeitos: {'|'.join(efeitos)}.\n"
+        "Desenho e ação em INGLÊS (o desenhista entende inglês). Nunca escreva nome de personagem no desenho.\n"
+        "Proponha no máximo 5 ajustes, só os que fazem diferença. Se quiser mudar o TEXTO de uma fala, "
+        "ponha em sugestoes_texto: o dono do canal decide.\n"
+        "Responda SOMENTE com JSON válido:\n"
+        '{"comentario": "2 frases, falando com a mesa",\n'
+        ' "ajustes": [{"cena": 1, "fala": 0, "campo": "camera|descricao_visual|desenho|emocao|acao_visual|efeito",'
+        ' "personagem": "<só para desenho>", "valor": "...", "porque": "..."}],\n'
+        ' "sugestoes_texto": [{"cena": 1, "fala": 0, "texto": "fala nova", "porque": "..."}]}')
+
+
+def limpar_proposta(bruto: dict[str, Any], quem: str) -> dict[str, Any]:
+    ajustes = []
+    for a in (bruto.get("ajustes") or [])[:5]:
+        if not isinstance(a, dict):
+            continue
+        campo = str(a.get("campo") or "").strip()
+        valor = str(a.get("valor") or "").strip()[:300]
+        if campo not in CAMPOS_CENA | CAMPOS_FALA or not valor:
+            continue
+        try:
+            cena = int(a.get("cena"))
+            fala = int(a["fala"]) if campo in CAMPOS_FALA else None
+        except (TypeError, ValueError, KeyError):
+            continue
+        ajustes.append({"cena": cena, "fala": fala, "campo": campo, "valor": valor, "de": quem,
+                        "personagem": str(a.get("personagem") or "").strip()[:40],
+                        "porque": str(a.get("porque") or "").strip()[:200]})
+    sugestoes = []
+    for s in (bruto.get("sugestoes_texto") or [])[:3]:
+        if isinstance(s, dict) and str(s.get("texto") or "").strip():
+            sugestoes.append({"cena": s.get("cena"), "fala": s.get("fala"), "de": quem,
+                              "texto": str(s["texto"]).strip()[:200], "porque": str(s.get("porque") or "").strip()[:200]})
+    return {"comentario": str(bruto.get("comentario") or "").strip()[:500], "ajustes": ajustes,
+            "sugestoes_texto": sugestoes}
+
+
+def prompt_decisao(roteiro: dict[str, Any], quem: str, ajustes: list[dict[str, Any]], conversa: str) -> str:
+    lista = "\n".join(f"{i}. [{a['de']}] cena {a['cena']}" + (f" fala {a['fala']}" if a["fala"] is not None else "")
+                      + f" · {a['campo']}" + (f" ({a['personagem']})" if a["personagem"] else "")
+                      + f" → {a['valor']} · porque {a['porque']}" for i, a in enumerate(ajustes))
+    return (
+        f"Você é {quem}, quem escreveu o roteiro e COORDENA a mesa de direção do canal \"E Se Fosse?\". "
+        f"A mesa propôs estes ajustes de direção:\n{lista}\n\nA CONVERSA:\n{conversa}\n\n"
+        f"ROTEIRO:\n{_cenas_para_direcao(roteiro)}\n\n"
+        "Aceite os que deixam a piada mais clara e o vídeo mais preso; recuse os que brigam com a história. "
+        "Quando dois ajustes disputam o mesmo campo, escolha um.\n"
+        'Responda SOMENTE com JSON válido: {"aceitos": [0, 2], "comentario": "2 frases explicando a decisão para a mesa"}')
+
+
+def aplicar_direcao(roteiro: dict[str, Any], ajustes: list[dict[str, Any]],
+                    emocoes: list[str], efeitos: list[str]) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    """Aplica só os campos de direção (nunca o texto das falas). Devolve (roteiro novo, aplicados)."""
+    import copy
+    novo = copy.deepcopy(roteiro)
+    cenas = {c.get("id"): c for c in novo.get("cenas") or []}
+    aplicados = []
+    for a in ajustes:
+        c = cenas.get(a["cena"])
+        if c is None:
+            continue
+        v = a["valor"]
+        if a["campo"] == "camera":
+            if v not in CAMERAS:
+                continue
+            c["camera"] = v
+        elif a["campo"] == "descricao_visual":
+            c["descricao_visual"] = v
+        elif a["campo"] == "desenho":
+            alvo = next((x for x in c.get("arte") or [] if x.get("personagem") == a["personagem"]), None)
+            if alvo is None:
+                continue
+            alvo["desenho"] = v
+        else:
+            falas = c.get("falas") or []
+            if a["fala"] is None or not 0 <= a["fala"] < len(falas):
+                continue
+            if a["campo"] == "emocao" and v not in emocoes:
+                continue
+            if a["campo"] == "efeito" and v not in efeitos:
+                continue
+            falas[a["fala"]][a["campo"]] = v
+        aplicados.append(a)
+    return novo, aplicados
 
 
 def resumo_roteiro(roteiro: dict[str, Any]) -> str:
