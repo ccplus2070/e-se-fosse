@@ -73,6 +73,33 @@ def test_portal_normal_outlier_prisao_e_experimento(cliente):
     assert analises.experimento(eids[4])["hipotese"] == "família sobe o continuaram"
 
 
+def test_portal_compara_formato_e_serie(cliente):
+    sk = _episodio(cliente, "vsk", 10)
+    # o episódio 2 publicado antes do 1: a lista da série tem de sair na ordem do gancho
+    e2 = _episodio(cliente, "vn2", 8, "Escola")
+    e1 = _episodio(cliente, "vn1", 9, "Escola")
+    with banco.conectar() as con:
+        con.execute("UPDATE episodio SET formato='novelinha', serie='A escola travou', "
+                    "serie_numero=1 WHERE id=?", (e1,))
+        con.execute("UPDATE episodio SET formato='novelinha', serie='A escola travou', "
+                    "serie_numero=2 WHERE id=?", (e2,))
+    hoje = date.today().isoformat()
+    for eid, views, cont in ((sk, 1000, 0.60), (e1, 500, 0.85), (e2, 900, 0.88)):
+        cliente.post("/api/analises/metricas", json={"episodio_id": eid, "data": hoje,
+                                                     "views": views, "continuaram_pct": cont})
+    r = cliente.get("/api/analises").json()
+    # o sketch é a régua: a novelinha só se paga se passar dele
+    formatos = {f["formato"]: f for f in r["formatos"]}
+    assert [f["formato"] for f in r["formatos"]][0] == "sketch"
+    assert formatos["sketch"]["episodios"] == 1 and formatos["novelinha"]["episodios"] == 2
+    assert formatos["novelinha"]["mediana_continuaram"] == pytest.approx(0.865)
+    # e a série vem episódio por episódio, na ordem do gancho
+    [serie] = r["series"]
+    assert serie["serie"] == "A escola travou" and serie["episodios"] == 2
+    assert [e["numero"] for e in serie["por_episodio"]] == [1, 2]
+    assert serie["por_episodio"][1]["continuaram_pct"] == pytest.approx(0.88)
+
+
 def test_curva_cruza_com_a_fala_na_tela(cliente):
     eid = _episodio(cliente, "vcurva", 5)
     pasta = config.EPISODIOS / f"ep{eid:03d}-teste" / "saida"
