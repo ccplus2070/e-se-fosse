@@ -374,13 +374,15 @@ function secaoPedidos(ctx, pub) {
       <div class="acoes"><button class="btn" data-an="pub-coletar">${ic('girar', 'p')}Ler comentários</button></div></div>
     ${aviso}
     ${ideias.length ? `<div class="lista">${ideias.map((g, i) => `
-      <div class="lista-item" style="flex-wrap:wrap">
-        <div class="corpo"><strong>${esc(g.ideia)}</strong>
+      <div class="lista-item" style="display:block">
+        <strong style="display:block">${esc(g.ideia)}</strong>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin:6px 0">
+          <span class="tag ${g.peso >= 20 ? 'verde' : ''}">peso ${g.peso}</span>
           <span class="dica">${g.pedidos} pedido(s) · ${g.curtidas} curtida(s) · mais curtido: ${esc(g.autor_principal)}</span></div>
-        <span class="tag ${g.peso >= 20 ? 'verde' : ''}">peso ${g.peso}</span>
-        <button class="btn p primario" data-an="pub-abrir" data-i="${i}">${ic('varinha', 'p')}Virar episódio</button>
-        <button class="btn-icone" data-an="pub-descartar" data-i="${i}" title="Descartar" aria-label="Descartar">${ic('x')}</button>
-        <div id="pub-form-${i}" style="flex-basis:100%" hidden></div>
+        <div style="display:flex;gap:6px;margin-top:8px">
+          <button class="btn p primario" data-an="pub-abrir" data-i="${i}">${ic('varinha', 'p')}Virar episódio</button>
+          <button class="btn p" data-an="pub-descartar" data-i="${i}">Descartar</button></div>
+        <div id="pub-form-${i}" hidden></div>
       </div>`).join('')}</div>` : '<p class="dica">Nenhum pedido novo. Quando os vídeos tiverem comentários com "e se…", eles aparecem aqui.</p>'}
     ${pub.votos.length ? `<div style="margin-top:14px"><p class="sobre">Votos do fim dos episódios</p>${pub.votos.map((e) => `
       <div class="lista-item"><div class="corpo"><strong>${esc(e.titulo || `Episódio ${e.episodio_id}`)}</strong>
@@ -531,17 +533,21 @@ async function telaGerentes(ctx) {
       <p>${r ? `${esc(r.autor)} · ${quandoBr(r.criado_em)}` : 'Ainda não analisou.'}</p></div></div>
       ${r ? `<p>${esc(r.resumo)}</p>${fontes}` : '<p class="dica">Clique em "Analisar agora" ou espere a próxima rodada.</p>'}</section>`;
   };
-  const linhaProposta = (p, acoes) => `<div class="lista-item" style="flex-wrap:wrap;align-items:flex-start">
-      <div class="corpo" style="min-width:280px"><strong>${esc(p.titulo)}</strong>
-        <span class="dica">${esc(c.papeis[p.papel] || p.papel)} · ${esc(p.autor)}${p.motivo ? ` · por quê: ${esc(p.motivo)}` : ''}</span>
-        ${p.detalhe ? `<span style="white-space:pre-line">${esc(p.detalhe)}</span>` : ''}
-        ${p.dados.pilar ? `<span class="dica">Pilar: <b>${esc(p.dados.pilar.nome)}</b> — ${esc(p.dados.pilar.descricao || '')}</span>` : ''}
-        ${p.dados.tema ? `<span class="dica">Tema: <b>${esc(p.dados.tema)}</b></span>` : ''}
-        ${p.dados.fonte ? `<a class="dica" href="${esc(p.dados.fonte)}" target="_blank" rel="noopener">fonte</a>` : ''}</div>
-      <span class="tag ${COR_PRIORIDADE[p.prioridade] || ''}">${esc(p.prioridade)}</span>
-      <span class="tag roxa">${esc(TIPO_PROPOSTA[p.tipo] || p.tipo)}</span>
-      ${acoes}</div>`;
-  const botoesDecidir = (p) => `<div style="display:flex;gap:6px"><button class="btn p primario" data-gr="aprovar" data-id="${p.id}">Aprovar</button>
+  // Tudo alinhado à esquerda, um bloco embaixo do outro (preferência do Julio):
+  // título, etiquetas e autor, detalhe, botões. Nada flutuando à direita.
+  const linhaProposta = (p, acoes) => `<div class="lista-item" style="display:block">
+      <strong style="display:block">${esc(p.titulo)}</strong>
+      <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin:6px 0">
+        <span class="tag ${COR_PRIORIDADE[p.prioridade] || ''}">${esc(p.prioridade)}</span>
+        <span class="tag roxa">${esc(TIPO_PROPOSTA[p.tipo] || p.tipo)}</span>
+        <span class="dica">${esc(c.papeis[p.papel] || p.papel)} · ${esc(p.autor)}</span></div>
+      ${p.motivo ? `<span class="dica" style="display:block">Por quê: ${esc(p.motivo)}</span>` : ''}
+      ${p.detalhe ? `<span style="display:block;white-space:pre-line;margin-top:4px">${esc(p.detalhe)}</span>` : ''}
+      ${p.dados.pilar ? `<span class="dica" style="display:block">Pilar: <b>${esc(p.dados.pilar.nome)}</b> — ${esc(p.dados.pilar.descricao || '')}</span>` : ''}
+      ${p.dados.tema ? `<span class="dica" style="display:block">Tema: <b>${esc(p.dados.tema)}</b></span>` : ''}
+      ${p.dados.fonte ? `<a class="dica" style="display:block" href="${esc(p.dados.fonte)}" target="_blank" rel="noopener">fonte</a>` : ''}
+      <div style="margin-top:10px">${acoes}</div></div>`;
+  const botoesDecidir = (p) => `<div style="display:flex;gap:6px;justify-content:flex-start"><button class="btn p primario" data-gr="aprovar" data-id="${p.id}">Aprovar</button>
       <button class="btn p" data-gr="recusar" data-id="${p.id}">Recusar</button></div>`;
   tela.innerHTML = `
     <header class="cabeca" style="min-height:${ALTURA_CABECA}">
@@ -551,8 +557,8 @@ async function telaGerentes(ctx) {
     ${htmlAbas(ic)}
     <section class="grade grade-2 secao">${cartaoRelatorio('qualidade', c.papeis.qualidade)}${cartaoRelatorio('estudio', c.papeis.estudio)}</section>
     <section class="cartao secao"><div class="cartao-topo"><div><h2>Propostas para você decidir</h2>
-      <p>Pilar novo aprovado entra na lista de pilares; tema aprovado vira episódio; ação aprovada vai para "a fazer".</p></div>
-      <span class="tag ${c.pendentes.length ? 'laranja' : 'verde'}">${c.pendentes.length} pendente(s)</span></div>
+      <p><span class="tag ${c.pendentes.length ? 'laranja' : 'verde'}">${c.pendentes.length} pendente(s)</span>
+      Pilar novo aprovado entra na lista de pilares; tema aprovado vira episódio; ação aprovada vai para "a fazer".</p></div></div>
       ${c.pendentes.length ? `<div class="lista">${c.pendentes.map((p) => linhaProposta(p, botoesDecidir(p))).join('')}</div>`
         : vazio('check', 'Nenhuma proposta pendente', 'As próximas chegam na próxima rodada dos gerentes.')}
     </section>
