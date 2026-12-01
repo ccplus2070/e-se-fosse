@@ -2357,6 +2357,8 @@ function desenharAjustes() {
       <div class="cartao-topo"><div><h2>Chaves de API</h2><p>Ficam no cofre do Windows (serviço <code>e-se-fosse</code>), nunca em arquivo. Depois de formatar o PC, é preciso guardar de novo.</p></div></div>
       <div class="lista">
         ${chave('gemini', 'Google Gemini', 'Faz desenhos e roteiros. Precisa de cobrança ativa no AI Studio.')}
+        ${chave('gemini_gratis', 'Gemini (plano grátis)', 'Chave de um projeto SEM cobrança no AI Studio. Usada primeiro para roteiro e revisão; desenho continua na chave acima.')}
+        ${chave('deepseek', 'DeepSeek', 'Roteirista ou revisor barato. Chave em platform.deepseek.com.')}
         ${chave('anthropic', 'Anthropic', 'Só se o roteirista for “Anthropic API”.')}
         ${chave('elevenlabs', 'ElevenLabs', 'Só se a voz for ElevenLabs. O plano grátis não permite uso comercial.')}
         ${chave('voicestudio', 'VoiceStudio', 'Só se o seu VoiceStudio local pedir chave.')}

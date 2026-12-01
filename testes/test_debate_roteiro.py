@@ -13,14 +13,14 @@ def test_parecer_limpo_e_satira_ofensiva_derruba_nota():
 def test_revisor_e_a_outra_ia(monkeypatch):
     monkeypatch.setattr(dr.config, "carregar", lambda: {"roteiro": {"revisor": "auto"}})
     monkeypatch.setattr(dr.config, "segredo", lambda k: "x")
-    assert dr.revisor_para("gemini") == "api" and dr.revisor_para("api") == "gemini"
+    assert dr.revisor_para("gemini") == "deepseek" and dr.revisor_para("api") == "gemini"
     monkeypatch.setattr(dr.config, "carregar", lambda: {"roteiro": {"revisor": "nao"}})
     assert dr.revisor_para("gemini") is None
 
 
 def test_debate_reescreve_quando_nota_baixa(monkeypatch):
     monkeypatch.setattr(roteirista.config, "carregar", lambda: {"roteiro": {"provedor": "gemini", "revisor": "auto"}})
-    monkeypatch.setattr(dr, "revisor_para", lambda prov: "api")
+    monkeypatch.setattr(dr, "revisores_para", lambda prov: ["api"])
     notas = iter([4, 8])
 
     async def revisar(*a, **k):
@@ -43,7 +43,7 @@ def test_debate_reescreve_quando_nota_baixa(monkeypatch):
 
 def test_revisor_fora_do_ar_nao_trava(monkeypatch):
     monkeypatch.setattr(roteirista.config, "carregar", lambda: {"roteiro": {"provedor": "gemini"}})
-    monkeypatch.setattr(dr, "revisor_para", lambda prov: "api")
+    monkeypatch.setattr(dr, "revisores_para", lambda prov: ["api"])
 
     async def falha(*a, **k):
         raise RuntimeError("sem rede")

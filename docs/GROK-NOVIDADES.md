@@ -4,6 +4,12 @@ O que mudou no estúdio para o agente, do mais novo para o mais antigo. Toda mel
 afeta o Grok (rotas, comandos, regras de uso ou o prompt) entra aqui e aparece no painel
 em Sistema › Integração e no Manual (/grok).
 
+## 2026-12-01 · Revisor reserva: Gemini grátis e DeepSeek
+- O revisor do roteiro agora é uma lista tentada em ordem: Gemini (chave `gemini_gratis` primeiro, depois a dos desenhos), DeepSeek e Claude, sem repetir quem escreveu.
+- `deepseek` também pode ser o roteirista (Ajustes › Roteiro).
+- No debate, `revisor` traz quem revisou de verdade, e `revisores_falharam` lista quem não respondeu.
+- `_segredos` em Ajustes passa a incluir `gemini_gratis` e `deepseek` (só diz se existe; nunca o valor).
+
 ## 2026-12-01 · Refazer roteiro e nota das IAs na lista
 - `POST /api/episodios/{id}/roteiro` (painel) aceita `{"pedido": "..."}`; sem pedido, usa o motivo da reprovação do roteiro.
 - `GET /api/agente/episodios` traz `nota_ia` (nota final Gemini x Claude) e `alteracao_ia` (% das falas que a reescrita mudou).

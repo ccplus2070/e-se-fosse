@@ -1089,7 +1089,7 @@ def ver_ajustes() -> dict[str, Any]:
     from .servicos import ajustes_agente
     cfg = config.carregar()
     cfg["_segredos"] = {n: config.tem_segredo(n)
-                        for n in ("gemini", "elevenlabs", "anthropic", "voicestudio", "youtube")}
+                        for n in ("gemini", "gemini_gratis", "deepseek", "elevenlabs", "anthropic", "voicestudio", "youtube")}
     return {"ok": True, "ajustes": cfg, "agente_pode_mudar": list(ajustes_agente.PERMITIDAS)}
 
 

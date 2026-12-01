@@ -344,10 +344,20 @@ async def _pelo_cli(prompt: str, modelo: str) -> dict:
 
 
 async def _pelo_gemini(prompt: str, modelo: str) -> dict:
-    """Usa a mesma chave do Gemini que já desenha. Sai bem mais barato que o Claude."""
-    chave = config.segredo("gemini")
-    if not chave:
+    """Texto pelo Gemini: tenta a chave do plano grátis (gemini_gratis) e depois a dos desenhos."""
+    chaves = [c for c in dict.fromkeys([config.segredo("gemini_gratis"), config.segredo("gemini")]) if c]
+    if not chaves:
         raise ErroRoteiro("Falta a chave do Gemini. Ajustes › Chaves.")
+    ultimo: ErroRoteiro | None = None
+    for chave in chaves:
+        try:
+            return await _gemini_com(chave, prompt, modelo)
+        except ErroRoteiro as erro:
+            ultimo = erro
+    raise ultimo  # type: ignore[misc]
+
+
+async def _gemini_com(chave: str, prompt: str, modelo: str) -> dict:
     try:
         from google import genai
         from google.genai import types
@@ -366,11 +376,39 @@ async def _pelo_gemini(prompt: str, modelo: str) -> dict:
                 max_output_tokens=32768))   # 8192 cortava o JSON: o modelo gasta parte "pensando"
     except Exception as erro:
         texto = str(erro)
-        if "RESOURCE_EXHAUSTED" in texto or "credits are depleted" in texto or " 402" in texto:
+        if "credits are depleted" in texto or " 402" in texto:
             raise ErroRoteiro("Os créditos do Gemini acabaram (402). Recarregue em ai.studio, "
                               "ou troque o roteirista para Claude em Ajustes › Roteiro.") from erro
+        if "RESOURCE_EXHAUSTED" in texto or " 429" in texto:
+            raise ErroRoteiro("O Gemini chegou ao limite de uso (429). No plano grátis, o limite volta no dia seguinte.") from erro
         raise ErroRoteiro(f"Gemini falhou: {texto[:200]}") from erro
     return _extrair_json(r.text or "")
+
+
+async def _pelo_deepseek(prompt: str, modelo: str) -> dict:
+    """DeepSeek: API no formato da OpenAI, barata. Chave em Ajustes › Chaves (deepseek)."""
+    chave = config.segredo("deepseek")
+    if not chave:
+        raise ErroRoteiro("Falta a chave do DeepSeek. Ajustes › Chaves.")
+    import httpx
+    try:
+        async with httpx.AsyncClient(timeout=300) as cliente:
+            r = await cliente.post("https://api.deepseek.com/chat/completions",
+                                   headers={"Authorization": f"Bearer {chave}"},
+                                   json={"model": modelo, "messages": [{"role": "user", "content": prompt}],
+                                         "response_format": {"type": "json_object"},
+                                         "max_tokens": 8192, "temperature": 1.0})
+    except httpx.HTTPError as erro:
+        raise ErroRoteiro(f"DeepSeek fora do ar: {type(erro).__name__}") from erro
+    if r.status_code == 402:
+        raise ErroRoteiro("Os créditos do DeepSeek acabaram (402). Recarregue em platform.deepseek.com.")
+    if r.status_code >= 400:
+        raise ErroRoteiro(f"DeepSeek falhou: {r.status_code} {r.text[:200]}")
+    try:
+        texto = r.json()["choices"][0]["message"]["content"] or ""
+    except (ValueError, KeyError, IndexError) as erro:
+        raise ErroRoteiro("DeepSeek não retornou uma resposta utilizável.") from erro
+    return _extrair_json(texto)
 
 
 async def _pela_api(prompt: str, modelo: str) -> dict:
@@ -689,6 +727,7 @@ MODELO_PADRAO = {
     "cli": "claude-opus-5-5",
     "api": "claude-opus-5-5",
     "gemini": "gemini-3.8-flash",
+    "deepseek": "deepseek-chat",
 }
 
 
@@ -704,11 +743,15 @@ async def _pedir(prompt: str, provedor: str | None = None, modelo: str | None = 
         modelo = MODELO_PADRAO["gemini"]
     if provedor in ("cli", "api") and not modelo.startswith("claude"):
         modelo = MODELO_PADRAO[provedor]
+    if provedor == "deepseek" and not modelo.startswith("deepseek"):
+        modelo = MODELO_PADRAO["deepseek"]
 
     if provedor == "gemini":
         return await _pelo_gemini(prompt, modelo)
     if provedor == "api":
         return await _pela_api(prompt, modelo)
+    if provedor == "deepseek":
+        return await _pelo_deepseek(prompt, modelo)
     return await _pelo_cli(prompt, modelo)
 
 
@@ -777,19 +820,29 @@ async def _debater(roteiro: dict, prompt: str, tema: str, pilar: str, personagen
     """A outra IA revisa; nota baixa vira UMA reescrita com as dicas. Nunca trava o roteiro."""
     from . import debate_roteiro as dr
     autor = config.carregar()["roteiro"].get("provedor", "cli")
-    revisor = dr.revisor_para(autor)
-    if not revisor:
+    revisores = dr.revisores_para(autor)
+    if not revisores:
         return roteiro
-    debate = dr.novo(autor, revisor)
-    A, R = debate["autor"], debate["revisor"]
+    debate = dr.novo(autor, revisores[0])
+    A = debate["autor"]
     dr.falar(debate, A, "roteirista", dr.resumo_roteiro(roteiro))
-    try:
-        parecer = await _revisar(roteiro, tema, pilar, personagens, revisor, autor)
-    except Exception as erro:                       # revisor fora do ar: segue com o roteiro
-        dr.falar(debate, R, "revisor", f"Não consegui revisar agora ({str(erro)[:120]}). Fica o roteiro original.")
+    parecer = None
+    falhas = []
+    for revisor in revisores:                       # o primeiro que responder revisa
+        try:
+            parecer = await _revisar(roteiro, tema, pilar, personagens, revisor, autor)
+            break
+        except Exception as erro:
+            falhas.append(f"{dr.NOME.get(revisor, revisor)}: {str(erro)[:100]}")
+    if parecer is None:                             # nenhum revisor respondeu: segue com o roteiro
+        dr.falar(debate, debate["revisor"], "revisor",
+                 f"Não consegui revisar agora ({'; '.join(falhas)}). Fica o roteiro original.")
         debate["decisao"] = "sem revisão"
         roteiro["_debate"] = debate
         return roteiro
+    debate["revisor"] = R = dr.NOME.get(revisor, revisor)
+    if falhas:
+        debate["revisores_falharam"] = falhas
     dr.falar(debate, R, "revisor", _fala_do_parecer(parecer), notas=parecer["notas"], nota=parecer["nota"],
              dicas=parecer["dicas"])
     final = parecer

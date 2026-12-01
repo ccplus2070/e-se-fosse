@@ -669,7 +669,7 @@ def _servir(caminho: str, intervalo: str | None = None):
 def ler_ajustes() -> dict:
     cfg = config.carregar()
     cfg["_segredos"] = {n: config.tem_segredo(n)
-                        for n in ("gemini", "elevenlabs", "anthropic", "voicestudio", "youtube")}
+                        for n in ("gemini", "gemini_gratis", "deepseek", "elevenlabs", "anthropic", "voicestudio", "youtube")}
     return cfg
 
 

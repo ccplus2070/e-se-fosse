@@ -1,8 +1,8 @@
 """Duas IAs discutem o roteiro: uma escreve, a outra revisa e dá as dicas.
 
-O roteirista é o provedor escolhido em Ajustes › Roteiro. O revisor é a OUTRA IA
-(Gemini escreve -> Claude revisa; Claude escreve -> Gemini revisa), só se a chave
-dela existir. O revisor dá nota de 0 a 10 em gancho, sátira, ritmo, final e
+O roteirista é o provedor escolhido em Ajustes › Roteiro. O revisor é outra IA,
+tentada em ordem até uma responder: Gemini (chave grátis primeiro), DeepSeek e
+Claude, sem repetir quem escreveu e só com chave guardada. O revisor dá nota de 0 a 10 em gancho, sátira, ritmo, final e
 personagens, e até 3 dicas. Nota abaixo de NOTA_MINIMA: o roteirista reescreve
 UMA vez seguindo as dicas, e o revisor dá a nota final.
 
@@ -31,8 +31,9 @@ CRITERIOS = {
     "final": "o desfecho surpreende e dá vontade de comentar ou rever?",
     "personagens": "cada um age como a ficha diz?",
 }
-NOME = {"gemini": "Gemini", "api": "Claude", "cli": "Claude"}
-MODELO_REVISOR = {"gemini": "gemini-3.8-flash", "api": "claude-sonnet-5-5"}
+NOME = {"gemini": "Gemini", "api": "Claude", "cli": "Claude", "deepseek": "DeepSeek"}
+MODELO_REVISOR = {"gemini": "gemini-3.8-flash", "api": "claude-sonnet-5-5", "deepseek": "deepseek-chat"}
+ORDEM_REVISORES = ["gemini", "deepseek", "api"]
 
 
 def arquivo(eid: int) -> Path:
@@ -59,9 +60,23 @@ def revisor_para(provedor: str) -> str | None:
     cfg = config.carregar().get("roteiro", {})
     if str(cfg.get("revisor", "auto")).lower() in ("nao", "não", "off", "false", "0"):
         return None
-    if provedor == "gemini":
-        return "api" if config.segredo("anthropic") else None
-    return "gemini" if config.segredo("gemini") else None
+    r = revisores_para(provedor)
+    return r[0] if r else None
+
+
+def _tem_chave(prov: str) -> bool:
+    if prov == "gemini":
+        return bool(config.segredo("gemini_gratis") or config.segredo("gemini"))
+    return bool(config.segredo({"api": "anthropic"}.get(prov, prov)))
+
+
+def revisores_para(provedor: str) -> list[str]:
+    """Os revisores, em ordem: outra IA (não quem escreveu), só com chave guardada."""
+    cfg = config.carregar().get("roteiro", {})
+    if str(cfg.get("revisor", "auto")).lower() in ("nao", "não", "off", "false", "0"):
+        return []
+    autor = "api" if provedor == "cli" else provedor
+    return [p for p in ORDEM_REVISORES if p != autor and _tem_chave(p)]
 
 
 def montar_prompt(roteiro: dict[str, Any], tema: str, pilar: str, personagens: list[dict[str, Any]],
