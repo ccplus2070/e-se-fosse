@@ -101,3 +101,15 @@ def test_com_transcricao_aponta_a_palavra_que_faltou(tmp_path, monkeypatch):
     assert laudo["transcrita"] is True
     assert laudo["faltou"] == ["que", "voce", "fez", "isso"]
     assert laudo["ok"] is False
+
+
+def test_modelo_com_falha_no_download_degrada_para_duracao(tmp_path, monkeypatch, caplog):
+    def falhar():
+        raise OSError("download indisponível")
+
+    monkeypatch.setattr(cf, "_MODELO", None)
+    monkeypatch.setattr(cf, "_modelo", falhar)
+    wav = _wav(tmp_path / "fala.wav", 2.8)
+    laudo = cf.conferir(wav, "eu vou conferir este roteiro")
+    assert laudo["ok"] and not laudo["transcrita"]
+    assert "Conferindo pela duração" in caplog.text

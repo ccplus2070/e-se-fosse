@@ -151,6 +151,19 @@ def test_criar_com_elenco_ou_pilar_errado_da_400(cliente):
     assert r.status_code == 400 and r.json()["erro"]["codigo"] == "PILAR_INVALIDO"
 
 
+def test_tipos_de_satira_sao_salvos_e_guiam_o_roteirista(cliente):
+    from app.servicos import pilares, roteirista
+
+    for pilar, orientacao in pilares.SATIRAS.items():
+        r = cliente.post("/api/agente/episodios", json={"tema": "E se a escola fosse Hogwarts?", "pilar": pilar})
+        assert r.status_code == 201
+        episodio = r.json()["episodio"]
+        assert episodio["pilar"] == pilar
+        assert "hogwarts" not in episodio["tema"].lower()
+        prompt = roteirista.montar_prompt(episodio["tema"], [], pilar=pilar)
+        assert orientacao in prompt and "REGRAS DA SÁTIRA" in prompt
+
+
 def test_criar_com_mesma_chave_nao_duplica(cliente):
     corpo = {"tema": "E se o recreio durasse para sempre?"}
     a = cliente.post("/api/agente/episodios", json=corpo, headers={"Idempotency-Key": "ep-1"}).json()
@@ -215,3 +228,22 @@ def test_escrever_roteiro_vira_tarefa_e_evento(cliente, monkeypatch):
             break
         time.sleep(0.1)
     assert ev and ev[-1]["episodio_id"] == eid and ev[-1]["dados"]["ok"] is True
+
+
+def test_painel_mostra_erro_do_roteiro_e_registra_sem_detalhe_do_provedor(cliente, monkeypatch):
+    from app.servicos import roteirista
+
+    async def falhar(*args, **kwargs):
+        raise roteirista.RoteiroReprovado("detalhe interno do provedor")
+
+    monkeypatch.setattr(roteirista, "escrever", falhar)
+    eid = _novo(cliente)
+    resposta = cliente.post(f"/api/episodios/{eid}/roteiro")
+    assert resposta.status_code == 502
+    assert resposta.json()["erro"]["codigo"] == "ROTEIRO_REPROVADO"
+    assert "detalhe interno" not in resposta.text
+    eventos = cliente.get("/api/agente/eventos?tipos=episodio.roteiro_falhou").json()["eventos"]
+    assert eventos[-1]["episodio_id"] == eid
+    assert eventos[-1]["dados"]["codigo"] == "ROTEIRO_REPROVADO"
+    registro = cliente.get("/api/registro").json()["linhas"]
+    assert any(f"Episódio {eid} · As tentativas de roteiro" in linha["texto"] for linha in registro)

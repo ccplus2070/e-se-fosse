@@ -8,9 +8,8 @@ from typing import Any
 
 from .. import banco, config
 from ..erros import ErroEstudio
-from . import checkpoints, conformidade, direcao, eventos, marcas
-
-PILARES = ("Escola", "Família", "Jogo", "Brasil", "Sátira")
+from . import checkpoints, conformidade, direcao, eventos, marcas, registro
+from .pilares import PILARES
 
 
 def elenco_valido() -> list[str]:
@@ -191,9 +190,10 @@ async def criar_novelinha(tema: str, *, episodios: int = 5, pilar: str = "Escola
     from uuid import uuid4
 
     from . import producao, roteirista
+    tema, _aviso = producao.limpar_tema(tema)
     plano = await roteirista.planejar_serie(tema, producao._elenco(), pilar=pilar,
                                             episodios=episodios,
-                                            anteriores=producao._anteriores())
+                                            anteriores=producao._anteriores(tema=tema))
     # A id nasce com a série: é ela que agrupa os episódios, mesmo se o nome mudar
     # depois (e duas histórias com o mesmo nome não se misturam).
     plano["serie_id"] = uuid4().hex
@@ -218,9 +218,24 @@ async def escrever_roteiro(eid: int) -> dict[str, Any]:
     ep = ler(eid)
     tema, _aviso = producao.limpar_tema(ep["tema"] or ep["titulo"])
     personagens = producao._elenco()
-    roteiro = await roteirista.escrever(tema, personagens, pilar=ep["pilar"] or "Escola", cenas=5,
-                                        tipo="short", anteriores=producao._anteriores(),
-                                        novelinha=novelinha_do_episodio(eid, ep))
+    try:
+        roteiro = await roteirista.escrever(tema, personagens, pilar=ep["pilar"] or "Escola", cenas=5,
+                                            tipo="short", anteriores=producao._anteriores(eid, tema),
+                                            novelinha=novelinha_do_episodio(eid, ep))
+    except roteirista.ErroRoteiro as erro:
+        reprovado = isinstance(erro, roteirista.RoteiroReprovado)
+        if reprovado:
+            codigo = "ROTEIRO_REPROVADO"
+            mensagem = "As tentativas de roteiro foram reprovadas na conferência."
+            dica = "Revise o tema e as regras do canal antes de tentar novamente."
+        else:
+            codigo = "ROTEIRISTA_INDISPONIVEL"
+            mensagem = "O provedor de roteiro não retornou uma resposta utilizável."
+            dica = "Confira o provedor e a conexão em Ajustes e tente novamente."
+        eventos.publicar("episodio.roteiro_falhou", mensagem, "aviso", episodio_id=eid,
+                         dados={"codigo": codigo})
+        registro.anotar(f"Episódio {eid} · {mensagem} {dica}", "aviso", "roteiro")
+        raise ErroEstudio(502, codigo, mensagem, dica) from None
     roteiro.pop("_revisao", None)
     if not roteiro.get("cenas"):
         raise ErroEstudio(502, "ROTEIRO_VAZIO", "A IA não devolveu um roteiro válido.",

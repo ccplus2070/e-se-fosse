@@ -100,3 +100,48 @@ def test_queda_no_meio_refaz_tudo_no_edge(monkeypatch, tmp_path):
     assert chamadas == ["voicestudio", "voicestudio", "edge", "edge", "edge"]
     origens = {json.loads(p.read_text())["provedor"] for p in tmp_path.glob("*.origem.json")}
     assert origens == {"edge"}
+
+
+def test_tom_do_roteiro_muda_so_a_fala_marcada(monkeypatch, tmp_path):
+    import wave
+    import numpy as np
+    from app.servicos import montagem
+
+    taxa = montagem.TAXA
+    sinal = (9000 * np.sin(2 * np.pi * 220 * np.arange(taxa) / taxa)).astype("<i2")
+    chamadas = []
+
+    async def falar(texto, perfil, destino, **kwargs):
+        chamadas.append(texto)
+        return {"provedor": "edge"}
+
+    def converter(_origem, destino):
+        with wave.open(str(destino), "wb") as arq:
+            arq.setparams((1, 2, taxa, 0, "NONE", "not compressed"))
+            arq.writeframes(sinal.tobytes())
+
+    def frequencia(caminho):
+        with wave.open(str(caminho), "rb") as arq:
+            assert arq.getnframes() == taxa
+            amostras = np.frombuffer(arq.readframes(taxa), dtype="<i2")
+        return np.argmax(abs(np.fft.rfft(amostras)))
+
+    monkeypatch.setattr(voz, "falar", falar)
+    monkeypatch.setattr(montagem, "mp3_para_wav", converter)
+    falas = [{"personagem": "Léo", "texto": "Oi", "tom_voz": tom}
+             for tom in ("fina", "grossa", "normal")]
+    roteiro = {"cenas": [{"id": 1, "falas": falas}]}
+    escolha = {"provedor": "edge", "comercial": True, "motor": "edge-tts"}
+
+    def produzir():
+        return asyncio.run(produtor._gerar_vozes_com(roteiro, {}, tmp_path, escolha, True))
+
+    geradas = produzir()
+    assert [item["tom_voz"] for item in geradas] == ["aguda", "grave", "normal"]
+    aguda, grave, normal = [frequencia(item["arquivo"]) for item in geradas]
+    assert aguda > 270 and grave < 180 and normal == 220
+    produzir()
+    assert len(chamadas) == 3
+    falas[0]["tom_voz"] = "normal"
+    assert frequencia(produzir()[0]["arquivo"]) == normal
+    assert len(chamadas) == 4

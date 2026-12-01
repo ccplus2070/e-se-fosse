@@ -15,6 +15,15 @@ import unicodedata
 from dataclasses import dataclass, asdict, field
 from typing import Any
 
+TOM_DE_FALA = {"aguda": 5, "grave": -5}
+
+
+def tom_da_fala(valor: Any) -> str:
+    """Tom temporário da fala, independente da voz fixa do personagem."""
+    nome = str(valor or "").strip().lower()
+    nome = {"fina": "aguda", "grossa": "grave"}.get(nome, nome)
+    return nome if nome in TOM_DE_FALA else "normal"
+
 # --------------------------------------------------------------------------- #
 # Perfis de voz
 # --------------------------------------------------------------------------- #
@@ -334,7 +343,8 @@ def dirigir_episodio(cenas: list[dict[str, Any]], personagens: dict[str, dict]) 
             quem = fala.get("personagem", "")
             perfil = perfis.get(quem, {})
             item = {"personagem": quem, "texto": fala.get("texto", ""),
-                    "emocao": fala.get("emocao", "neutro"), "perfil": perfil}
+                    "emocao": fala.get("emocao", "neutro"), "perfil": perfil,
+                    "tom_voz": tom_da_fala(fala.get("tom_voz"))}
             if perfil.get("especie", "humano") != "humano":
                 item["animal"] = fala_de_animal(fala.get("texto", ""), perfil["especie"])
             falas.append(item)

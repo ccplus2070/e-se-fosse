@@ -33,6 +33,10 @@ SERVICO_KEYRING = "e-se-fosse"
 
 PADRAO: dict[str, Any] = {
     "canal": {
+        "destinos": {
+            "avulso": {"youtube": True, "tiktok": True, "instagram": True},
+            "serie": {"youtube": False, "tiktok": True, "instagram": True},
+        },
         "nome": "E Se Fosse?",
         "idioma": "pt-BR",
         "publico": "10-16",

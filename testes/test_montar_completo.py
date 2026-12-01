@@ -43,6 +43,7 @@ class _Ffmpeg:
         if "-f" in cmd and "concat" in cmd:
             self.lista = Path(cmd[cmd.index("-i") + 1]).read_text("utf-8")
             if self.falhar:
+                Path(cmd[-1]).write_bytes(b"parcial")
                 return _Resultado("Invalid data found when processing input\n", 1)
             destino = Path(cmd[-1])
             destino.parent.mkdir(parents=True, exist_ok=True)
@@ -111,13 +112,14 @@ def test_resolucao_diferente_reencoda_com_escala(tmp_path, monkeypatch):
 def test_ffmpeg_que_falha_nao_deixa_completo_pela_metade(tmp_path, monkeypatch):
     videos = _shorts(tmp_path)
     destino = tmp_path / "completo.mp4"
-    destino.write_bytes(b"velho")          # um completo anterior não pode sobreviver quebrado
+    destino.write_bytes(b"completo anterior")
     _montador(tmp_path, monkeypatch, _Ffmpeg(falhar=True))
 
     with pytest.raises(RuntimeError, match="completo.mp4"):
         montagem.montar_completo(videos, destino)
 
-    assert not destino.exists()
+    assert destino.read_bytes() == b"completo anterior"
+    assert not list(tmp_path.glob(".render-*"))
 
 
 def test_video_faltando_e_erro_antes_de_chamar_o_ffmpeg(tmp_path, monkeypatch):

@@ -13,6 +13,7 @@ não sabe apontar a palavra.
 """
 from __future__ import annotations
 
+import logging
 import os
 import re
 import unicodedata
@@ -27,6 +28,7 @@ PALAVRAS_POR_SEGUNDO = 2.4
 FALTA_MAXIMA = 0.72
 
 _MODELO: object | None = None
+_LOG = logging.getLogger(__name__)
 
 
 def palavras(texto: str) -> list[str]:
@@ -76,7 +78,14 @@ def _modelo():
 
 def transcrever(wav: Path) -> str | None:
     """O que foi realmente falado no arquivo; None quando não há reconhecedor."""
-    modelo = _modelo()
+    global _MODELO
+    try:
+        modelo = _modelo()
+    except Exception as erro:
+        _MODELO = False
+        _LOG.warning("Reconhecedor de fala indisponível (%s). Conferindo pela duração.",
+                     type(erro).__name__)
+        return None
     if not modelo:
         return None
     tipo, motor = modelo

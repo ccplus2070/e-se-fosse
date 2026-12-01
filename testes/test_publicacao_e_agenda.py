@@ -79,7 +79,7 @@ def test_pedido_grava_o_hash(cliente, produzido):
     assert ev[-1]["tipo"] == "publicacao.pedida"
 
 
-def test_pedido_do_completo_usa_o_video_da_serie(cliente, produzido):
+def test_pedido_do_completo_recusa_youtube(cliente, produzido):
     eid, pasta = produzido
     saida = pasta / "saida"
     (saida / "completo.mp4").write_bytes(b"completo-v1")
@@ -89,11 +89,8 @@ def test_pedido_do_completo_usa_o_video_da_serie(cliente, produzido):
 
     r = cliente.post(f"/api/agente/episodios/{eid}/publicacao/pedidos",
                      json={"formato": "completo"})
-    assert r.status_code == 201, r.text
-    p = r.json()["pedido"]
-    assert p["formato"] == "completo"
-    assert p["video_sha256"] == hashlib.sha256(b"completo-v1").hexdigest()
-    assert p["titulo"].startswith("A escola travou")
+    assert r.status_code == 422
+    assert r.json()["erro"]["codigo"] == "DESTINO_BLOQUEADO"
 
 
 def test_publico_sem_auditoria_da_422(cliente, produzido):
@@ -226,3 +223,16 @@ def test_sugestao_igual_a_do_piloto(cliente):
     sug = cliente.get("/api/agente/agenda").json()["sugestao"][0]
     esperado = agenda.com_fuso(piloto.proximo_horario(False).isoformat(timespec="minutes"))
     assert sug["publicar_em"] == esperado
+
+def test_destinos_do_episodio_respeitam_serie_e_configuracao(tmp_path):
+    from app import config
+    from app.erros import ErroEstudio
+    from app.servicos import destinos
+
+    ep = {"formato": "novelinha"}
+    destinos.conferir("tiktok", "short", tmp_path, ep)
+    config.salvar({"canal": {"destinos": {"serie": {"tiktok": False, "youtube": True}}}})
+    for rede in ("youtube", "tiktok"):
+        with pytest.raises(ErroEstudio, match="Destino bloqueado"):
+            destinos.conferir(rede, "short", tmp_path, ep)
+    destinos.conferir("youtube", "short", tmp_path, {"formato": "sketch"})

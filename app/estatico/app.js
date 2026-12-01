@@ -66,6 +66,16 @@ function pedirToken(titulo, texto, { senha = true } = {}) {
 }
 
 const PILARES = ['Escola', 'Família', 'Jogo', 'Brasil', 'Sátira'];
+const SATIRAS = ['Filmes', 'Escola', 'Jogos', 'Contos e lendas'];
+
+function opcoesPilar(atual = 'Escola') {
+  const opcao = (valor, rotulo = valor) =>
+    `<option value="${esc(valor)}"${valor === atual ? ' selected' : ''}>${esc(rotulo)}</option>`;
+  const satiras = SATIRAS.map((nome) => opcao(`Sátira > ${nome}`, `Sátira → ${nome}`)).join('');
+  const anterior = atual && !PILARES.includes(atual) && !SATIRAS.some((nome) => atual === `Sátira > ${nome}`)
+    ? opcao(atual) : '';
+  return PILARES.map((p) => opcao(p)).join('') + `<optgroup label="Tipos de sátira">${satiras}</optgroup>` + anterior;
+}
 
 // ------------------------------------------------------------------ ícones
 const ICONES = {
@@ -559,7 +569,7 @@ async function telaIdeias() {
         </label>
       </div>
       <div class="acoes" style="justify-content:space-between">
-        ${segmentos('pilar-novo', PILARES.map((p) => [p, p]), 'Escola')}
+        <div class="campo"><label for="pilar-novo">Pilar</label><select id="pilar-novo">${opcoesPilar()}</select></div>
         <button class="btn primario g" id="criar-tema-btn" data-acao="criar-tema">${ic('mais')}Criar episódio</button>
       </div>
       <p class="dica" style="margin:10px 0 0">Nome de marca no tema (um jogo, um filme) vira o clichê na hora de produzir, para não levar bloqueio. Dá para mudar isso em Ajustes.</p>
@@ -574,9 +584,7 @@ async function telaIdeias() {
       <div id="ideias-corpo"></div>
     </div>`;
 
-  let pilarNovo = 'Escola';
   let formatoNovo = 'sketch';
-  ligarSegmentos(tela, 'pilar-novo', (v) => { pilarNovo = v; });
   // Novelinha é a mesma ideia de partida, mas vira uma série: o painel pergunta
   // quantos episódios e cria todos de uma vez, em vez de um sketch só.
   ligarSegmentos(tela, 'formato-novo', (v) => {
@@ -589,6 +597,7 @@ async function telaIdeias() {
   ACOES['criar-tema'] = async (b) => {
     const tema = $('#tema-novo').value.trim();
     if (!tema) { $('#tema-novo').focus(); return avisar('Escreva o tema primeiro.', 'erro'); }
+    const pilarNovo = $('#pilar-novo').value;
     if (formatoNovo === 'novelinha') {
       const episodios = Number($('#qtd-novelinha').value);
       const r = await ocupado(b, () => api('/novelinhas', { metodo: 'POST',
@@ -637,7 +646,7 @@ async function desenharAbaIdeias() {
       <div class="cartao">
         <div class="cartao-topo"><div><h2>Peça temas à IA</h2><p>Ela conhece o elenco e os episódios já feitos, para não repetir. Usa uma chamada do provedor de roteiro.</p></div></div>
         <div class="acoes">
-          <select id="ia-pilar" style="width:auto">${PILARES.map((p) => `<option>${p}</option>`).join('')}</select>
+          <select id="ia-pilar" aria-label="Pilar para sugestões" style="width:auto">${opcoesPilar()}</select>
           <select id="ia-qtd" style="width:auto"><option value="4">4 ideias</option><option value="6" selected>6 ideias</option><option value="10">10 ideias</option></select>
           <button class="btn primario" data-acao="pedir-ideias">${ic('varinha', 'p')}Pedir ideias</button>
         </div>
@@ -965,7 +974,7 @@ async function abaResumo(corpo, d) {
         <h2 style="margin-bottom:14px">Dados do episódio</h2>
         <div class="campo"><label for="ep-tema">Tema</label><textarea id="ep-tema" rows="2">${esc(d.tema || d.titulo)}</textarea>
           ${d.status !== 'rascunho' ? '<span class="dica">O título final veio do roteiro; mudar o tema só vale para o próximo roteiro.</span>' : ''}</div>
-        <div class="campo"><label for="ep-pilar">Pilar</label><select id="ep-pilar">${PILARES.map((p) => `<option${p === d.pilar ? ' selected' : ''}>${p}</option>`).join('')}</select></div>
+        <div class="campo"><label for="ep-pilar">Pilar</label><select id="ep-pilar">${opcoesPilar(d.pilar)}</select></div>
         <div class="campo"><label for="ep-agenda">Publicar em</label>
           <div class="acoes" style="flex-wrap:nowrap"><input type="datetime-local" id="ep-agenda" value="${esc(praInput(d.publicar_em))}">
           ${d.publicar_em ? `<button class="btn-icone" data-acao="ep-sem-agenda" title="Tirar da agenda">${ic('x')}</button>` : ''}</div></div>
@@ -1050,7 +1059,7 @@ async function abaRoteiro(corpo, d) {
         <div class="falas">${(c.falas || []).map((f) => `
           <div class="fala"><span class="fala-quem">${esc(f.personagem)}</span>
             <span><span class="fala-texto">${esc(f.texto)}</span>
-            <span class="fala-acao">${esc(f.emocao || '')}${f.acao_visual ? ` · ${esc(f.acao_visual)}` : ''}</span></span></div>`).join('')}</div>
+            <span class="fala-acao">${esc(f.emocao || '')}${['aguda', 'grave'].includes(f.tom_voz) ? ` · voz ${esc(f.tom_voz)}` : ''}${f.acao_visual ? ` · ${esc(f.acao_visual)}` : ''}</span></span></div>`).join('')}</div>
       </div>`).join('')}
     <div class="grade grade-2 secao">
       <div class="cartao"><span class="sobre">Fim do episódio</span>
@@ -1243,7 +1252,10 @@ async function abaPublicar(corpo, d) {
   const videos = d.arquivos.filter((a) => a.tipo === 'video');
   const imagens = d.arquivos.filter((a) => a.tipo !== 'video');
   const p = d.publicacao;
-  const formatos = videos.map((v) => v.nome.replace('.mp4', ''));
+  const cfg = await api('/ajustes');
+  const seriado = d.serie || d.serie_id || ['novelinha', 'novela', 'série', 'serie'].includes(d.formato);
+  const formatos = videos.map((v) => v.nome.replace('.mp4', ''))
+    .filter(f => f !== 'completo' && !seriado && cfg.canal.destinos.avulso.youtube);
   corpo.innerHTML = `
     <section class="cartao">
       <div class="cartao-topo"><h2>Vídeos</h2><span class="dica">pasta <code>${esc(d.pasta)}</code></span></div>
@@ -1267,6 +1279,7 @@ async function abaPublicar(corpo, d) {
       <section class="cartao">
         <h2 style="margin-bottom:6px">Enviar para o YouTube</h2>
         <p class="dica" style="margin:0 0 14px">Sobe como <b>privado</b> por padrão: você confere no YouTube Studio e publica com um clique.</p>
+        ${formatos.length ? '' : '<p class="dica">YouTube indisponível para este conteúdo. Consulte Ajustes › Canal.</p>'}
         ${formatos.map((f) => {
           const t = d.publicando.find((x) => x.chave === `publicar-${d.id}-${f}`) || {};
           const pub = d.publicados.find((x) => x.formato === f);
@@ -1312,7 +1325,7 @@ async function carregarPedidos(d, formatos) {
       <select id="ped-formato" style="width:auto">${formatos.map((f) => `<option value="${f}">${NOME_CURTO[f] || f}</option>`).join('')}</select>
       <select id="ped-priv" style="width:auto"><option value="private">Privado</option><option value="unlisted">Não listado</option><option value="public">Público</option></select>
       <input type="datetime-local" id="ped-quando" style="width:auto" title="Opcional: o YouTube publica sozinho nessa hora">
-      <button class="btn p" data-acao="pub-pedir">${ic('mais', 'p')}Pedir publicação</button>
+      <button class="btn p" data-acao="pub-pedir" ${formatos.length ? '' : 'disabled'}>${ic('mais', 'p')}Pedir publicação</button>
     </div>`;
 }
 ACOES['pub-pedir'] = async (b) => {
@@ -2171,6 +2184,11 @@ function desenharAjustes() {
         <div class="acoes" id="c-dias">${dias.map(([k, n]) => `<label class="tag" style="height:30px;padding:0 12px;cursor:pointer"><input type="checkbox" value="${k}" ${c.dias_longo.includes(k) ? 'checked' : ''} style="width:auto;min-height:0;margin:0 4px 0 0">${n}</label>`).join('')}</div></div>
       <div style="margin:6px 0 18px">${interruptor('c-criancas', 'Feito para crianças (YouTube Kids)', c.feito_para_criancas)}
         <p class="dica" style="margin:6px 0 0">Deixe desligado: o canal é para 10–16 anos. Ligado, o YouTube corta comentários e anúncios personalizados.</p></div>
+      <h3>Destinos de publicação</h3>
+      <table><thead><tr><th>História</th><th>YouTube</th><th>TikTok</th><th>Instagram Reels</th></tr></thead><tbody>
+      ${['avulso', 'serie'].map(g => `<tr><th>${g === 'serie' ? 'Séries e novelas' : 'Avulsas'}</th>${['youtube', 'tiktok', 'instagram'].map(r =>
+        `<td><input type="checkbox" aria-label="${g} — ${r}" id="dest-${g}-${r}" ${g === 'serie' && r === 'youtube' ? 'disabled' : c.destinos[g][r] ? 'checked' : ''}></td>`).join('')}</tr>`).join('')}</tbody></table>
+      <p class="dica">Séries e novelas são exclusivas de TikTok e Reels. O TikTok recebe rascunhos. A integração do Instagram está pendente.</p>
       ${salvarAj('canal')}
     </section>`;
     return;
@@ -2246,6 +2264,8 @@ ACOES['salvar-ajuste'] = async (b) => {
       nome: $('#c-nome').value.trim(), publico: $('#c-publico').value.trim(),
       horario_short: $('#c-short').value, hora_longo: $('#c-longo').value,
       fila_minima_dias: Number($('#c-fila').value) || 7,
+      destinos: Object.fromEntries(['avulso', 'serie'].map(g => [g, Object.fromEntries(
+        ['youtube', 'tiktok', 'instagram'].map(r => [r, $(`#dest-${g}-${r}`).checked]))])),
       dias_longo: $$('#c-dias input:checked').map((i) => i.value),
       feito_para_criancas: $('#c-criancas').checked,
     } };
@@ -2570,8 +2590,9 @@ function tocadorArte(caixa, info, estado) {
   let cabecaAtual = '';
   let olhosHtml = '';
   let piscarHtml = null;
+  let bocaHtml = '';
   // mesmo ritmo do vídeo (render.piscando): cada personagem pisca no seu tempo
-  const deslocaPisca = ([...info.nome].reduce((t, c) => t + c.charCodeAt(0), 0) % 10) * 0.37;
+  const deslocaPisca = ([...info.nome].reduce((t, c) => t + c.codePointAt(0), 0) % 10) * 0.37;
   const regrasRosto = (VETOR.catalogo.animacao || {}).rosto;
   const inicio = performance.now();
   let rodando = true;
@@ -2602,16 +2623,18 @@ function tocadorArte(caixa, info, estado) {
     }
     const bocas = ['A', 'E', 'M', 'O', 'E', 'A', 'X', 'E'];
     const boca = estado.falando ? bocas[Math.floor(s * 11) % bocas.length] : 'X';
-    const chave = a.cabeca_por[`${estado.expressao}|${boca}`] || a.cabeca_por['neutro|X'];
+    const chaveBoca = `${estado.expressao}|${boca}`;
+    const chave = a.cabeca_por[chaveBoca] || a.cabeca_por['neutro|X'];
     if (chave !== cabecaAtual) {
       cabecaAtual = chave;
       alvoCabeca.innerHTML = a.cabecas[chave] || '';
       alvoCabecaArrasto.innerHTML = alvoCabeca.innerHTML;   // o arrasto leva a mesma cabeça
       olhosHtml = '';                    // a cabeça nova vem sem as pupilas deslocadas
       piscarHtml = null;
+      bocaHtml = '';
     }
     // piscando, o olho fechado é pintado por cima da arte e a pupila sai de cena
-    const piscando = (s + deslocaPisca) % 3.7 < 0.13;
+    const piscando = ((agora - inicio) / 1000 + deslocaPisca) % 3.7 < 0.13;
     const olhar = rostoDe(pose, regrasRosto).olhar;
     const html = piscando ? '' : olhosArte((a.olhos || {})[chave], olhar, regrasRosto);
     const fechado = piscando ? ((a.piscar || {})[chave] || '') : '';
@@ -2622,6 +2645,14 @@ function tocadorArte(caixa, info, estado) {
       if (alvoOlhos) alvoOlhos.innerHTML = html;
       const alvoPiscar = alvoCabeca.querySelector('[data-piscar]');
       if (alvoPiscar) alvoPiscar.innerHTML = fechado;
+      alvoCabecaArrasto.innerHTML = alvoCabeca.innerHTML;
+    }
+    const desenhoBoca = estado.falando ? a.bocas?.[chaveBoca] || '' : '';
+    if (desenhoBoca !== bocaHtml) {
+      bocaHtml = desenhoBoca;
+      const alvoBoca = alvoCabeca.querySelector('[data-boca-arte]');
+      if (alvoBoca) alvoBoca.innerHTML = desenhoBoca;
+      alvoCabecaArrasto.innerHTML = alvoCabeca.innerHTML;
     }
     requestAnimationFrame(quadro);
   };

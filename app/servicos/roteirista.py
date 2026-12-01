@@ -19,7 +19,7 @@ from pathlib import Path
 from typing import Any
 
 from .. import config
-from . import marcas, serie
+from . import elenco_audio, marcas, pilares, serie
 
 CENARIOS_VALIDOS = ["sala-de-aula", "corredor-escola", "recreio", "rua", "casa", "quarto", "praca"]
 EMOCOES = ["neutro", "feliz", "panico", "surpresa", "triste", "bravo", "empolgado"]
@@ -33,6 +33,10 @@ MAX_PALAVRAS_FALA = 14
 
 class ErroRoteiro(RuntimeError):
     pass
+
+
+class RoteiroReprovado(ErroRoteiro):
+    """O provedor respondeu, mas a conferência do roteiro reprovou a resposta."""
 
 
 # --------------------------------------------------------------------------- #
@@ -70,6 +74,9 @@ REGRAS DO CANAL (obrigatórias)
 - A escalada é por DIAS: marque "capitulo": "DIA 1", "DIA 2"… nas cenas, e faça
   cada dia acontecer num lugar maior (quarto → casa → rua → cidade).
 - Cada fala tem no máximo 14 palavras: é o teto da legenda na tela.
+- Quando o enredo altera a voz, marque "tom_voz" como "aguda" ou "grave" em cada
+  fala afetada. Omita o campo quando volta ao normal. Toque de campainha é efeito
+  sonoro. Se ela disser palavras, escreva a fala da campainha como personagem.
 - Toda fala tem uma ação física visível no campo "acao_visual" (em INGLÊS, até
   12 palavras): "eating a banana", "pointing at the door", "falling backwards".
   Se o personagem come uma banana, ele aparece COMENDO a banana, não só falando.
@@ -88,7 +95,7 @@ Responda SOMENTE com um JSON válido, sem comentário e sem texto fora do JSON:
 {
   "titulo": "E se ... ?",
   "titulo_feed": "a SITUAÇÃO em uma frase, sem começar com 'E se'",
-  "pilar": "Escola|Família|Jogo|Brasil|Sátira",
+  "pilar": "<repita o PILAR escolhido>",
   "mascote": "Bolinha",
   "hud_rotulo": "PALAVRA CURTA EM MAIÚSCULA que conte o progresso",
   "quadro0": {"texto": "TÍTULO CURTO EM MAIÚSCULA", "personagem": "<nome>",
@@ -112,6 +119,7 @@ Responda SOMENTE com um JSON válido, sem comentário e sem texto fora do JSON:
                        "x": 0.4, "y": 0.8, "x_final": 0.65, "y_final": 0.9}],
      "falas": [{"personagem": "<nome>", "texto": "fala curta",
                 "emocao": "<emoção>",
+                "tom_voz": "<normal|aguda|grave; use quando o enredo muda a voz nesta fala>",
                 "acao_visual": "o que o corpo faz, em INGLÊS: eating a banana",
                 "objeto": "<opcional: id do objeto na mão: {OBJETOS} ou um de novos_objetos>",
                 "efeito": "<opcional: {EFEITOS}>"}],
@@ -126,7 +134,9 @@ Responda SOMENTE com um JSON válido, sem comentário e sem texto fora do JSON:
   "comentario_fixado": "pergunta para fixar nos comentários, que obriga a escolher um lado",
   "titulos_teste": ["3 títulos para o teste A/B do YouTube, até 50 caracteres, sem #: o titulo_feed, um que começa com 'E se' e um com UMA palavra em MAIÚSCULA"],
   "gancho": "Próximo: e se ...?",
-  "capas": [{"texto": "ATÉ 4 PALAVRAS", "personagem": "<nome>"}],
+  "capas": [{"texto": "ATÉ 4 PALAVRAS SOBRE O ACONTECIMENTO", "cena": 1, "personagem": "<nome na cena>",
+             "coadjuvante": "<opcional: outro da cena que explica a piada>",
+             "objeto": "<opcional: id de objeto da cena, quando for o foco>"}],
   "hashtags": ["#animação", "#escola", "#humor"],
   "novos_personagens": [
     {"nome": "<nome novo>", "papel": "<papel curto>",
@@ -238,6 +248,15 @@ def _bloco_serie(novelinha: dict[str, Any]) -> str:
     return "\n".join(linhas) + "\n"
 
 
+ORIGINALIDADE = (
+    "Compare a premissa com os episódios anteriores. Dê ao protagonista uma escolha "
+    "que só faz sentido sob a regra deste episódio. Mostre uma consequência visível "
+    "dessa escolha e use-a na piada final. Se bastar trocar nomes, objeto ou cenário "
+    "para contar uma história anterior, mude o conflito e o desfecho. "
+    "Pode reutilizar elenco, cenários e gestos."
+)
+
+
 def montar_prompt(tema: str, personagens: list[dict[str, Any]], *,
                   pilar: str = "Escola", cenas: int = 5, tipo: str = "short",
                   anteriores: list[str] | None = None,
@@ -266,12 +285,13 @@ def montar_prompt(tema: str, personagens: list[dict[str, Any]], *,
 
     pedido = tema.strip() or "Escolha você um tema bom, no pilar indicado."
     extra = REGRAS_SATIRA if pilar.lower().startswith("sátira") or pilar.lower().startswith("satira") else ""
+    orientacao = pilares.SATIRAS.get(pilar, "")
     return (
         f"Você é o roteirista do canal de desenho animado \"E Se Fosse?\".\n\n"
         f"{REGRAS}\n{extra}\n"
         f"ELENCO DISPONÍVEL (use só estes nomes):\n{_ficha_elenco(personagens)}\n"
-        f"{historico}\n\n"
-        f"PILAR: {pilar}\nTEMA: {pedido}\n\n{forma}\n\n"
+        f"{historico}\n{ORIGINALIDADE}\n\n"
+        f"PILAR: {pilar}\n{orientacao}\nTEMA: {pedido}\n\n{forma}\n\n"
         + (_bloco_serie(novelinha) + "\n" if novelinha else "")
         + "Antes de entregar, releia o episódio como uma sequência de causa e consequência. "
         "Mostre o desejo do protagonista no gancho. Cada tentativa muda a situação seguinte. "
@@ -561,6 +581,9 @@ def conferir(roteiro: dict, nomes_validos: set[str]) -> dict[str, Any]:
             sem_acao += not acao
             limpa = {"personagem": nome, "texto": texto,
                      "emocao": fala.get("emocao", "neutro")}
+            tom = elenco_audio.tom_da_fala(fala.get("tom_voz"))
+            if tom != "normal":
+                limpa["tom_voz"] = tom
             if acao:
                 limpa["acao_visual"] = acao
             for extra in ("objeto", "efeito"):          # já conferidos acima (biblioteca)
@@ -606,7 +629,7 @@ def conferir(roteiro: dict, nomes_validos: set[str]) -> dict[str, Any]:
         avisos.append("sem pergunta ao público")
     if not roteiro.get("gancho"):
         avisos.append("sem gancho do próximo")
-    roteiro.setdefault("capas", [{"texto": roteiro["titulo"].upper()[:28]}])
+    roteiro.setdefault("capas", [{"texto": roteiro["titulo"]}])
     if not roteiro.get("titulo_feed"):
         roteiro["titulo_feed"] = roteiro["titulo"]
         avisos.append("sem titulo_feed: usei o título de marca")
@@ -693,11 +716,13 @@ async def escrever(tema: str, personagens: list[dict[str, Any]], *, pilar: str =
                            tipo=tipo, anteriores=anteriores, novelinha=novelinha)
     nomes = {p["nome"] for p in personagens}
     ultimo = ""
+    reprovado = False
     for n in range(tentativas):
         try:
             roteiro = await _pedir(prompt)
         except ErroRoteiro as erro:
             ultimo = str(erro)
+            reprovado = False
             continue
         # os personagens que a história inventou passam a valer na conferência
         inventados = novos_personagens(roteiro, nomes)
@@ -715,11 +740,14 @@ async def escrever(tema: str, personagens: list[dict[str, Any]], *, pilar: str =
             prompt += "\n\nReescreva as falas longas mantendo frases completas e a piada. " + "; ".join(cortes)
             continue
         if rel["ok"]:
+            roteiro["pilar"] = pilar
             roteiro["_revisao"] = rel
             return roteiro
         ultimo = "; ".join(rel["erros"])
+        reprovado = True
         prompt += f"\n\nA tentativa anterior foi recusada por: {ultimo}. Corrija e reenvie."
-    raise ErroRoteiro(f"Não consegui um roteiro válido: {ultimo}")
+    erro_final = RoteiroReprovado if reprovado else ErroRoteiro
+    raise erro_final(f"Não consegui um roteiro válido: {ultimo}")
 
 
 async def planejar_serie(tema: str, personagens: list[dict[str, Any]], *, pilar: str = "Escola",
@@ -728,13 +756,14 @@ async def planejar_serie(tema: str, personagens: list[dict[str, Any]], *, pilar:
     """A bíblia da novelinha: até cinco episódios em que um paga o gancho do outro."""
     pedido = tema.strip() or "Escolha você uma história boa, no pilar indicado."
     historico = ("\nJá existem: " + "; ".join(anteriores[:12])) if anteriores else ""
+    orientacao = pilares.SATIRAS.get(pilar, "")
     prompt = (
         f"Você é o roteirista do canal de desenho animado \"E Se Fosse?\".{historico}\n\n"
         f"Vai nascer uma NOVELINHA de {episodios} episódios curtos (Shorts de 40 a 55 s), "
         f"pilar {pilar}. Cada episódio fecha a própria piada, mas termina na pergunta que só "
         f"o seguinte responde: é isso que faz quem assistiu voltar amanhã.\n\n"
         f"{REGRAS}\n\nELENCO DISPONÍVEL (use só estes nomes):\n{_ficha_elenco(personagens)}\n\n"
-        f"TEMA: {pedido}\n\n"
+        f"{orientacao}\n{ORIGINALIDADE}\nTEMA: {pedido}\n\n"
         "REGRAS DA NOVELINHA\n"
         "- A série tem uma premissa que cabe em uma frase e um lugar que cresce a cada dia.\n"
         "- Cada episódio sobe um degrau: o problema do anterior vira o começo do seguinte.\n"
@@ -754,7 +783,9 @@ async def sugerir_temas(personagens: list[dict[str, Any]], pilar: str = "Escola"
     historico = ("\nJá existem: " + "; ".join(anteriores[:12])) if anteriores else ""
     prompt = (
         f"Canal de desenho de humor para 10 a 16 anos, pilar {pilar}.\n"
+        f"{pilares.SATIRAS.get(pilar, '')}\n"
         f"Elenco: {', '.join(p['nome'] for p in personagens)}.{historico}\n\n"
+        f"{ORIGINALIDADE} Cada sugestão deve explorar um conflito diferente.\n"
         f"Dê {quantos} temas novos no formato \"E se ...?\", ligados à vida de quem assiste "
         f"(escola, família, jogos, Brasil). Sem marca registrada.\n"
         f"Responda só um JSON: {{\"temas\": [\"E se ...?\"]}}")

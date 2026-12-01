@@ -48,10 +48,57 @@ def _elenco() -> list[dict]:
         return [dict(p) for p in con.execute("SELECT * FROM personagem").fetchall()]
 
 
-def _anteriores() -> list[str]:
+def _resumo_historia(titulo: str, dados: dict, tema: str = "") -> str:
+    partes = [titulo]
+    if tema and tema != titulo:
+        partes.append(tema[:180])
+    cenas = [c for c in (dados.get("cenas") or []) if isinstance(c, dict)]
+    if cenas:
+        for rotulo, cena in (("Gancho", cenas[0]), ("Última cena", cenas[-1])):
+            descricao = cena.get("descricao_visual") or cena.get("descricao")
+            if isinstance(descricao, str) and descricao.strip():
+                partes.append(f"{rotulo}: {descricao[:180]}")
+        falas = [f.get("texto") for f in (cenas[-1].get("falas") or [])
+                 if isinstance(f, dict) and isinstance(f.get("texto"), str)]
+        if falas:
+            partes.append("Diálogo final: " + " / ".join(falas[-2:])[:240])
+    return " — ".join(partes)
+
+
+def _anteriores(excluir: int = 0, tema: str = "") -> list[str]:
     with banco.conectar() as con:
-        return [r["titulo"] for r in con.execute(
-            "SELECT titulo FROM episodio ORDER BY id DESC LIMIT 20").fetchall()]
+        linhas = con.execute(
+            "SELECT e.id,e.titulo,e.tema,COALESCE(r.roteiro,e.roteiro) FROM episodio e "
+            "LEFT JOIN episodio_roteiro r ON r.episodio_id=e.id ORDER BY e.id DESC").fetchall()
+    historias = {}
+    ignorados = set()
+
+    def registrar(titulo, dados, assunto="", ignorar=False):
+        if not isinstance(dados, dict):
+            return
+        nome = str(dados.get("titulo") or titulo).strip()
+        chave = _resumo_historia(nome, dados).casefold()
+        if ignorar:
+            ignorados.add(chave)
+        elif nome:
+            historias.setdefault(chave, _resumo_historia(nome, dados, assunto))
+
+    for eid, titulo, assunto, roteiro in linhas:
+        try:
+            dados = json.loads(roteiro or "{}")
+        except ValueError:
+            dados = {}
+        registrar(titulo, dados, assunto, eid == excluir)
+    for arquivo in sorted(config.EPISODIOS.glob("*/roteiro.json")):
+        try:
+            dados = json.loads(arquivo.read_text("utf-8-sig"))
+        except (OSError, ValueError):
+            continue
+        registrar("", dados)
+    termos = {t for t in produtor.apelido(tema).split("-") if len(t) > 3}
+    resumos = [texto for chave, texto in historias.items() if chave not in ignorados]
+    return sorted(resumos, key=lambda texto: len(
+        termos.intersection(produtor.apelido(texto).split("-"))), reverse=True)
 
 
 def formato_efetivo(ep: dict[str, Any], roteiro: dict[str, Any] | None = None) -> str:
@@ -276,7 +323,7 @@ async def _produzir_episodio(t: Trabalho, episodio_id: int, *,
         roteiro = await roteirista.escrever(
             tema, personagens, pilar=ep["pilar"] or "Escola",
             cenas=14 if longo else 5, tipo="longo" if longo else "short",
-            anteriores=_anteriores(), novelinha=novelinha)
+            anteriores=_anteriores(episodio_id, tema), novelinha=novelinha)
         rel = roteiro.pop("_revisao", {})
         fila.terminar(t, "roteiro",
                       f"“{roteiro['titulo']}” · {len(roteiro['cenas'])} cenas · "

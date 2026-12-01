@@ -176,18 +176,19 @@ def tomadas_da_cena(cena: dict[str, Any], inicio: float, fim: float,
       metade é o plano médio, para quem assiste ver a reação dos outros.
     - Batida de reação (ninguém falando) ganha close em quem vai reagir: é a cara
       que segura a piada antes da fala seguinte.
-    - Cena encenada (andar, objeto cruzando) não fecha no rosto: o corpo é a piada.
-      Ela alterna médio e aberto com zoom diferente, o que também conta como troca.
+    - Na cena encenada, intercala a expressão de quem fala com o plano da ação.
     """
     reacoes = reacoes or []
     marcos = sorted({inicio, fim}
                     | {fa["inicio"] for fa in falas if inicio < fa["inicio"] < fim}
-                    | {r["inicio"] for r in reacoes if inicio < r["inicio"] < fim})
+                    | {fa["fim"] for fa in falas if inicio < fa["fim"] < fim}
+                    | {r["inicio"] for r in reacoes if inicio < r["inicio"] < fim}
+                    | {r["fim"] for r in reacoes if inicio < r["fim"] < fim})
     trechos: list[tuple[float, float, dict | None, dict | None]] = []
     for a, b in zip(marcos, marcos[1:]):
         if b - a < 0.05:
             continue
-        falante = next((fa for fa in falas if fa["inicio"] <= a + 0.01 < fa["fim"] + 0.3), None)
+        falante = next((fa for fa in falas if fa["inicio"] <= a + 0.01 < fa["fim"]), None)
         reacao = next((r for r in reacoes if r["inicio"] <= a + 0.01 < r["fim"]), None)
         if reacao is not None:
             falante = None          # ninguém está falando: o plano é da cara de quem ouve
@@ -204,23 +205,34 @@ def tomadas_da_cena(cena: dict[str, Any], inicio: float, fim: float,
         else:
             juntos.append([x, y, fa, re])
 
+    presentes = {p.get("nome") if isinstance(p, dict) else p for p in cena.get("personagens", [])}
+    # Preserve o plano de conjunto enquanto alguém atravessa o quadro.
+    travessias = [a for a in cena.get("acoes", []) if isinstance(a, dict)
+                  and (a.get("dx") or a.get("dy"))]
+    for obj in cena.get("objetos_cena", []):
+        if isinstance(obj, dict) and any(
+            eixo + "_final" in obj and obj[eixo + "_final"] != obj.get(eixo)
+            for eixo in ("x", "y")
+        ):
+            travessias.append(obj)
     primeiro = cena.get("camera", "medio")
     tomadas: list[Tomada] = []
     k_por_fala: dict[int, int] = {}
     for k, (x, y, fa, re) in enumerate(juntos):
         foco = None
-        if re is not None:
+        if any(x < inicio + a.get("fim", 1) * (fim - inicio)
+               and y > inicio + a.get("inicio", 0) * (fim - inicio) for a in travessias):
+            tipo = "aberto"
+        elif re is not None:
             tipo = "fala"
             foco = re.get("personagem") if n_personagens > 1 else None
         elif k == 0 and primeiro in ("aberto", "medio") and fa is None:
             tipo = primeiro
-        elif encenada:
-            tipo = "aberto" if k % 3 == 2 else "medio"
-        elif fa is not None:
+        elif fa is not None and (not presentes or fa["personagem"] in presentes):
             j = k_por_fala.get(id(fa), 0)
             k_por_fala[id(fa)] = j + 1
             # a 1ª tomada de cada fala é o close; depois alterna médio e close
-            tipo = "fala" if j % 2 == 0 else "medio"
+            tipo = "fala" if j % 2 == 0 else ("aberto" if encenada else "medio")
             if tipo == "fala" and n_personagens > 1:
                 foco = fa["personagem"]
         else:

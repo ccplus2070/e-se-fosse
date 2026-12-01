@@ -43,6 +43,30 @@ def _blob(rot: np.ndarray, k: int) -> tuple[float, float, float, float, int]:
             float(xs.max() - xs.min() + 1), float(ys.max() - ys.min() + 1), int(ys.size))
 
 
+def _palpebra(im: np.ndarray, ys: np.ndarray, xs: np.ndarray, escala: float, janela: np.ndarray) -> str:
+    """Cobre o interior do olho pelo contorno da área branca, preservando armação e cílios."""
+    r, g, b = (im[..., i].astype(int) for i in range(3))
+    pele = janela & (im[..., 3] > 200) & (r >= 135) & (r - b >= 20) & (g - b >= 6)
+    if not pele.any():
+        return ""
+    cor = _rgb(np.median(im[..., :3][pele], axis=0))
+    inicio, fim = int(ys.min()), int(ys.max())
+    faixas = [(int(xs[ys == y].min()), int(xs[ys == y].max()) + 1, y)
+              for y in range(inicio, fim + 1) if (ys == y).any()]
+    esquerda = [(x0, y) for x0, _, y in faixas]
+    direita = [(x1, y + 1) for _, x1, y in reversed(faixas)]
+    pontos = " ".join(f"{x * escala:.2f},{y * escala:.2f}" for x, y in esquerda + direita)
+    x0, x1, y = max(faixas, key=lambda linha: linha[1] - linha[0])
+    margem = (x1 - x0) * 0.10
+    meio = (x0 + x1) / 2
+    return (f'<g data-palpebra-arte=""><polygon points="{pontos}" fill="{cor}"/>'
+            f'<path d="M{(x0 + margem) * escala:.2f} {y * escala:.2f} '
+            f'Q{meio * escala:.2f} {(y + (fim - inicio) * 0.35) * escala:.2f} '
+            f'{(x1 - margem) * escala:.2f} {y * escala:.2f}" '
+            f'fill="none" stroke="#211917" stroke-width="{max(1, (x1 - x0) * escala * 0.06):.2f}" '
+            'stroke-linecap="round"/></g>')
+
+
 def achar(svg: str, w: float, h: float) -> list[dict] | None:
     """Olhos da cabeça: [{x, y, r, px, py, pr, branco, pupila}] (coordenadas da arte)."""
     from .arte import rotular
@@ -65,13 +89,13 @@ def achar(svg: str, w: float, h: float) -> list[dict] | None:
     candidatos = []
     for k in range(1, n + 1):
         cx, cy, lw, lh, area = _blob(rot, k)
-        if not (0.0015 * area_cabeca <= area <= 0.05 * area_cabeca):
-            continue                                    # sujeira, brilho ou boca inteira
+        if not (0.0015 * area_cabeca <= area <= 0.11 * area_cabeca):
+            continue                                    # inclui olhos grandes atrás de óculos
         if area / max(1.0, lw * lh) < 0.55:             # tem que ser redondo
             continue
         if not (0.45 <= lw / max(1.0, lh) <= 2.2):
             continue
-        if cy > topo + 0.62 * altura:                   # olho fica na metade de cima
+        if cy > topo + 0.66 * altura:                   # o boné pode ocupar o topo
             continue
         candidatos.append({"k": k, "x": cx, "y": cy, "r": (lw + lh) / 4.0, "area": area})
 
@@ -83,7 +107,7 @@ def achar(svg: str, w: float, h: float) -> list[dict] | None:
                 continue
             if abs(um["y"] - outro["y"]) > 0.10 * altura:           # um acima do outro
                 continue
-            if abs((um["x"] + outro["x"]) / 2 - centro_x) > 0.22 * (xs.max() - xs.min()):
+            if abs((um["x"] + outro["x"]) / 2 - centro_x) > 0.28 * (xs.max() - xs.min()):
                 continue                                            # fora do meio do rosto
             if abs(um["x"] - outro["x"]) < 0.9 * (um["r"] + outro["r"]):
                 continue
@@ -138,5 +162,5 @@ def achar(svg: str, w: float, h: float) -> list[dict] | None:
                       "r": round(olho["r"] * escala, 2), "branco": _rgb(cor_branco),
                       "px": round(pupila[0] * escala, 2), "py": round(pupila[1] * escala, 2),
                       "pr": round(raio * escala, 2), "tampa": round(raio_tampa * escala, 2),
-                      "pupila": _rgb(cor_pupila)})
+                      "pupila": _rgb(cor_pupila), "palpebra": _palpebra(im, ys, xs, escala, janela)})
     return saida

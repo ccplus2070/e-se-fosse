@@ -37,8 +37,12 @@ def _pasta(eid: int) -> Path:
     return pasta
 
 
-def _video(eid: int, formato: str) -> Path:
-    video = _pasta(eid) / "saida" / f"{formato}.mp4"
+def _video(eid: int, formato: str, rede: str = "youtube") -> Path:
+    from ..painel_api import _episodio
+    from . import destinos
+    pasta = _pasta(eid)
+    destinos.conferir(rede, formato, pasta, _episodio(eid))
+    video = pasta / "saida" / f"{formato}.mp4"
     if not video.exists():
         raise ErroEstudio(400, "SEM_VIDEO", f"Este episódio não tem o vídeo {formato}.",
                           "Produza o formato pedido (longo precisa de roteiro com 10+ cenas; "

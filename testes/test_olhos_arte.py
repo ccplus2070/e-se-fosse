@@ -68,6 +68,13 @@ def test_cabeca_sem_olhos_nao_inventa_olho():
     assert olhos.achar(sem_olhos, 120.0, 120.0) is None
 
 
+def test_olhos_grandes_com_armacao_preservam_o_contorno():
+    arte = CABECA.replace('r="7" fill="#ffffff"', 'r="15" fill="#ffffff" stroke="black" stroke-width="2"')
+    achados = olhos.achar(arte, 120.0, 120.0)
+    assert achados and len(achados) == 2
+    assert all(o["palpebra"] and o["r"] > 11 for o in achados)
+
+
 def test_so_um_olho_tambem_nao_serve():
     um_olho = CABECA.replace('<circle cx="78" cy="50" r="7" fill="#ffffff"/>', "")
 
@@ -198,13 +205,10 @@ def test_piscar_cobre_o_branco_com_a_pele_e_desenha_a_palpebra():
 
     texto = boneco_arte.piscar_na_cabeca(cabeca, "rgb(236, 201, 160)")
 
-    assert texto.count("<circle") == 2 and texto.count("<path") == 2
-    assert 'fill="rgb(236, 201, 160)"' in texto
+    assert texto.count("<polygon") == 2 and texto.count("<path") == 2
+    assert 'fill="#ecc9a0"' in texto
     for o in cabeca["olhos"]:
-        assert f'stroke="{o["pupila"]}"' in texto
-    raios = [float(x) for x in re.findall(r'r="([\d.]+)"', texto)]
-    for raio, o in zip(raios, cabeca["olhos"]):
-        assert o["r"] - 0.4 <= raio <= o["r"]          # cobre o branco, não passa do traço
+        assert o["palpebra"] in texto
 
 
 def test_arte_sem_olhos_nao_pisca():
@@ -217,11 +221,13 @@ def test_svg_da_arte_piscando_troca_a_pupila_pela_palpebra(tmp_path, monkeypatch
     boneco = _boneco_falso(tmp_path, "teste-pisca")
     pose = movimentos.pose("apontar", 0.56)
 
-    aberto = boneco_arte.svg(boneco, pose)
-    fechado = boneco_arte.svg(boneco, pose, piscando=True)
+    aberto = boneco_arte.svg(boneco, pose, boca="A")
+    fechado = boneco_arte.svg(boneco, pose, boca="A", piscando=True)
 
-    assert fechado.count("<circle") == aberto.count("<circle") - 4 + 2   # sem pupila, com 2 tampas
+    assert fechado.count("<circle") == aberto.count("<circle") - 4       # sem pupilas móveis
     assert fechado.count("<path") == aberto.count("<path") + 2           # 2 pálpebras
+    boca = re.search(r'<g data-boca-falada=.*?</g></g>', aberto)
+    assert boca and boca.group() in fechado
 
 
 def test_painel_recebe_o_olho_fechado(tmp_path, monkeypatch):

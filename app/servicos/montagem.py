@@ -490,6 +490,28 @@ def duracao_wav(caminho: Path) -> float:
         return f.getnframes() / f.getframerate()
 
 
+def alterar_tom_wav(origem: Path, destino: Path, semitons: int) -> Path:
+    """Muda a altura da voz e preserva o número de amostras da fala."""
+    with wave.open(str(origem), "rb") as wav:
+        taxa, amostras = wav.getframerate(), wav.getnframes()
+    fator = 2 ** (semitons / 12)
+    exe = ffmpeg()
+    filtros = _rodar_ffmpeg([exe, "-hide_banner", "-filters"], tempo=30,
+                            check=True, capture_output=True, text=True).stdout
+    if any(linha.split()[1:2] == ["rubberband"] for linha in filtros.splitlines()):
+        efeito = f"rubberband=pitch={fator:.8f}:formant=shifted"
+    else:
+        taxa_intermediaria = round(taxa * fator)
+        efeito = f"asetrate={taxa_intermediaria},aresample={taxa},atempo={taxa / taxa_intermediaria:.8f}"
+    with tempfile.TemporaryDirectory(dir=destino.parent) as tmp:
+        novo = Path(tmp) / "voz.wav"
+        _rodar_ffmpeg([exe, "-y", "-loglevel", "error", "-i", str(origem),
+                       "-af", f"{efeito},apad,atrim=end_sample={amostras}", "-ar", str(taxa),
+                       "-c:a", "pcm_s16le", str(novo)], tempo=60, check=True)
+        novo.replace(destino)
+    return destino
+
+
 class Mixer:
     """Mistura tudo numa trilha só, posicionando cada som no tempo certo."""
 
@@ -609,6 +631,17 @@ def _erro_do_ffmpeg(erros: Any) -> str:
 
 def montar_video(quadros: Iterable[Image.Image], audio: Path, destino: Path,
                  fps: int = FPS, tempo: int = TEMPO_FFMPEG) -> Path:
+    """Só substitui o vídeo publicado na pasta de saída depois de concluir o render."""
+    destino.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=destino.parent, prefix=".render-") as tmp:
+        parcial = Path(tmp) / destino.name
+        _codificar_video(quadros, audio, parcial, fps, tempo)
+        parcial.replace(destino)
+    return destino
+
+
+def _codificar_video(quadros: Iterable[Image.Image], audio: Path, destino: Path,
+                     fps: int, tempo: int) -> None:
     """Escreve os quadros direto no ffmpeg, sem salvar PNG no disco.
 
     Aceita um gerador: cada quadro é composto e enviado na hora, então a
@@ -619,7 +652,6 @@ def montar_video(quadros: Iterable[Image.Image], audio: Path, destino: Path,
     falha vira RuntimeError com a última linha do ffmpeg, e o arquivo pela
     metade é apagado, para a galeria não publicar um vídeo quebrado.
     """
-    destino.parent.mkdir(parents=True, exist_ok=True)
     fluxo = iter(quadros)
     primeiro = next(fluxo)
     larg, alt = primeiro.size
@@ -663,7 +695,6 @@ def montar_video(quadros: Iterable[Image.Image], audio: Path, destino: Path,
         if proc.returncode != 0:
             destino.unlink(missing_ok=True)
             raise RuntimeError(_mensagem(estourou, tempo, erros, destino))
-    return destino
 
 
 def _mensagem(estourou: dict[str, bool], tempo: int, erros: Any, destino: Path) -> str:
@@ -769,6 +800,16 @@ def _linha_da_lista(caminho: Path) -> str:
 
 
 def montar_completo(videos: list[Path], destino: Path, tempo: int = TEMPO_FFMPEG) -> Path:
+    """Só substitui o compilado da série depois de concluir a montagem."""
+    destino.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=destino.parent, prefix=".render-") as tmp:
+        parcial = Path(tmp) / destino.name
+        _codificar_completo(videos, parcial, tempo)
+        parcial.replace(destino)
+    return destino
+
+
+def _codificar_completo(videos: list[Path], destino: Path, tempo: int) -> None:
     """Junta os Shorts da novelinha num vídeo só, na ordem dada.
 
     Copia os streams quando todos os episódios têm a mesma assinatura de vídeo
@@ -788,7 +829,6 @@ def montar_completo(videos: list[Path], destino: Path, tempo: int = TEMPO_FFMPEG
     if faltam:
         raise RuntimeError(f"falta o vídeo de {len(faltam)} episódio(s): {', '.join(faltam)}")
 
-    destino.parent.mkdir(parents=True, exist_ok=True)
     descricoes = [descricao_video(v) for v in videos]
     primeiro = next((d for d in descricoes if d), None)
     # Compara a assinatura do formato (tamanho, fps, codec, perfil, pixel e
@@ -828,4 +868,3 @@ def montar_completo(videos: list[Path], destino: Path, tempo: int = TEMPO_FFMPEG
             raise RuntimeError(f"ffmpeg falhou ao juntar a novelinha ({destino.name}){detalhe}")
     finally:
         Path(lista.name).unlink(missing_ok=True)
-    return destino

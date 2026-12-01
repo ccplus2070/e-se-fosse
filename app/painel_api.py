@@ -318,8 +318,11 @@ async def publicar_episodio(eid: int, p: PedidoPublicar, request: Request) -> di
         raise ErroEstudio(403, "PUBLICAR_POR_PEDIDO",
                           "O agente só publica por pedido aprovado pelo Julio.",
                           "Use POST /api/agente/episodios/{id}/publicacao/pedidos.")
-    _episodio(eid)
+    from .servicos import destinos
+    ep = _episodio(eid)
     pasta = _pasta_do_episodio(eid)
+    if pasta:
+        destinos.conferir("youtube", p.formato, pasta, ep)
     if not pasta or not (pasta / "saida" / f"{p.formato}.mp4").exists():
         raise HTTPException(400, f"Este episódio ainda não tem o vídeo {p.formato}.")
 
