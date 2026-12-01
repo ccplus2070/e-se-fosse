@@ -111,6 +111,61 @@ def novelinha_do_episodio(eid: int, ep: dict[str, Any]) -> dict[str, Any] | None
     return {"plano": plano, "numero": int(ep.get("serie_numero") or 1)} if plano else None
 
 
+def pasta_do_episodio(eid: int) -> Path | None:
+    """A pasta que a produção criou (dados/episodios/ep<id>-<titulo>).
+
+    Procura pelo prefixo do id, não pelo título: o título pode ter sido
+    corrigido depois e a pasta continua a mesma.
+    """
+    if not config.EPISODIOS.exists():
+        return None
+    prefixo = f"ep{int(eid):03d}-"
+    achadas = [p for p in config.EPISODIOS.iterdir()
+               if p.is_dir() and p.name.startswith(prefixo)]
+    return max(achadas, key=lambda p: p.stat().st_mtime) if achadas else None
+
+
+def serie_em_andamento() -> dict[str, Any] | None:
+    """O episódio que falta na novelinha mais antiga ainda aberta.
+
+    Devolve {"episodio": linha do banco, "aviso": texto} ou None quando não há
+    série pendente. O aviso só sai quando a série tem buraco — já foi ao ar um
+    episódio depois do que falta —, porque aí o gancho do que falta promete um
+    episódio que o público já viu.
+    """
+    with banco.conectar() as con:
+        pendentes = [dict(r) for r in con.execute(
+            "SELECT * FROM episodio WHERE formato = 'novelinha' AND serie <> ''"
+            " AND status <> 'pronto' ORDER BY criado_em, id").fetchall()]
+    if not pendentes:
+        return None
+    nome = pendentes[0]["serie"]
+    ep = min((e for e in pendentes if e["serie"] == nome),
+             key=lambda e: int(e["serie_numero"] or 0))
+    numero = int(ep["serie_numero"] or 0)
+    if numero < 1:
+        raise ErroEstudio(409, "SERIE_SEM_NUMERO",
+                          f"O episódio {ep['id']} é da novelinha “{nome}”, mas está sem o "
+                          "número dele na série.",
+                          "Abra o episódio no painel e informe o número (1 a 5).")
+    if plano_da_serie(ep["id"]) is None:
+        # produzir assim sairia como sketch, sem o gancho: falha dizendo o arquivo
+        raise ErroEstudio(409, "SERIE_SEM_PLANO",
+                          f"A série “{nome}” está no banco, mas a bíblia do episódio {numero} "
+                          f"não está em {_arquivo_do_plano(ep['id'])}.",
+                          "Planeje a série de novo ou restaure o novelinha.json.")
+    with banco.conectar() as con:
+        feitos = sorted(int(r["serie_numero"] or 0) for r in con.execute(
+            "SELECT serie_numero FROM episodio WHERE formato = 'novelinha'"
+            " AND serie = ? AND status = 'pronto'", (nome,)).fetchall())
+    aviso = ""
+    if feitos and feitos != list(range(1, len(feitos) + 1)):
+        lista = ", ".join(str(n) for n in feitos)
+        aviso = (f"a série “{nome}” tem buraco: já saíram os episódios {lista} e o "
+                 f"próximo é o {numero}; o gancho dele promete o que já passou")
+    return {"episodio": ep, "aviso": aviso}
+
+
 async def criar_novelinha(tema: str, *, episodios: int = 5, pilar: str = "Escola",
                           elenco: list[str] | None = None,
                           origem: str = "novelinha") -> tuple[list[dict[str, Any]], dict[str, Any]]:
