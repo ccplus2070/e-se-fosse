@@ -22,3 +22,4 @@ youtube-token.json
 *.lock
 # ajustes de cada máquina (portas do ComfyUI no PC, variáveis do servidor)
 docker-compose.override.yml
+comfyui/hf-cache/
