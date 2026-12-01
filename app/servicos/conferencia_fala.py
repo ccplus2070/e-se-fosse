@@ -83,7 +83,7 @@ def _pelo_ouvido(wav: Path) -> str | None:
         return None
     try:
         from . import pc_noturno
-        if pc_noturno.ativo() and not pc_noturno.online():
+        if pc_noturno.ativo() and pc_noturno._estado.get("online") is False:   # sabidamente desligado
             return None
     except Exception:
         pass
