@@ -325,6 +325,8 @@ async def _produzir_episodio(t: Trabalho, episodio_id: int, *,
             cenas=14 if longo else 5, tipo="longo" if longo else "short",
             anteriores=_anteriores(episodio_id, tema), novelinha=novelinha)
         rel = roteiro.pop("_revisao", {})
+        from . import debate_roteiro
+        debate_roteiro.salvar(episodio_id, roteiro.pop("_debate", None))
         fila.terminar(t, "roteiro",
                       f"“{roteiro['titulo']}” · {len(roteiro['cenas'])} cenas · "
                       f"{rel.get('falas_personagem', 0)} falas de personagem")

@@ -4,6 +4,12 @@ O que mudou no estúdio para o agente, do mais novo para o mais antigo. Toda mel
 afeta o Grok (rotas, comandos, regras de uso ou o prompt) entra aqui e aparece no painel
 em Sistema › Integração e no Manual (/grok).
 
+## 2026-12-01 · Duas IAs discutem o roteiro
+- Quando a IA escreve um roteiro, a OUTRA IA revisa (Gemini escreve -> Claude revisa, ou o contrário):
+  nota de 0 a 10 em gancho, sátira, ritmo, final e personagens, e até 3 dicas. Nota abaixo de 7: uma reescrita.
+- A conversa vem em `GET /api/agente/episodios/{id}` no campo `debate_roteiro` (mensagens, nota_final, decisao).
+- Use as notas e as dicas para propor melhorias; aprovar o roteiro continua sendo pelo checkpoint de sempre.
+
 ## 2026-12-01 · Endereço na internet
 - `https://estudio.roterizacao.cloud/grok`: o manual, aberto pela internet.
 - `/api/agente/...` no mesmo endereço: para ler, acrescente `?chave=<chave de leitura>`; para agir,
