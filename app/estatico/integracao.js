@@ -10,6 +10,10 @@ const COR_METODO = { GET: 'azul', POST: 'verde', PUT: 'amarela', PATCH: 'amarela
 const corStatus = (s) => (s >= 500 ? 'vermelha' : s === 401 || s === 403 ? 'laranja' : s >= 400 ? 'amarela' : 'verde');
 const PERIODO = { horas: 24 };
 let relogioAtividade = null;
+// Console do Grok: ao vivo (pergunta a cada 2 s só pelas linhas novas) + histórico.
+const CONSOLE = { ultimo: 0, primeiro: 0, pausado: false, soProblemas: false, busca: '', timer: null,
+                  ultimaTarefa: null, temMais: false };
+const CORES_CONSOLE = { GET: '#7cb7ff', POST: '#7ee2a8', PUT: '#ffd479', PATCH: '#ffd479', DELETE: '#ff8a8a' };
 
 export async function telaIntegracao(ctx) {
   const { api, esc, ic, tela } = ctx;
@@ -32,11 +36,25 @@ export async function telaIntegracao(ctx) {
       <p class="dica">Mande <b>só este link</b> para o Grok. Ali estão as instruções completas, as novidades, as regras e todas as ${d.api.rotas} rotas da API. Ele confere sozinho, no começo de cada sessão e uma vez por dia, se algo mudou. Só funciona neste PC (127.0.0.1).</p>
       ${link('Manual do Grok', d.api.manual)}
       <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:6px 0">
-        <span class="tag roxa" style="display:inline-block;width:120px;text-align:center">versão ${esc(d.versao.versao)}</span>
+        <span class="tag roxa" style="display:inline-block;width:170px;text-align:center">versão ${esc(d.versao.versao)}</span>
         <span class="dica">atualizado em ${esc(d.versao.atualizado_em)} · o Grok confere em <code>${esc(BASE)}/grok/versao</code></span></div>
       <div style="margin:8px 0"><button class="btn p" data-copiar="${esc(`Leia e siga as instruções de ${BASE}/grok . No começo de cada sessão e uma vez por dia, abra ${BASE}/grok/versao; se a versão mudou, releia o manual.`)}">${ic('copiar', 'p')}Copiar mensagem para o Grok</button></div>
       ${link('OpenAPI do agente (JSON)', d.api.openapi)}
       ${linha(sim(!e.grok.token_exigido, e.grok.token_exigido ? 'pede token' : 'sem token'), e.grok.token_exigido ? 'O agente precisa mandar o cabeçalho X-Estudio-Token.' : 'O painel aceita o agente sem token (só neste PC).')}
+    </section>
+
+    <section class="cartao secao">
+      <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+        <h2 style="margin:0">Console do Grok</h2><span id="cg-estado"></span></div>
+      <p class="dica">Cada chamada do Grok à API, em tempo real, e o histórico. Role para cima e use "Carregar anteriores" para ver o passado.</p>
+      <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin:8px 0">
+        <button class="btn p" data-cg="pausar" id="cg-pausar">Pausar</button>
+        <button class="btn p" data-cg="problemas" id="cg-problemas">Só erros e negadas</button>
+        <input id="cg-busca" placeholder="filtrar: rota, tarefa ou agente" style="width:260px">
+        <button class="btn p" data-cg="limpar">Limpar a tela</button>
+      </div>
+      <div id="cg-caixa" style="background:#15131b;color:#e9e6f2;font-family:ui-monospace,Consolas,monospace;font-size:12.5px;line-height:1.55;height:380px;overflow:auto;border-radius:10px;padding:10px 12px;text-align:left">
+        <div id="cg-antigas" style="margin-bottom:6px"></div><div id="cg-linhas"></div></div>
     </section>
 
     <section class="cartao secao" id="atividade-grok">${htmlAtividade(at, esc, hora)}</section>
@@ -88,7 +106,11 @@ export async function telaIntegracao(ctx) {
   clearInterval(relogioAtividade);
   relogioAtividade = setInterval(redesenharAtividade, 15000);      // acompanha ao vivo enquanto a tela está aberta
 
+  await iniciarConsole(api, esc);
+
   tela.onclick = async (ev) => {
+    const cg = ev.target.closest('[data-cg]');
+    if (cg) { await acaoConsole(cg.dataset.cg, api, esc); return; }
     const per = ev.target.closest('[data-periodo]');
     if (per) { PERIODO.horas = Number(per.dataset.periodo); await redesenharAtividade(); return; }
     if (ev.target.closest('[data-atualizar-atividade]')) { await redesenharAtividade(); return; }
@@ -127,4 +149,99 @@ function htmlAtividade(a, esc, hora) {
       <p class="sobre" style="margin-top:12px">Rotas mais usadas</p>${rotas}
       <p class="sobre" style="margin-top:12px">Últimas chamadas</p>${ultimas}`
     : `<p class="dica">Nenhuma chamada do agente neste período.</p>`}`;
+}
+
+
+// ----------------------------------------------------------------- console do Grok
+function linhaConsole(l, esc) {
+  const t = new Date(l.em).toLocaleTimeString('pt-BR');
+  const st = l.status >= 500 ? '#ff6b6b' : l.status === 401 || l.status === 403 ? '#ffb86b' : l.status >= 400 ? '#ffd479' : '#7ee2a8';
+  let cab = '';
+  if (l.tarefa && l.tarefa !== CONSOLE.ultimaTarefa) {
+    cab = `<div style="color:#c9a7ff;margin-top:6px">▶ ${esc(l.tarefa)}${l.agente ? ` <span style="color:#8b8799">(${esc(l.agente)})</span>` : ''}</div>`;
+  }
+  if (l.tarefa) CONSOLE.ultimaTarefa = l.tarefa;
+  return `${cab}<div style="white-space:pre-wrap;word-break:break-all"><span style="color:#8b8799">${t}</span>  `
+    + `<span style="display:inline-block;width:52px;color:${CORES_CONSOLE[l.metodo] || '#e9e6f2'}">${esc(l.metodo)}</span>`
+    + `<span style="display:inline-block;width:34px;color:${st}">${l.status}</span>`
+    + `${esc(l.caminho)} <span style="color:#8b8799">${l.ms} ms · ${esc(l.agente || l.origem || '')}</span></div>`;
+}
+
+function filtrosConsole() {
+  return `&limite=200&so_problemas=${CONSOLE.soProblemas}&busca=${encodeURIComponent(CONSOLE.busca)}`;
+}
+
+function estadoConsole() {
+  const el = document.getElementById('cg-estado');
+  if (!el) return;
+  el.innerHTML = CONSOLE.pausado
+    ? '<span class="tag laranja" style="display:inline-block;width:96px;text-align:center">pausado</span>'
+    : '<span class="tag verde" style="display:inline-block;width:96px;text-align:center">● ao vivo</span>';
+  document.getElementById('cg-pausar').textContent = CONSOLE.pausado ? 'Retomar' : 'Pausar';
+  document.getElementById('cg-problemas').classList.toggle('primario', CONSOLE.soProblemas);
+}
+
+function botaoAntigas(esc) {
+  const el = document.getElementById('cg-antigas');
+  if (el) el.innerHTML = CONSOLE.temMais
+    ? `<button class="btn p" data-cg="antigas" style="font-family:inherit">Carregar anteriores</button>`
+    : '<span style="color:#8b8799">— início do histórico —</span>';
+}
+
+async function iniciarConsole(api, esc) {
+  clearInterval(CONSOLE.timer);
+  CONSOLE.ultimaTarefa = null;
+  const d = await api(`/integracao/console?${filtrosConsole().slice(1)}`).catch(() => null);
+  const caixa = document.getElementById('cg-caixa');
+  const alvo = document.getElementById('cg-linhas');
+  if (!d || !alvo) return;
+  alvo.innerHTML = d.linhas.length ? d.linhas.map((l) => linhaConsole(l, esc)).join('')
+    : '<div style="color:#8b8799">Nenhuma chamada do Grok ainda. Quando ele começar, as linhas aparecem aqui.</div>';
+  CONSOLE.ultimo = d.linhas.length ? d.linhas[d.linhas.length - 1].id : d.ultimo_id;
+  CONSOLE.primeiro = d.linhas.length ? d.linhas[0].id : 0;
+  CONSOLE.temMais = d.tem_mais_antigas;
+  botaoAntigas(esc);
+  caixa.scrollTop = caixa.scrollHeight;
+  estadoConsole();
+  const busca = document.getElementById('cg-busca');
+  busca.value = CONSOLE.busca;
+  busca.onkeydown = async (ev) => { if (ev.key === 'Enter') { CONSOLE.busca = busca.value.trim(); await iniciarConsole(api, esc); } };
+  CONSOLE.timer = setInterval(() => novasNoConsole(api, esc), 2000);
+}
+
+async function novasNoConsole(api, esc) {
+  if (!location.hash.includes('integracao')) { clearInterval(CONSOLE.timer); return; }
+  if (CONSOLE.pausado) return;
+  const d = await api(`/integracao/console?desde=${CONSOLE.ultimo}${filtrosConsole()}`).catch(() => null);
+  const caixa = document.getElementById('cg-caixa');
+  const alvo = document.getElementById('cg-linhas');
+  if (!d || !alvo || !d.linhas.length) return;
+  const noFim = caixa.scrollHeight - caixa.scrollTop - caixa.clientHeight < 40;   // só rola se você está no fim
+  if (!CONSOLE.primeiro) alvo.innerHTML = '';
+  alvo.insertAdjacentHTML('beforeend', d.linhas.map((l) => linhaConsole(l, esc)).join(''));
+  CONSOLE.ultimo = d.linhas[d.linhas.length - 1].id;
+  if (!CONSOLE.primeiro) CONSOLE.primeiro = d.linhas[0].id;
+  if (noFim) caixa.scrollTop = caixa.scrollHeight;
+}
+
+async function acaoConsole(acao, api, esc) {
+  if (acao === 'pausar') { CONSOLE.pausado = !CONSOLE.pausado; estadoConsole(); return; }
+  if (acao === 'problemas') { CONSOLE.soProblemas = !CONSOLE.soProblemas; await iniciarConsole(api, esc); return; }
+  if (acao === 'limpar') { document.getElementById('cg-linhas').innerHTML = ''; CONSOLE.temMais = true; botaoAntigas(esc); return; }
+  if (acao === 'antigas') {
+    const caixa = document.getElementById('cg-caixa');
+    const alvo = document.getElementById('cg-linhas');
+    const ref = CONSOLE.primeiro || CONSOLE.ultimo + 1;
+    const d = await api(`/integracao/console?antes=${ref}${filtrosConsole()}`).catch(() => null);
+    if (!d) return;
+    const altura = caixa.scrollHeight;
+    const guardada = CONSOLE.ultimaTarefa;
+    CONSOLE.ultimaTarefa = null;
+    alvo.insertAdjacentHTML('afterbegin', d.linhas.map((l) => linhaConsole(l, esc)).join(''));
+    CONSOLE.ultimaTarefa = guardada;
+    if (d.linhas.length) CONSOLE.primeiro = d.linhas[0].id;
+    CONSOLE.temMais = d.tem_mais_antigas;
+    botaoAntigas(esc);
+    caixa.scrollTop = caixa.scrollHeight - altura;           // mantém a posição de leitura
+  }
 }
