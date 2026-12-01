@@ -590,3 +590,30 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
 .aj-cartao .aj-pe { margin-top: auto; padding-top: 12px; }
 .aj-unico { max-width: 860px; }
 #aj-pc { max-width: none; }
+
+/* Banner fixo da produção (etapa anterior, atual e próxima) */
+.banner-producao {
+  position: fixed; right: 18px; bottom: 18px; z-index: 60; width: 330px; max-width: calc(100vw - 36px);
+  background: var(--superficie); border: 1px solid var(--borda); border-radius: 14px; box-shadow: var(--sombra-1);
+  padding: 12px 14px; font-size: 13px; text-align: left;
+}
+.banner-producao.minimizado { width: auto; padding: 0; border: 0; background: none; box-shadow: none; }
+.banner-producao .bp-chip {
+  display: flex; align-items: center; gap: 8px; border: 1px solid var(--borda); background: var(--superficie);
+  border-radius: 99px; padding: 4px 12px 4px 5px; box-shadow: var(--sombra-1); cursor: pointer; font-size: 12.5px; max-width: 280px;
+}
+.banner-producao .bp-chip span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.banner-producao .bp-topo { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
+.banner-producao .bp-titulo { display: flex; flex-direction: column; min-width: 0; flex: 1; }
+.banner-producao .bp-titulo b { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.banner-producao .bp-min { min-width: 30px; padding: 2px 8px; }
+.banner-producao .bp-linha { display: flex; gap: 10px; align-items: flex-start; padding: 5px 0; border-top: 1px solid var(--borda); }
+.banner-producao .bp-linha > div { display: flex; flex-direction: column; min-width: 0; flex: 1; }
+.banner-producao .bp-rotulo { width: 52px; flex: none; font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--texto-2); padding-top: 2px; }
+.banner-producao .feita b, .banner-producao .proxima b { font-weight: 500; color: var(--texto-2); }
+.banner-producao .atual b { color: var(--texto); }
+.banner-producao .bp-barra { height: 4px; border-radius: 4px; background: var(--borda); margin-top: 5px; overflow: hidden; }
+.banner-producao .bp-barra i { display: block; height: 100%; background: var(--verde, #2a9d5b); }
+.banner-producao .bp-aviso { margin: 0 0 6px; }
+.banner-producao .bp-link { display: inline-block; margin-top: 6px; font-size: 12.5px; }
+@media (max-width: 640px) { .banner-producao { right: 10px; bottom: 10px; } }
