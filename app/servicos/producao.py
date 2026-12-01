@@ -54,10 +54,78 @@ def _anteriores() -> list[str]:
             "SELECT titulo FROM episodio ORDER BY id DESC LIMIT 20").fetchall()]
 
 
+def formato_efetivo(ep: dict[str, Any], roteiro: dict[str, Any] | None = None) -> str:
+    """O formato que vale para este episódio: o do roteiro revisado, senão o banco.
+
+    O roteiro é o que vai ao ar (formato, série, número), então ele manda. O
+    banco pode ter ficado para trás — episódio criado como sketch e roteiro
+    escrito como novelinha —, e é por isso que a produção sincroniza os dois.
+    """
+    from . import serie
+
+    do_banco = str(ep.get("formato") or "sketch")
+    do_roteiro = str((roteiro or {}).get("formato") or "")
+    # "completo" é vídeo montado, não episódio: nunca vem de roteiro
+    if do_roteiro in serie.FORMATOS and do_roteiro != "completo":
+        return do_roteiro
+    return do_banco if do_banco in serie.FORMATOS else "sketch"
+
+
 def _proximo_horario(longo: bool) -> datetime:
     """Próxima vaga livre na agenda (a lógica única fica em agenda.py)."""
     from . import agenda
     return agenda.proximo_horario(longo)
+
+
+def _series_fechadas() -> list[list[dict[str, Any]]]:
+    """As novelinhas com todos os episódios prontos, em ordem de número."""
+    from .serie import chave_da_serie
+
+    with banco.conectar() as con:
+        linhas = banco.dics(con.execute(
+            "SELECT * FROM episodio WHERE formato = 'novelinha' AND serie <> ''"
+            " ORDER BY serie, serie_numero, id").fetchall())
+    grupos: dict[str, list[dict[str, Any]]] = {}
+    for linha in linhas:
+        grupos.setdefault(chave_da_serie(linha), []).append(linha)
+    return [eps for eps in grupos.values()
+            if eps and all(e["status"] == "pronto" for e in eps)]
+
+
+def _completo_vencido(irmaos: list[dict[str, Any]]) -> bool:
+    """Falta o completo, ou algum Short é mais novo que ele (episódio refeito)."""
+    from . import episodios
+
+    ultima = episodios.pasta_do_episodio(irmaos[-1]["id"])
+    if ultima is None:
+        return True
+    destino = ultima / "saida" / "completo.mp4"
+    if not destino.exists():
+        return True
+    quando = destino.stat().st_mtime
+    for linha in irmaos:
+        pasta = episodios.pasta_do_episodio(linha["id"])
+        alvo = (pasta / "saida" / "short.mp4") if pasta else None
+        if alvo and alvo.exists() and alvo.stat().st_mtime > quando:
+            return True
+    return False
+
+
+async def atualizar_completos() -> list[str]:
+    """Refaz todo completo que esteja faltando ou velho, por qualquer caminho.
+
+    A produção já chama o completo na hora em que a série fecha; isso aqui é a
+    rede de segurança para quem produziu por fora (produzir.py, um script) e
+    deixou o completo guardando um Short antigo.
+    """
+    refeitas = []
+    for irmaos in _series_fechadas():
+        if not _completo_vencido(irmaos):
+            continue
+        nome = await _montar_completo_da_serie(irmaos, int(irmaos[-1]["id"]))
+        if nome:
+            refeitas.append(nome)
+    return refeitas
 
 
 async def _completar_serie(episodio_id: int) -> None:
@@ -68,21 +136,37 @@ async def _completar_serie(episodio_id: int) -> None:
     ele guardaria o vídeo velho de um episódio refeito. Falhar aqui nunca
     derruba a produção do episódio: vira aviso no registro.
     """
-    from . import episodios, eventos, montagem, serie
+    from . import serie
 
     with banco.conectar() as con:
         atual = con.execute("SELECT * FROM episodio WHERE id = ?", (episodio_id,)).fetchone()
         if atual is None or atual["formato"] != "novelinha" or not atual["serie"]:
             return
-        irmaos = [dict(r) for r in con.execute(
-            "SELECT * FROM episodio WHERE formato = 'novelinha' AND serie = ?"
-            " ORDER BY serie_numero", (atual["serie"],)).fetchall()]
+        # agrupa pela id da série; o nome pode ter sido corrigido só neste episódio
+        if atual["serie_id"]:
+            irmaos = [dict(r) for r in con.execute(
+                "SELECT * FROM episodio WHERE formato = 'novelinha' AND serie_id = ?"
+                " ORDER BY serie_numero", (atual["serie_id"],)).fetchall()]
+        else:
+            irmaos = [dict(r) for r in con.execute(
+                "SELECT * FROM episodio WHERE formato = 'novelinha' AND serie = ?"
+                " ORDER BY serie_numero", (atual["serie"],)).fetchall()]
     if any(linha["status"] != "pronto" for linha in irmaos):
         return
     ok, motivo = serie.pode_juntar(irmaos)
     if not ok:
         print(f"    completo: {motivo}")
         return
+    await _montar_completo_da_serie(irmaos, episodio_id)
+
+
+async def _montar_completo_da_serie(irmaos: list[dict[str, Any]],
+                                    episodio_id: int) -> str | None:
+    """Concatena os Shorts da série e grava completo.mp4/json na pasta do último.
+
+    Devolve o nome da série quando montou, None quando não deu (e avisa).
+    """
+    from . import episodios, eventos, montagem
 
     pastas = [(linha, episodios.pasta_do_episodio(linha["id"])) for linha in irmaos]
     videos = []
@@ -90,7 +174,7 @@ async def _completar_serie(episodio_id: int) -> None:
         alvo = (pasta / "saida" / "short.mp4") if pasta else None
         if not alvo or not alvo.exists():
             print(f"    completo: falta o short.mp4 do episódio {linha['serie_numero']}")
-            return
+            return None
         videos.append(alvo)
 
     ultima = pastas[-1][1]
@@ -103,7 +187,7 @@ async def _completar_serie(episodio_id: int) -> None:
                          f"({str(erro)[:120]}).", "aviso", episodio_id=episodio_id,
                          dados={"serie": irmaos[0]["serie"], "erro": str(erro)[:300]})
         print(f"    completo: falhou ({str(erro)[:120]})")
-        return
+        return None
 
     resumo = {
         "serie": irmaos[0]["serie"],
@@ -117,12 +201,18 @@ async def _completar_serie(episodio_id: int) -> None:
     }
     (destino.parent / "completo.json").write_text(
         json.dumps(resumo, ensure_ascii=False, indent=2), "utf-8")
+    # O completo também vai para o YouTube: o texto fica ao lado do vídeo, no
+    # mesmo lugar em que o publicar.py procura o do Short.
+    (destino.parent / "publicacao-completo.json").write_text(
+        json.dumps(montagem.metadados_do_completo(resumo), ensure_ascii=False, indent=2),
+        "utf-8")
     eventos.publicar("serie.completa",
                      f"Novelinha “{resumo['serie']}”: completo com {len(irmaos)} "
                      f"episódios ({resumo['duracao_s']}s).", "bom", episodio_id=episodio_id,
                      dados={"serie": resumo["serie"], "duracao": resumo["duracao_s"],
                             "pasta": ultima.name})
     print(f"    completo: {resumo['duracao_s']}s em {ultima.name}")
+    return str(resumo["serie"])
 
 
 async def produzir_episodio(t: Trabalho, episodio_id: int, *,
@@ -191,6 +281,17 @@ async def _produzir_episodio(t: Trabalho, episodio_id: int, *,
         fila.terminar(t, "roteiro",
                       f"“{roteiro['titulo']}” · {len(roteiro['cenas'])} cenas · "
                       f"{rel.get('falas_personagem', 0)} falas de personagem")
+
+    # O roteiro revisado manda no formato; se o banco discorda, o banco é que
+    # se corrige aqui (antes ele mandava e o episódio saía como sketch).
+    formato = formato_efetivo(ep, roteiro)
+    if formato != ep["formato"]:
+        anterior = ep["formato"]
+        ep["formato"] = formato
+        with banco.conectar() as con:
+            con.execute("UPDATE episodio SET formato = ?, alterado_em = ? WHERE id = ?",
+                        (formato, banco.agora(), episodio_id))
+        print(f"    formato: o roteiro diz {formato}; o banco dizia {anterior} (corrigido)")
 
     # -------------------------------------------------- personagens novos
     novos = roteiro.get("novos_personagens") or []

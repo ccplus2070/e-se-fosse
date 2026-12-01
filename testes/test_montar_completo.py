@@ -20,11 +20,12 @@ class _Resultado:
         self.returncode = codigo
 
 
-def _cabecalho(largura: int = 1080, altura: int = 1920, fps: int = 30,
-               segundos: float = 50.0) -> str:
+def _cabecalho(largura: int = 1080, altura: int = 1920, fps: float = 30,
+               segundos: float = 50.0, codec: str = "h264 ", perfil: str = "High",
+               pixel: str = "yuv420p", audio: str = "aac, 44100 Hz, stereo, fltp") -> str:
     return (f"  Duration: 00:00:{segundos:05.2f}, start: 0.000000, bitrate: 1 kb/s\n"
-            f"  Stream #0:0: Video: h264 (High), yuv420p, {largura}x{altura}, {fps} fps\n"
-            f"  Stream #0:1: Audio: aac, 44100 Hz, stereo, fltp\n")
+            f"  Stream #0:0: Video: {codec}({perfil}), {pixel}, {largura}x{altura}, {fps} fps\n"
+            f"  Stream #0:1: Audio: {audio}\n")
 
 
 class _Ffmpeg:
@@ -148,6 +149,36 @@ def test_fps_diferente_reencoda(tmp_path, monkeypatch):
     assert "libx264" in concat and "copy" not in concat
 
 
+def test_fps_quase_igual_29_97_nao_e_30(tmp_path, monkeypatch):
+    """O fps não é arredondado: 29,97 e 30 são formatos diferentes no concat."""
+    videos = _shorts(tmp_path)
+    falso = _Ffmpeg({str(videos[0]): _cabecalho(fps=30),
+                     str(videos[1]): _cabecalho(fps=29.97)})
+    _montador(tmp_path, monkeypatch, falso)
+
+    montagem.montar_completo(videos, tmp_path / "completo.mp4")
+
+    assert montagem.descricao_video(videos[1])["fps"] == 29.97
+    concat = next(c for c in falso.chamadas if "concat" in c)
+    assert "copy" not in concat
+
+
+def test_perfil_ou_audio_diferente_reencoda(tmp_path, monkeypatch):
+    """Mesma resolução e fps, mas outra receita de encode: também re-encoda."""
+    videos = _shorts(tmp_path)
+    falso = _Ffmpeg({str(videos[0]): _cabecalho(),
+                     str(videos[1]): _cabecalho(perfil="Main", pixel="yuv422p")})
+    _montador(tmp_path, monkeypatch, falso)
+    montagem.montar_completo(videos, tmp_path / "completo.mp4")
+    assert "copy" not in next(c for c in falso.chamadas if "concat" in c)
+
+    falso2 = _Ffmpeg({str(videos[0]): _cabecalho(),
+                      str(videos[1]): _cabecalho(audio="aac, 48000 Hz, stereo, fltp")})
+    _montador(tmp_path, monkeypatch, falso2)
+    montagem.montar_completo(videos, tmp_path / "completo.mp4")
+    assert "copy" not in next(c for c in falso2.chamadas if "concat" in c)
+
+
 def test_apostrofo_no_caminho_entra_escapado_na_lista(tmp_path, monkeypatch):
     videos = _shorts(tmp_path)
     pasta = tmp_path / "d'água" / "saida"
@@ -167,4 +198,15 @@ def test_descricao_do_video_le_tamanho_fps_e_duracao(tmp_path, monkeypatch):
     _montador(tmp_path, monkeypatch, _Ffmpeg())
 
     assert montagem.descricao_video(tmp_path / "qualquer.mp4") == {
-        "largura": 1080, "altura": 1920, "fps": 30, "duracao": 50.0}
+        "largura": 1080, "altura": 1920, "fps": 30.0, "duracao": 50.0,
+        "codec": "h264", "perfil": "High", "pix_fmt": "yuv420p",
+        "audio_codec": "aac", "taxa_audio": 44100, "canais": "stereo"}
+
+
+def test_assinatura_do_formato_ignora_duracao(tmp_path, monkeypatch):
+    _montador(tmp_path, monkeypatch, _Ffmpeg())
+
+    curto = montagem.descricao_video(tmp_path / "a.mp4")
+    longo = montagem.descricao_video(tmp_path / "b.mp4")
+    assert montagem.formato_do_video(curto) == montagem.formato_do_video(longo)
+    assert montagem.formato_do_video(None) is None

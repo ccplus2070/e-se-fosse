@@ -677,36 +677,90 @@ def _mensagem(estourou: dict[str, bool], tempo: int, erros: Any, destino: Path) 
 # O completo da novelinha (concatenação dos Shorts já prontos)
 # --------------------------------------------------------------------------- #
 
-def descricao_video(caminho: Path) -> dict[str, Any] | None:
-    """Tamanho, fps e duração pelo cabeçalho do ffmpeg (None se não der para ler).
+# O que precisa bater para a concatenação copiar os streams. Duração NÃO
+# entra: cada episódio tem a sua, de propósito.
+CAMPOS_DO_FORMATO = ("largura", "altura", "fps", "codec", "perfil", "pix_fmt",
+                     "audio_codec", "taxa_audio", "canais")
 
-    A concatenação sem re-encode só vale quando todos os episódios têm os
-    mesmos parâmetros; é esta leitura que decide entre copiar e re-encodar.
+
+def formato_do_video(d: dict[str, Any] | None) -> tuple | None:
+    """A assinatura que decide cópia ou re-encode (None quando não deu para ler)."""
+    if not d or not d.get("largura") or not d.get("altura"):
+        return None
+    return tuple(d.get(c) for c in CAMPOS_DO_FORMATO)
+
+
+def descricao_video(caminho: Path) -> dict[str, Any] | None:
+    """Formato, codecs e duração pelo cabeçalho do ffmpeg (None se não der para ler).
+
+    A concatenação sem re-encode só vale quando os episódios têm a mesma
+    assinatura (tamanho, fps exato, codec/perfil/pixel e áudio); é esta leitura
+    que decide entre copiar e re-encodar. O fps fica com duas casas: 30 e 30.00
+    são o mesmo, 29.97 e 30 não são.
     """
     try:
         r = _rodar_ffmpeg([ffmpeg(), "-i", str(caminho)], tempo=TEMPO_MEDICAO,
                           capture_output=True, text=True, errors="ignore")
     except Exception:
         return None
-    largura = altura = fps = duracao = None
+    dados: dict[str, Any] = {"largura": None, "altura": None, "fps": None, "duracao": None,
+                             "codec": "", "perfil": "", "pix_fmt": "",
+                             "audio_codec": "", "taxa_audio": None, "canais": ""}
     for linha in (r.stderr or "").splitlines():
-        if "Video:" in linha and largura is None:
+        if "Video:" in linha and dados["largura"] is None:
             achado = re.search(r"(\d{2,5})x(\d{2,5})", linha)
             if achado:
-                largura, altura = int(achado.group(1)), int(achado.group(2))
+                dados["largura"], dados["altura"] = int(achado.group(1)), int(achado.group(2))
             achado = re.search(r"([\d.]+)\s*fps", linha)
             if achado:
-                fps = round(float(achado.group(1)))
-        if "Duration:" in linha and duracao is None:
+                dados["fps"] = round(float(achado.group(1)), 2)
+            # "Video: h264 (High), yuv420p, 1080x1920…": codec, perfil e pixel
+            resto = linha.split("Video:", 1)[1].strip()
+            dados["codec"] = resto.split("(")[0].split(",")[0].strip()
+            achado = re.search(r"\(([^)]+)\)", resto)
+            dados["perfil"] = achado.group(1).strip() if achado else ""
+            achado = re.search(r"\b(yuv\w+|rgb\w+|gray\w*|nv12|p010\w*)\b", resto)
+            dados["pix_fmt"] = achado.group(1) if achado else ""
+        elif "Audio:" in linha and not dados["audio_codec"]:
+            resto = linha.split("Audio:", 1)[1].strip()
+            # "aac (LC) (mp4a / 0x…)" é o mesmo aac em todo render: fica só o nome
+            dados["audio_codec"] = resto.split("(")[0].split(",")[0].strip()
+            achado = re.search(r"(\d+)\s*Hz", resto)
+            dados["taxa_audio"] = int(achado.group(1)) if achado else None
+            for canal in ("stereo", "mono", "5.1", "7.1"):
+                if canal in resto:
+                    dados["canais"] = canal
+                    break
+        elif "Duration:" in linha and dados["duracao"] is None:
             bruto = linha.split("Duration:")[1].split(",")[0].strip()
             try:
                 h, m, s = bruto.split(":")
-                duracao = round(int(h) * 3600 + int(m) * 60 + float(s), 2)
+                dados["duracao"] = round(int(h) * 3600 + int(m) * 60 + float(s), 2)
             except ValueError:
                 pass
-    if not largura or not altura:
+    if not dados["largura"] or not dados["altura"]:
         return None
-    return {"largura": largura, "altura": altura, "fps": fps, "duracao": duracao}
+    return dados
+
+
+def metadados_do_completo(resumo: dict[str, Any], canal: str = "E Se Fosse?") -> dict[str, Any]:
+    """Título, descrição e hashtags do vídeo que junta a novelinha inteira.
+
+    O completo é um vídeo de vídeo, não um episódio: a descrição lista os
+    episódios na ordem, porque é isso que faz alguém que caiu no meio voltar
+    para o começo.
+    """
+    serie = str(resumo.get("serie") or "Novelinha")
+    eps = resumo.get("episodios") or []
+    titulo = f"{serie} — a novelinha completa ({len(eps)} episódios)"[:100]
+    linhas = [f"A novelinha “{serie}” inteira, do primeiro gancho ao último.", ""]
+    for e in eps:
+        linhas.append(f"{int(e.get('numero') or 0)}. {e.get('titulo') or ''}")
+    linhas += ["", f"{len(eps)} episódios de cerca de um minuto, na ordem em que a história foi ao ar.",
+               f"Canal {canal}: E se…?", "", "#esefosse #novelinha #animação"]
+    return {"titulo": titulo, "descricao": "\n".join(linhas),
+            "hashtags": ["#esefosse", "#novelinha", "#animação"],
+            "serie": serie, "episodios": [int(e.get("numero") or 0) for e in eps]}
 
 
 def _linha_da_lista(caminho: Path) -> str:
@@ -717,12 +771,12 @@ def _linha_da_lista(caminho: Path) -> str:
 def montar_completo(videos: list[Path], destino: Path, tempo: int = TEMPO_FFMPEG) -> Path:
     """Junta os Shorts da novelinha num vídeo só, na ordem dada.
 
-    Copia os streams quando todos os episódios têm o mesmo tamanho e fps — o
-    caso normal, mesma resolução de render. A duração de cada episódio é
-    diferente de propósito (1:00, 1:12…), então ela não entra na comparação:
-    só formato de imagem decide entre copiar e re-encodar. Misturou rascunho
-    com final (720x1280 com 1080x1920), re-encoda uma vez, ajustando tudo para
-    o tamanho do primeiro.
+    Copia os streams quando todos os episódios têm a mesma assinatura de vídeo
+    e áudio (tamanho, fps exato, codec, perfil, pixel, codec/faixa/canais de
+    áudio) — o caso normal, mesma receita de render. A duração de cada episódio
+    é diferente de propósito (1:00, 1:12…), então ela não entra na comparação.
+    Misturou rascunho com final (720x1280 com 1080x1920) ou outra receita de
+    encode, re-encoda uma vez, ajustando tudo para o formato do primeiro.
 
     Falha vira RuntimeError e o parcial é apagado: a galeria não pode oferecer
     um completo pela metade como se estivesse pronto.
@@ -737,13 +791,11 @@ def montar_completo(videos: list[Path], destino: Path, tempo: int = TEMPO_FFMPEG
     destino.parent.mkdir(parents=True, exist_ok=True)
     descricoes = [descricao_video(v) for v in videos]
     primeiro = next((d for d in descricoes if d), None)
-    # Compara só o formato (largura, altura, fps): a duração de cabeçalho muda
-    # de episódio para episódio e faria todo completo cair no re-encode.
-    formato = ((primeiro["largura"], primeiro["altura"], primeiro["fps"])
-               if primeiro else None)
-    copia = formato is not None and all(
-        d is not None and (d["largura"], d["altura"], d["fps"]) == formato
-        for d in descricoes)
+    # Compara a assinatura do formato (tamanho, fps, codec, perfil, pixel e
+    # áudio): a duração muda de episódio para episódio e faria todo completo
+    # cair no re-encode.
+    formato = formato_do_video(primeiro)
+    copia = formato is not None and all(formato_do_video(d) == formato for d in descricoes)
 
     lista = tempfile.NamedTemporaryFile("w", encoding="utf-8", suffix=".txt", delete=False)
     try:

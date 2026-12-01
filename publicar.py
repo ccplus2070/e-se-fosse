@@ -2,6 +2,7 @@
 
     python publicar.py dados/episodios/ep002-... --formato short
     python publicar.py dados/episodios/ep002-... --formato longo --publico
+    python publicar.py dados/episodios/ep002-... --formato completo   (na pasta do último)
     python publicar.py dados/episodios/ep002-... --formato short --privacidade unlisted
     python publicar.py dados/episodios/ep002-... --formato short --aprovar
 
@@ -85,8 +86,10 @@ def _servico():
     return build("youtube", "v3", credentials=credenciais)
 
 
-def _metadados(pasta: Path) -> dict:
-    arquivo = pasta / "saida" / "publicacao.json"
+def _metadados(pasta: Path, formato: str = "short") -> dict:
+    """O texto do vídeo: publicacao.json no Short/longo, o do completo ao lado dele."""
+    nome = "publicacao-completo.json" if formato == "completo" else "publicacao.json"
+    arquivo = pasta / "saida" / nome
     if not arquivo.exists():
         raise SystemExit(f"Falta {arquivo}. Produza o episódio de novo para gerar os metadados.")
     return json.loads(arquivo.read_text("utf-8"))
@@ -106,7 +109,7 @@ def _arquivo_aprovacao(pasta: Path, formato: str) -> Path:
 
 def aprovar(pasta: Path, formato: str, responder=input) -> dict:
     """Mostra o que vai ao ar e grava a aprovação humana com o hash do vídeo."""
-    meta = _metadados(pasta)
+    meta = _metadados(pasta, formato)
     video = pasta / "saida" / f"{formato}.mp4"
     if not video.exists():
         raise SystemExit(f"Não existe {video}. Produza o render final antes de aprovar.")
@@ -200,7 +203,7 @@ def publicar(pasta: Path, formato: str, privacidade: str, publicar_em: str | Non
     except ImportError as erro:
         raise SystemExit("Rode: pip install google-api-python-client") from erro
 
-    meta = _metadados(pasta)
+    meta = _metadados(pasta, formato)
     video = pasta / "saida" / f"{formato}.mp4"
     if not video.exists():
         raise SystemExit(f"Não existe {video}. Esse episódio não tem esse formato.")
@@ -222,7 +225,7 @@ def publicar(pasta: Path, formato: str, privacidade: str, publicar_em: str | Non
 
     video_id = resposta["id"]
     url = f"https://youtube.com/shorts/{video_id}" if formato == "short" else \
-        f"https://youtube.com/watch?v={video_id}"
+        f"https://youtube.com/watch?v={video_id}"      # longo e completo
 
     # Thumbnail 16:9 só faz sentido no vídeo longo; Short usa o primeiro frame.
     capas = meta.get("capas") or []
@@ -246,7 +249,7 @@ def publicar(pasta: Path, formato: str, privacidade: str, publicar_em: str | Non
 def main() -> None:
     p = argparse.ArgumentParser(description="Publica um episódio no YouTube")
     p.add_argument("pasta", help="pasta do episódio (a que tem saida/)")
-    p.add_argument("--formato", choices=("short", "longo"), default="short")
+    p.add_argument("--formato", choices=("short", "longo", "completo"), default="short")
     p.add_argument("--publico", action="store_true",
                    help="publica direto (o padrão é privado, para revisão)")
     p.add_argument("--privacidade", choices=("private", "unlisted", "public"),
