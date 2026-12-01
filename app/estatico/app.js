@@ -1407,6 +1407,7 @@ ACOES['desagendar'] = async (b) => {
 // =========================================================================
 
 let GALERIA = null;
+let GALERIA_ABA = 'tudo';
 
 const ORDENS_GALERIA = {
   recentes: ['Mais recentes', (a, b) => (b.produzido_em || '').localeCompare(a.produzido_em || '')],
@@ -1425,11 +1426,51 @@ function dataHora(iso) {
   return d ? `${dois(d.getDate())}/${dois(d.getMonth() + 1)}/${d.getFullYear()} ${dois(d.getHours())}:${dois(d.getMinutes())}` : '';
 }
 
+// As novelinhas são gravadas como episódios soltos; aqui elas voltam a ser
+// série: um cartão por série, com os episódios na ordem do gancho.
+function gruposDeSerie(episodios) {
+  const mapa = new Map();
+  for (const g of episodios) {
+    if (!g.serie) continue;
+    if (!mapa.has(g.serie)) mapa.set(g.serie, { nome: g.serie, total: 0, eps: [], recente: '' });
+    const gr = mapa.get(g.serie);
+    gr.eps.push(g);
+    gr.total = Math.max(gr.total, g.serie_total || 0);
+    if ((g.produzido_em || '') > gr.recente) gr.recente = g.produzido_em || '';
+  }
+  const grupos = [...mapa.values()];
+  grupos.forEach((gr) => gr.eps.sort((a, b) => (a.serie_numero || 0) - (b.serie_numero || 0)));
+  return grupos.sort((a, b) => b.recente.localeCompare(a.recente));
+}
+
+function cartaoDaSerie(gr) {
+  // episódio produzido duas vezes não conta como dois degraus
+  const prontos = new Set(gr.eps.map((g) => g.serie_numero || 0));
+  const faltam = Math.max(0, gr.total - prontos.size);
+  const completa = gr.total > 0 && !faltam;
+  const selo = completa ? 'série completa' : gr.total ? `${faltam} a produzir` : 'em produção';
+  return `<section class="cartao secao">
+    <div class="cartao-topo"><div><h2>${esc(gr.nome)}</h2>
+      <p>${plural(prontos.size, 'episódio', 'episódios')}${gr.total ? ` de ${gr.total}` : ''} produzidos · cada um termina na pergunta do próximo</p></div>
+      <span class="tag ${completa ? 'verde' : 'amarela'}">${selo}</span></div>
+    <div class="lista">${gr.eps.map((g) => `<div class="lista-item">
+      <div class="corpo"><strong>${g.serie_numero ? `Episódio ${g.serie_numero} · ` : ''}${esc(g.titulo)}</strong>
+        <span class="dica">${g.produzido_em ? `${dataHora(g.produzido_em)} · ` : ''}${plural(g.cenas, 'cena', 'cenas')} · ${plural(g.falas, 'fala', 'falas')}</span>
+        ${g.gancho ? `<span class="dica">Gancho: ${esc(g.gancho)}</span>` : ''}</div>
+      <button class="btn p" data-acao="abrir-pasta" data-pasta="${esc(g.pasta)}">Abrir</button></div>`).join('')}</div>
+  </section>`;
+}
+
 async function telaGaleria() {
   GALERIA = await api('/galeria');
+  desenharGaleria();
+}
+
+function desenharGaleria() {
   const { resumo, arquivados } = GALERIA;
   const ordem = ordemGaleria();
   const episodios = [...GALERIA.episodios].sort(ORDENS_GALERIA[ordem][1]);
+  const grupos = gruposDeSerie(episodios);
   tela.innerHTML = `
     <header class="cabeca">
       <div><h1>Galeria</h1><p>Tudo o que já foi produzido: Shorts, vídeos longos, capas e o primeiro quadro, uma pasta por episódio.</p></div>
@@ -1445,8 +1486,12 @@ async function telaGaleria() {
       <div class="cartao kpi"><span class="kpi-rotulo">${ic('imagem')}Capas</span><span class="kpi-valor">${resumo.capas}</span></div>
       <div class="cartao kpi"><span class="kpi-rotulo">${ic('relogio')}Minutos de Short</span><span class="kpi-valor">${resumo.minutos_short}</span></div>
     </section>
+    <section class="secao">${segmentos('galeria-aba', [['tudo', 'Tudo', episodios.length], ['serie', 'Novela & série', grupos.length]], GALERIA_ABA)}</section>
     <section class="secao">
-      ${episodios.length ? `<div class="mosaico">${episodios.map((g) => {
+      ${GALERIA_ABA === 'serie'
+        ? (grupos.length ? grupos.map(cartaoDaSerie).join('')
+          : vazio('filme', 'Nenhuma novelinha produzida', 'Os episódios de uma série aparecem aqui agrupados, na ordem, quando forem produzidos.'))
+        : episodios.length ? `<div class="mosaico">${episodios.map((g) => {
         const capa = g.arquivos.find((a) => a.nome === 'capa_a.png');
         const q0 = g.arquivos.find((a) => a.nome === 'quadro0.png');
         const img = capa || q0;
@@ -1454,6 +1499,7 @@ async function telaGaleria() {
         return `<button class="peca-cartao" data-acao="abrir-pasta" data-pasta="${esc(g.pasta)}">
           <div class="peca-imagem ${!capa && q0 ? 'vertical' : ''}">${img ? `<img src="${esc(img.url)}" alt="" loading="lazy">` : ic('filme')}
             <span class="selos"><span class="tag ${g.completo ? 'verde' : 'amarela'}">${g.completo ? 'completo' : 'parcial'}</span>
+            ${g.serie ? `<span class="tag">${g.serie_numero ? `Ep. ${g.serie_numero}` : 'novelinha'}</span>` : ''}
             ${short?.duracao ? `<span class="tag">${minSeg(short.duracao)}</span>` : ''}</span></div>
           <div class="peca-corpo"><strong>${esc(g.titulo)}</strong>
             ${g.produzido_em ? `<span class="dica" title="Data e hora do vídeo">${ic('relogio', 'p')} ${dataHora(g.produzido_em)}</span>` : ''}
@@ -1472,6 +1518,7 @@ async function telaGaleria() {
     try { localStorage.setItem('galeria-ordem', e.target.value); } catch { /* vale só agora */ }
     telaGaleria();
   };
+  ligarSegmentos(tela, 'galeria-aba', (v) => { GALERIA_ABA = v; desenharGaleria(); });
 }
 ACOES['recarregar'] = () => recarregarTelaAtual();
 ACOES['abrir-pasta'] = (b) => {

@@ -112,10 +112,16 @@ async def _produzir_episodio(t: Trabalho, episodio_id: int, *,
                       f"(revisado à mão)")
     else:
         fila.comecar(t, "roteiro", "a IA está escrevendo…")
+        # Novelinha produzida do zero também precisa da bíblia: sem ela o
+        # episódio sairia como sketch e fecharia no pedido de comentário, em vez
+        # de terminar na pergunta do próximo. No longo o plano não entra: o
+        # longo é uma história guarda-chuva, não um degrau da novelinha.
+        from . import episodios
+        novelinha = None if longo else episodios.novelinha_do_episodio(episodio_id, ep)
         roteiro = await roteirista.escrever(
             tema, personagens, pilar=ep["pilar"] or "Escola",
             cenas=14 if longo else 5, tipo="longo" if longo else "short",
-            anteriores=_anteriores())
+            anteriores=_anteriores(), novelinha=novelinha)
         rel = roteiro.pop("_revisao", {})
         fila.terminar(t, "roteiro",
                       f"“{roteiro['titulo']}” · {len(roteiro['cenas'])} cenas · "

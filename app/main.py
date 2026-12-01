@@ -14,7 +14,7 @@ from pydantic import BaseModel, Field
 
 from . import banco, config, seguranca
 from .erros import ErroEstudio
-from .servicos import biblioteca_som, direcao, elenco_audio, galeria, voz
+from .servicos import biblioteca_som, direcao, elenco_audio, galeria, serie, voz
 
 ESTATICO = Path(__file__).parent / "estatico"
 
@@ -271,6 +271,27 @@ def criar_episodio(e: NovoEpisodio) -> dict:
     from .servicos import episodios
     ep, _avisos = episodios.criar(e.tema, e.pilar, e.elenco, e.origem)
     return ep
+
+
+class NovaNovelinha(NovoEpisodio):
+    # o plano e a trava do completo vivem em serie.py: a faixa é a mesma lá
+    episodios: int = Field(serie.MAX_EPISODIOS, ge=serie.MIN_EPISODIOS, le=serie.MAX_EPISODIOS)
+
+
+@app.post("/api/novelinhas")
+async def criar_novelinha(n: NovaNovelinha) -> dict:
+    """Planeja a série e cria um episódio por degrau (até cinco).
+
+    Cada episódio fecha a própria piada e termina na pergunta do seguinte; o
+    último fecha a história. Depois de produzidos, o completo só junta a série
+    inteira, na ordem (a trava fica em serie.pode_juntar).
+    """
+    from .servicos import episodios
+    criados, plano = await episodios.criar_novelinha(
+        n.tema, episodios=n.episodios, pilar=n.pilar, elenco=n.elenco, origem=n.origem)
+    return {"plano": plano,
+            "episodios": [{"id": e["id"], "tema": e["tema"],
+                           "serie_numero": e["serie_numero"]} for e in criados]}
 
 
 class PedidoProducao(BaseModel):

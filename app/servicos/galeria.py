@@ -87,6 +87,14 @@ def _mb(arquivo: Path) -> float:
     return round(arquivo.stat().st_size / (1024 * 1024), 2)
 
 
+def _inteiro(valor: Any) -> int:
+    """Número vindo do roteiro.json: um campo editado à mão não derruba a galeria."""
+    try:
+        return int(valor or 0)
+    except (TypeError, ValueError):
+        return 0
+
+
 def listar() -> list[dict[str, Any]]:
     """Um item por episódio, com os arquivos que ele já tem."""
     saida: list[dict[str, Any]] = []
@@ -126,11 +134,17 @@ def listar() -> list[dict[str, Any]]:
         # data do vídeo (ou, sem vídeo, do arquivo mais novo): é por ela que a galeria ordena
         videos = [a["alterado"] for a in arquivos if a["tipo"] == "video"]
         todos = videos or [a["alterado"] for a in arquivos]
+        # O formato vem do roteiro que a produção deixou na pasta: é ele que
+        # diz se o vídeo é sketch avulso ou episódio de novelinha (e de qual).
         saida.append({
             "produzido_em": _iso(max(todos)) if todos else None,
             "pasta": pasta.name,
             "titulo": roteiro.get("titulo", pasta.name),
             "pilar": roteiro.get("pilar", ""),
+            "formato": str(roteiro.get("formato") or "sketch"),
+            "serie": str(roteiro.get("serie") or ""),
+            "serie_numero": _inteiro(roteiro.get("serie_numero")),
+            "serie_total": _inteiro(roteiro.get("serie_total")),
             "cenas": len(roteiro.get("cenas", [])),
             "pergunta": roteiro.get("pergunta", ""),
             "gancho": roteiro.get("gancho", ""),

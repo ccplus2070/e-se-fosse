@@ -1,6 +1,7 @@
 """Galeria: data e hora de cada vídeo, para o painel ordenar."""
 from __future__ import annotations
 
+import json
 import os
 import re
 
@@ -49,6 +50,39 @@ def test_galeria_do_agente_tem_data_e_ordena_como_o_painel(monkeypatch):
         assert ep["produzido_em"] == galeria._iso(2_000_000_000) and ep["arquivos"][0]["alterado_em"]
         r = c.get("/api/agente/galeria?ordem=aleatoria")
         assert r.status_code == 422 and r.json()["erro"]["codigo"] == "ORDEM_INVALIDA"
+
+
+def test_galeria_traz_formato_e_serie_do_roteiro():
+    pasta = config.EPISODIOS / "ep003-dia-2"
+    saida = pasta / "saida"
+    saida.mkdir(parents=True)
+    (pasta / "roteiro.json").write_text(json.dumps({
+        "titulo": "Dia 2", "formato": "novelinha", "serie": "A escola travou",
+        "serie_numero": 2, "serie_total": 3}), "utf-8")
+    (saida / "short.mp4").write_bytes(b"x")
+    [ep] = galeria.listar()
+    # é por estes campos que a aba "Novela & série" agrupa e ordena os episódios
+    assert ep["formato"] == "novelinha" and ep["serie"] == "A escola travou"
+    assert ep["serie_numero"] == 2 and ep["serie_total"] == 3
+
+
+def test_serie_com_numero_torto_nao_derruba_a_galeria():
+    # o roteiro.json é editável à mão: número inválido vira 0, não erro 500
+    pasta = config.EPISODIOS / "ep005-torto"
+    (pasta / "saida").mkdir(parents=True)
+    (pasta / "roteiro.json").write_text(json.dumps({
+        "serie": "A escola travou", "serie_numero": "dois", "serie_total": None}), "utf-8")
+    (pasta / "saida" / "short.mp4").write_bytes(b"x")
+    [ep] = galeria.listar()
+    assert ep["serie_numero"] == 0 and ep["serie_total"] == 0
+
+
+def test_sketch_nao_tem_serie():
+    saida = config.EPISODIOS / "ep004-avulso" / "saida"
+    saida.mkdir(parents=True)
+    (saida / "short.mp4").write_bytes(b"x")
+    [ep] = galeria.listar()
+    assert ep["formato"] == "sketch" and ep["serie"] == "" and ep["serie_numero"] == 0
 
 
 def test_pasta_sem_arquivo_fica_sem_data(tmp_path, monkeypatch):

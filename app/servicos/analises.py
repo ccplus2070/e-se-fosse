@@ -40,8 +40,10 @@ META_DURACAO_PCT = 0.80
 OUTLIER = 3.0
 FAIXAS = [(0, 1_000, "até 1 mil"), (1_000, 10_000, "1 mil–10 mil"),
           (10_000, 30_000, "10 mil–30 mil"), (30_000, 10**12, "acima de 30 mil")]
+# "formato" entrou junto com a novelinha: sketch, novelinha e completo são
+# públicos diferentes, e comparar os três é o teste que diz se vale continuar.
 VARIAVEIS = ("tema", "gancho", "primeiro_quadro", "titulo", "capa", "ritmo", "final_cta",
-             "duracao", "horario", "voz", "personagem", "outra")
+             "duracao", "horario", "voz", "personagem", "formato", "outra")
 EXTRA = ("continuaram_pct", "duracao_media_s", "duracao_media_pct", "impressoes", "compartilhamentos",
          "views_engajadas", "trafego_feed_pct", "trafego_busca_pct", "inscritos_video")
 

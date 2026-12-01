@@ -109,7 +109,7 @@ def conectar() -> Iterator[sqlite3.Connection]:
 
 # Esquema 4 (API do agente): eventos persistentes, idempotência, checkpoints
 # humanos, pedidos de publicação, métricas e a tabela trabalho usada de verdade.
-ESQUEMA_VERSAO = 8
+ESQUEMA_VERSAO = 9
 
 ESQUEMA_8 = """
 CREATE TABLE IF NOT EXISTS movimento_arte (
@@ -221,6 +221,14 @@ _COLUNAS_TRABALHO = {
 }
 
 
+# Esquema 9: o formato do vídeo (sketch, novelinha, completo) e o lugar do
+# episódio na série. "serie_numero" é 0 em sketch.
+_COLUNAS_EPISODIO = {
+    "serie": "TEXT NOT NULL DEFAULT ''",
+    "serie_numero": "INTEGER NOT NULL DEFAULT 0",
+    "formato": "TEXT NOT NULL DEFAULT 'sketch'",
+}
+
 # Esquema 5: cada personagem escolhe como é desenhado ("imagem" = IA, como
 # antes; "vetor" = esqueleto vetorial animado por código).
 _COLUNAS_PERSONAGEM = {
@@ -231,7 +239,8 @@ _COLUNAS_PERSONAGEM = {
 
 def _migrar(con: sqlite3.Connection) -> None:
     con.executescript(ESQUEMA_4 + ESQUEMA_6 + ESQUEMA_8)
-    for tabela, colunas in (("trabalho", _COLUNAS_TRABALHO), ("personagem", _COLUNAS_PERSONAGEM)):
+    for tabela, colunas in (("trabalho", _COLUNAS_TRABALHO), ("personagem", _COLUNAS_PERSONAGEM),
+                            ("episodio", _COLUNAS_EPISODIO)):
         existentes = {r["name"] for r in con.execute(f"PRAGMA table_info({tabela})").fetchall()}
         for coluna, tipo in colunas.items():
             if coluna not in existentes:

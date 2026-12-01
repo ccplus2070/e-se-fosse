@@ -405,12 +405,19 @@ async def gerar_vozes(roteiro: dict, personagens: dict[str, dict], pasta: Path,
 
 
 def _texto_do_cta(roteiro: dict) -> str:
-    """A última fala do vídeo: o pedido de comentário (ou a pergunta, se faltar).
+    """A última fala do vídeo.
 
-    No formato de Short que estamos seguindo, o vídeo termina na boca de quem
-    pede o comentário e emenda no primeiro quadro. O gancho do próximo episódio
-    não entra aqui: ele vive na descrição e no título do vídeo seguinte.
+    Sketch: o pedido de comentário, emendando no primeiro quadro. O gancho do
+    próximo não entra: ele vive na descrição e no título do vídeo seguinte.
+
+    Novelinha: a última fala é a PERGUNTA do próximo episódio (o gancho). É ela
+    que faz voltar amanhã; o pedido de comentário vai para a descrição e para o
+    comentário fixado, para não gastar os últimos segundos em dois pedidos.
     """
+    if str(roteiro.get("formato") or "") == "novelinha":
+        gancho = " ".join(str(roteiro.get("gancho") or "").split())
+        if gancho:
+            return gancho
     return str(roteiro.get("comentario") or roteiro.get("pergunta") or "").strip()
 
 
