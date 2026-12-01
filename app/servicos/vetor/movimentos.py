@@ -141,9 +141,11 @@ MOVIMENTOS: dict[str, dict[str, Any]] = {
     }},
     "cair": {"duracao": 1.3, "loop": False, "trilhas": {
         # cai para trás e fica deitado no chão (quadril desce até perto dos pés)
-        "raiz": [_k(0, r=0, x=0, y=0), _k(0.25, "out", r=12, x=-10, y=-20),
-                 _k(0.7, "in", r=-84, x=110, y=150), _k(0.8, "out", r=-78, x=104, y=140),
-                 _k(1, "elastic", r=-82, x=108, y=146)],
+        # antecipação (sobe e recua), queda acelerada, IMPACTO achata o corpo e ele quica
+        "raiz": [_k(0, r=0, x=0, y=0, sy=1.0), _k(0.1, "out", r=-4, x=4, y=6, sy=0.94),
+                 _k(0.25, "out", r=12, x=-10, y=-20, sy=1.05),
+                 _k(0.7, "in", r=-84, x=110, y=150, sy=1.04), _k(0.74, "out", r=-84, x=110, y=152, sy=0.86),
+                 _k(0.82, "out", r=-78, x=104, y=140, sy=1.03), _k(1, "elastic", r=-82, x=108, y=146, sy=1.0)],
         "braco_e_sup": [_k(0, r=6), _k(0.3, "out", r=140), _k(1, r=120)],
         "braco_d_sup": [_k(0, r=-6), _k(0.3, "out", r=-150), _k(1, r=-120)],
         "perna_e": [_k(0, r=0), _k(0.5, r=-35), _k(1, r=-20)],
@@ -180,8 +182,10 @@ MOVIMENTOS: dict[str, dict[str, Any]] = {
         "cabeca": [_k(0, r=0, y=0), _k(0.45, r=4, y=3), _k(0.55, r=-2, y=-1), _k(1, r=0, y=0)],
     })},
     "correr": {"duracao": 0.5, "loop": True, "trilhas": {
-        "raiz": [_k(0, y=0), _k(0.25, "out", y=-14), _k(0.5, "in", y=0), _k(0.75, "out", y=-14), _k(1, "in", y=0)],
-        "tronco": [_k(0, r=-10), _k(1, r=-10)],
+        # achata quando o pé bate (contato) e estica no alto do passo
+        "raiz": [_k(0, y=4, sy=0.93), _k(0.25, "out", y=-16, sy=1.05), _k(0.5, "in", y=4, sy=0.93),
+                 _k(0.75, "out", y=-16, sy=1.05), _k(1, "in", y=4, sy=0.93)],
+        "tronco": [_k(0, r=-12), _k(0.25, r=-9), _k(0.5, r=-12), _k(0.75, r=-9), _k(1, r=-12)],
         "perna_e": [_k(0, r=-35), _k(0.5, r=35), _k(1, r=-35)],
         "perna_d": [_k(0, r=35), _k(0.5, r=-35), _k(1, r=35)],
         "braco_e_sup": [_k(0, r=-45), _k(0.5, r=45), _k(1, r=-45)],
@@ -258,12 +262,29 @@ MOVIMENTOS: dict[str, dict[str, Any]] = {
         "braco_d_inf": [_k(0, r=110), _k(1, r=110)],
         "cabeca": [_k(0, y=8), _k(1, y=8)],
     })},
+    # Caminhada (walk cycle) com as 4 poses de cada passo: CONTATO (pernas abertas,
+    # calcanhar no chão), APOIO (o corpo afunda e achata um pouco: é o peso caindo),
+    # PASSAGEM (pernas juntas, a perna de trás passa) e IMPULSO (o corpo sobe e estica).
+    # Dois passos por ciclo = o corpo sobe e desce DUAS vezes. O braço vai ao contrário
+    # da perna do mesmo lado; o tronco inclina para a frente e gira levemente com o passo.
     "andar": {"duracao": 1.0, "loop": True, "trilhas": {
-        "perna_e": [_k(0, r=26), _k(0.5, r=-26), _k(1, r=26)],
-        "perna_d": [_k(0, r=-26), _k(0.5, r=26), _k(1, r=-26)],
-        "braco_e_sup": [_k(0, r=3), _k(0.5, r=22), _k(1, r=3)],
-        "braco_d_sup": [_k(0, r=-22), _k(0.5, r=-3), _k(1, r=-22)],
-        "cabeca": [_k(0, r=-2), _k(0.5, r=2), _k(1, r=-2)],
+        "raiz": [_k(0, y=0, sy=1.0), _k(0.12, "out", y=7, sy=0.97), _k(0.25, "inOut", y=-6, sy=1.02),
+                 _k(0.37, "in", y=-2, sy=1.0), _k(0.5, y=0, sy=1.0), _k(0.62, "out", y=7, sy=0.97),
+                 _k(0.75, "inOut", y=-6, sy=1.02), _k(0.87, "in", y=-2, sy=1.0), _k(1, y=0, sy=1.0)],
+        "tronco": [_k(0, r=-4), _k(0.25, r=-2), _k(0.5, r=-4), _k(0.75, r=-2), _k(1, r=-4)],
+        # perna: contato (aberta) -> apoio -> passagem (quase reta) -> impulso -> contato do outro lado;
+        # sy < 1 na passagem imita o joelho dobrado (a perna é uma peça só)
+        "perna_e": [_k(0, r=26, sy=1.0), _k(0.12, r=14, sy=1.0), _k(0.25, r=0, sy=1.0),
+                    _k(0.37, r=-14, sy=1.0), _k(0.5, r=-26, sy=1.0), _k(0.62, r=-12, sy=0.9),
+                    _k(0.75, r=2, sy=0.86), _k(0.87, r=16, sy=0.95), _k(1, r=26, sy=1.0)],
+        "perna_d": [_k(0, r=-26, sy=1.0), _k(0.12, r=-12, sy=0.9), _k(0.25, r=2, sy=0.86),
+                    _k(0.37, r=16, sy=0.95), _k(0.5, r=26, sy=1.0), _k(0.62, r=14, sy=1.0),
+                    _k(0.75, r=0, sy=1.0), _k(0.87, r=-14, sy=1.0), _k(1, r=-26, sy=1.0)],
+        "braco_e_sup": [_k(0, r=-14), _k(0.5, r=24), _k(1, r=-14)],
+        "braco_d_sup": [_k(0, r=-24), _k(0.5, r=14), _k(1, r=-24)],
+        "braco_e_inf": [_k(0, r=-8), _k(0.5, r=-18), _k(1, r=-8)],
+        "braco_d_inf": [_k(0, r=18), _k(0.5, r=8), _k(1, r=18)],
+        "cabeca": [_k(0, r=-2, y=0), _k(0.25, r=0, y=-2), _k(0.5, r=2, y=0), _k(0.75, r=0, y=-2), _k(1, r=-2, y=0)],
     }},
     "abaixar": {"duracao": 1.15, "loop": False, "ajustar_a_fala": True, "trilhas": {
         "tronco": [_k(0, y=0, sy=1), _k(0.35, "out", y=53, sy=0.84),
@@ -359,10 +380,14 @@ MOVIMENTOS: dict[str, dict[str, Any]] = {
         ],
         "cabeca": [_k(0, r=0), _k(0.32, r=5), _k(0.77, r=4), _k(1, r=0)],
     }},
+    # Reação/susto: um instante de ANTECIPAÇÃO (encolhe), o corpo ESTICA para cima,
+    # passa do ponto e volta ACHATANDO um pouco antes de assentar. Exagero controlado.
     "reacao": {"duracao": 0.8, "loop": False, "trilhas": {
-        "cabeca": [_k(0, r=0), _k(0.28, "out", r=-9), _k(1, r=0)],
-        "braco_e_sup": [_k(0, r=0), _k(0.2, "out", r=22), _k(1, r=0)],
-        "braco_d_sup": [_k(0, r=0), _k(0.2, "out", r=-22), _k(1, r=0)],
+        "raiz": [_k(0, y=0, sy=1.0), _k(0.08, "out", y=5, sy=0.95), _k(0.24, "out", y=-12, sy=1.07),
+                 _k(0.5, "in", y=2, sy=0.97), _k(0.7, y=0, sy=1.01), _k(1, y=0, sy=1.0)],
+        "cabeca": [_k(0, r=0), _k(0.08, r=3), _k(0.28, "out", r=-9), _k(1, r=0)],
+        "braco_e_sup": [_k(0, r=0), _k(0.08, r=-6), _k(0.2, "back", r=26), _k(1, r=0)],
+        "braco_d_sup": [_k(0, r=0), _k(0.08, r=6), _k(0.2, "back", r=-26), _k(1, r=0)],
     }},
     "cambalear": {"duracao": 1.2, "loop": True, "trilhas": _respira({
         "raiz": [_k(0, r=-8, x=-6), _k(0.5, r=8, x=6), _k(1, r=-8, x=-6)],
