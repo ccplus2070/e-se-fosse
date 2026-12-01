@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import subprocess
 import time
+from pathlib import Path
 
 import pytest
 from PIL import Image
@@ -57,6 +58,7 @@ def _quadros(n: int = 2):
 
 def _rodar(tmp_path, monkeypatch, proc: _FfmpegFalso, **kwargs) -> None:
     def falso(cmd, **_: object) -> _FfmpegFalso:
+        Path(cmd[-1]).write_bytes(b"mp4 novo")
         return proc
 
     monkeypatch.setattr(montagem.subprocess, "Popen", falso)
@@ -70,6 +72,7 @@ def test_monta_o_video_e_devolve_o_caminho(tmp_path, monkeypatch):
     destino = _rodar(tmp_path, monkeypatch, proc)
 
     assert destino == tmp_path / "short.mp4"
+    assert destino.read_bytes() == b"mp4 novo"
     assert proc.stdin.escrito == 2 * 8 * 8 * 3            # dois quadros rgb24
     assert not proc.morto
 
@@ -86,15 +89,16 @@ def test_ffmpeg_que_para_de_ler_vira_erro_legivel_e_sem_arquivo(tmp_path, monkey
     assert not (tmp_path / "short.mp4").exists()          # nada truncado na pasta de saída
 
 
-def test_codigo_de_saida_diferente_de_zero_apaga_o_que_sobrou(tmp_path, monkeypatch):
+def test_codigo_de_saida_diferente_de_zero_preserva_o_video_anterior(tmp_path, monkeypatch):
     destino = tmp_path / "short.mp4"
-    destino.write_bytes(b"mp4 pela metade")
+    destino.write_bytes(b"mp4 anterior")
 
     with pytest.raises(RuntimeError) as erro:
         _rodar(tmp_path, monkeypatch, _FfmpegFalso(codigo=1))
 
     assert "falhou ao montar" in str(erro.value)
-    assert not destino.exists()
+    assert destino.read_bytes() == b"mp4 anterior"
+    assert not list(tmp_path.glob(".render-*"))
 
 
 def test_ffmpeg_pendurado_e_morto_pelo_prazo(tmp_path, monkeypatch):

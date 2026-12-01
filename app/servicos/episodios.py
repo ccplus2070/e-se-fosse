@@ -218,9 +218,23 @@ async def escrever_roteiro(eid: int) -> dict[str, Any]:
     ep = ler(eid)
     tema, _aviso = producao.limpar_tema(ep["tema"] or ep["titulo"])
     personagens = producao._elenco()
-    roteiro = await roteirista.escrever(tema, personagens, pilar=ep["pilar"] or "Escola", cenas=5,
-                                        tipo="short", anteriores=producao._anteriores(),
-                                        novelinha=novelinha_do_episodio(eid, ep))
+    try:
+        roteiro = await roteirista.escrever(tema, personagens, pilar=ep["pilar"] or "Escola", cenas=5,
+                                            tipo="short", anteriores=producao._anteriores(),
+                                            novelinha=novelinha_do_episodio(eid, ep))
+    except roteirista.ErroRoteiro as erro:
+        reprovado = isinstance(erro, roteirista.RoteiroReprovado)
+        if reprovado:
+            codigo = "ROTEIRO_REPROVADO"
+            mensagem = "As tentativas de roteiro foram reprovadas na conferência."
+            dica = "Revise o tema e as regras do canal antes de tentar novamente."
+        else:
+            codigo = "ROTEIRISTA_INDISPONIVEL"
+            mensagem = "O provedor de roteiro não retornou uma resposta utilizável."
+            dica = "Confira o provedor e a conexão em Ajustes e tente novamente."
+        eventos.publicar("episodio.roteiro_falhou", mensagem, "aviso", episodio_id=eid,
+                         dados={"codigo": codigo})
+        raise ErroEstudio(502, codigo, mensagem, dica) from None
     roteiro.pop("_revisao", None)
     if not roteiro.get("cenas"):
         raise ErroEstudio(502, "ROTEIRO_VAZIO", "A IA não devolveu um roteiro válido.",

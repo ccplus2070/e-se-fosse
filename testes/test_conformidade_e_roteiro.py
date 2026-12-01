@@ -228,3 +228,20 @@ def test_escrever_roteiro_vira_tarefa_e_evento(cliente, monkeypatch):
             break
         time.sleep(0.1)
     assert ev and ev[-1]["episodio_id"] == eid and ev[-1]["dados"]["ok"] is True
+
+
+def test_painel_mostra_erro_do_roteiro_e_registra_sem_detalhe_do_provedor(cliente, monkeypatch):
+    from app.servicos import roteirista
+
+    async def falhar(*args, **kwargs):
+        raise roteirista.RoteiroReprovado("detalhe interno do provedor")
+
+    monkeypatch.setattr(roteirista, "escrever", falhar)
+    eid = _novo(cliente)
+    resposta = cliente.post(f"/api/episodios/{eid}/roteiro")
+    assert resposta.status_code == 502
+    assert resposta.json()["erro"]["codigo"] == "ROTEIRO_REPROVADO"
+    assert "detalhe interno" not in resposta.text
+    eventos = cliente.get("/api/agente/eventos?tipos=episodio.roteiro_falhou").json()["eventos"]
+    assert eventos[-1]["episodio_id"] == eid
+    assert eventos[-1]["dados"]["codigo"] == "ROTEIRO_REPROVADO"

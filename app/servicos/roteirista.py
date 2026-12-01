@@ -35,6 +35,10 @@ class ErroRoteiro(RuntimeError):
     pass
 
 
+class RoteiroReprovado(ErroRoteiro):
+    """O provedor respondeu, mas a conferência do roteiro reprovou a resposta."""
+
+
 # --------------------------------------------------------------------------- #
 # As regras do canal, que a IA tem de seguir
 # --------------------------------------------------------------------------- #
@@ -703,11 +707,13 @@ async def escrever(tema: str, personagens: list[dict[str, Any]], *, pilar: str =
                            tipo=tipo, anteriores=anteriores, novelinha=novelinha)
     nomes = {p["nome"] for p in personagens}
     ultimo = ""
+    reprovado = False
     for n in range(tentativas):
         try:
             roteiro = await _pedir(prompt)
         except ErroRoteiro as erro:
             ultimo = str(erro)
+            reprovado = False
             continue
         # os personagens que a história inventou passam a valer na conferência
         inventados = novos_personagens(roteiro, nomes)
@@ -729,8 +735,10 @@ async def escrever(tema: str, personagens: list[dict[str, Any]], *, pilar: str =
             roteiro["_revisao"] = rel
             return roteiro
         ultimo = "; ".join(rel["erros"])
+        reprovado = True
         prompt += f"\n\nA tentativa anterior foi recusada por: {ultimo}. Corrija e reenvie."
-    raise ErroRoteiro(f"Não consegui um roteiro válido: {ultimo}")
+    erro_final = RoteiroReprovado if reprovado else ErroRoteiro
+    raise erro_final(f"Não consegui um roteiro válido: {ultimo}")
 
 
 async def planejar_serie(tema: str, personagens: list[dict[str, Any]], *, pilar: str = "Escola",
