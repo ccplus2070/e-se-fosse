@@ -777,6 +777,14 @@ def integracao_estado() -> dict:
             "versao": integracao.versao(app.openapi())}
 
 
+@app.get("/api/integracao/console", include_in_schema=False)
+def integracao_console(desde: int = 0, antes: int = 0, limite: int = 200, so_problemas: bool = False,
+                       busca: str = "") -> dict:
+    """Console do Grok: linhas novas (desde) para o ao vivo, ou anteriores (antes) para o histórico."""
+    from .servicos import atividade_agente
+    return atividade_agente.linhas(desde, antes, limite, so_problemas, busca)
+
+
 @app.get("/api/integracao/atividade", include_in_schema=False)
 def integracao_atividade(horas: int = 24) -> dict:
     from .servicos import atividade_agente

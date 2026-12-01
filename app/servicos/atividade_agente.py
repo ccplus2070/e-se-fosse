@@ -138,3 +138,35 @@ def resumo(horas: int = 24, ultimas: int = 40) -> dict[str, Any]:
         "tarefas": sorted(tarefas.values(), key=lambda t: t["fim"], reverse=True)[:15],
         "ultimas": linhas[:max(1, min(ultimas, 200))],
     }
+
+
+def linhas(desde: int = 0, antes: int = 0, limite: int = 200, so_problemas: bool = False,
+           busca: str = "") -> dict[str, Any]:
+    """Linhas do console, da mais antiga para a mais nova.
+
+    desde: só as novas (id > desde), para o "ao vivo". antes: as mais antigas que
+    esse id, para rolar o histórico. Sem nenhum dos dois: as últimas `limite`.
+    """
+    garantir()
+    limite = max(1, min(int(limite), 500))
+    filtros, args = [], []
+    if desde:
+        filtros.append("id > ?")
+        args.append(int(desde))
+    if antes:
+        filtros.append("id < ?")
+        args.append(int(antes))
+    if so_problemas:
+        filtros.append("status >= 400")
+    if busca:
+        filtros.append("(caminho LIKE ? OR tarefa LIKE ? OR agente LIKE ?)")
+        args += [f"%{busca[:60]}%"] * 3
+    onde = (" WHERE " + " AND ".join(filtros)) if filtros else ""
+    ordem = "ASC" if desde else "DESC"            # ao vivo: as próximas; histórico: as anteriores
+    with banco.conectar() as con:
+        itens = banco.dics(con.execute(
+            f"SELECT * FROM agente_chamada{onde} ORDER BY id {ordem} LIMIT ?", (*args, limite)).fetchall())
+        maior = con.execute("SELECT MAX(id) FROM agente_chamada").fetchone()[0] or 0
+    if ordem == "DESC":
+        itens.reverse()
+    return {"linhas": itens, "ultimo_id": maior, "tem_mais_antigas": bool(itens) and len(itens) == limite and not desde}

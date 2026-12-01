@@ -48,3 +48,21 @@ def test_prompt_e_novidades_no_painel(cliente):
     assert "<pre><code>" in pagina and "ESTUDIO_TAREFA" in pagina
     assert "/grok/doc/novidades" in cliente.get("/grok").text
     assert integracao.novidades(1)[0]["titulo"]
+
+
+def test_console_ao_vivo_e_historico(cliente):
+    cab = {"X-Estudio-Agente": "grok", "X-Estudio-Tarefa": "console"}
+    base = cliente.get("/api/integracao/console?limite=1").json()["ultimo_id"]
+    for _ in range(5):
+        cliente.get("/api/agente/pilares", headers=cab)
+    cliente.delete("/api/agente/episodios/3", headers=cab)
+    novas = cliente.get(f"/api/integracao/console?desde={base}").json()
+    ids = [l["id"] for l in novas["linhas"]]
+    assert len(ids) == 6 and ids == sorted(ids) and novas["ultimo_id"] == ids[-1]
+    assert cliente.get(f"/api/integracao/console?desde={ids[-1]}").json()["linhas"] == []      # nada novo
+    antigas = cliente.get(f"/api/integracao/console?antes={ids[-1]}&limite=3").json()
+    assert [l["id"] for l in antigas["linhas"]] == ids[-4:-1] and antigas["tem_mais_antigas"]
+    so = cliente.get(f"/api/integracao/console?desde={base}&so_problemas=true").json()["linhas"]
+    assert [l["status"] for l in so] == [403]
+    busca = cliente.get(f"/api/integracao/console?desde={base}&busca=episodios").json()["linhas"]
+    assert len(busca) == 1
