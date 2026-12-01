@@ -50,8 +50,12 @@ def email_do_login(jwt_cf: str | None, certificados: dict[str, str] | None = Non
         return None
     try:
         from google.auth import jwt as gjwt
-        dados = gjwt.decode(jwt_cf, certs=certificados or _certificados(), audience=_env("ESTUDIO_CF_AUD"))
+        # A Cloudflare manda "aud" como LISTA; o google-auth só compara texto. Confere à parte.
+        dados = gjwt.decode(jwt_cf, certs=certificados or _certificados(), verify=True)
     except Exception:
+        return None
+    aud = dados.get("aud")
+    if _env("ESTUDIO_CF_AUD") not in (aud if isinstance(aud, list) else [aud]):
         return None
     if dados.get("iss") and _env("ESTUDIO_CF_EQUIPE") not in str(dados.get("iss")):
         return None
