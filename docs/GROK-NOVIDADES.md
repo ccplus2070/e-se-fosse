@@ -4,6 +4,12 @@ O que mudou no estúdio para o agente, do mais novo para o mais antigo. Toda mel
 afeta o Grok (rotas, comandos, regras de uso ou o prompt) entra aqui e aparece no painel
 em Sistema › Integração e no Manual (/grok).
 
+## 2026-12-01 · Endereço na internet
+- `https://estudio.roterizacao.cloud/grok`: o manual, aberto pela internet.
+- `/api/agente/...` no mesmo endereço: para ler, acrescente `?chave=<chave de leitura>`; para agir,
+  mande o cabeçalho `X-Estudio-Token`. A chave na URL não vale para ações (403).
+- O resto do endereço é o painel do Julio, com o login dele: não é para você.
+
 ## 2026-12-01 · O estúdio mudou para o servidor
 - O painel oficial agora roda no servidor .24, 24 h: `http://100.80.78.66:8810` (rede do Tailscale). O painel
   do PC foi desligado.

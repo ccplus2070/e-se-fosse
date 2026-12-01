@@ -5,7 +5,9 @@ O estudio.ps1 (pasta D:\Youtube\e-se-fosse) já aponta para o servidor ($env:EST
 de %LOCALAPPDATA%\e-se-fosse\token-agente.txt.
 
 ANTES DE QUALQUER COISA
-1. Tudo o que você precisa está em http://100.80.78.66:8810/grok (ou em /grok.md, em texto).
+1. Tudo o que você precisa está em https://estudio.roterizacao.cloud/grok (ou em /grok.md, em texto).
+   Pela internet: para LER, acrescente ?chave=<chave de leitura> às URLs de /api/agente; para AGIR, mande
+   o cabeçalho X-Estudio-Token. Na rede do Tailscale o mesmo vale em http://100.80.78.66:8810.
    Mantenha-se atualizado: no começo de cada sessão e uma vez por dia, abra /grok/versao.
    Se o campo "versao" mudou, releia o manual antes de continuar.
    Leia também o "Guia do Grok" e as "Regras do canal".
