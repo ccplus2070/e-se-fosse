@@ -1,14 +1,22 @@
 """Piloto automático: do nada ao vídeo pronto, sem intervenção.
 
-    python piloto.py                    1 episódio: tema novo -> vídeo
+    python piloto.py                    abre ou continua a novelinha: 1 episódio
     python piloto.py --quantos 3        3 episódios seguidos
+    python piloto.py --episodios 3      novelinha nova com 3 episódios (2 a 5)
     python piloto.py --radar            pega o tema dos virais do dia
     python piloto.py --pilar Sátira     força o pilar
     python piloto.py --longo            vídeo longo de 5 a 6 min
     python piloto.py --tema "E se ..."  tema fixo
     python piloto.py --rascunho         resolução menor, mais rápido
+    python piloto.py --sketch           sketch avulso, mesmo com novelinha aberta
 
-O que ele faz sozinho, em ordem:
+Novelinha primeiro: com série aberta ele produz o episódio que falta; sem
+série, planeja uma novelinha nova (`--episodios`, até cinco) e produz o
+episódio 1. Os dois caminhos são os do painel (producao.produzir_episodio):
+leem a bíblia da série e fazem o roteiro terminar no gancho do próximo.
+
+O sketch (--sketch, --tema e --longo) continua sendo o caminho antigo, que faz
+sozinho, em ordem:
   1. escolhe o tema (radar, pilar da vez ou o que você mandou);
   2. escreve o roteiro e confere contra as regras do canal;
   3. escala a voz de cada personagem;
@@ -27,7 +35,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from app import banco, config
-from app.servicos import imagem_ia, produtor, radar, roteirista, voz
+from app.servicos import imagem_ia, produtor, radar, roteirista, serie, voz
 
 PILARES = ["Escola", "Jogo", "Família", "Sátira", "Brasil"]
 
@@ -58,26 +66,108 @@ def proximo_horario(longo: bool) -> datetime:
     return agenda.proximo_horario(longo)
 
 
+async def _tema_do_radar(personagens: list[dict], pilar: str) -> tuple[str, str, str]:
+    """Tema, pilar e origem dos virais do dia; ("", pilar, "") se o radar falhar."""
+    print("  radar: procurando virais…")
+    try:
+        await radar.coletar(descobrir=True)
+        ideias = await radar.temas_do_radar(personagens, quantos=3)
+    except Exception as erro:
+        print(f"  radar falhou ({str(erro)[:80]}); seguindo sem ele")
+        return "", pilar, ""
+    if not ideias:
+        return "", pilar, ""
+    ideia = ideias[0]
+    print(f"  tema do radar: {ideia.get('tema', '')}")
+    print(f"  inspirado em: {ideia.get('origem', '')}")
+    return ideia.get("tema", ""), ideia.get("pilar", pilar), ideia.get("origem", "")
+
+
+async def abrir_novelinha(args, personagens: list[dict], inicio: float) -> dict:
+    """Planeja uma novelinha nova e produz o episódio 1, pelo caminho do painel.
+
+    `--episodios` diz o tamanho da série (2 a 5); o pilar segue a rotação do
+    canal (`proximo_pilar`, a mesma dos sketches). A série nasce inteira no
+    banco, com a bíblia em cada pasta: os próximos episódios saem sozinhos,
+    um por execução.
+    """
+    from app.servicos import episodios, roteirista
+
+    pilar = args.pilar or proximo_pilar()
+    tema, origem = "", ""
+    if args.radar:
+        tema, pilar, origem = await _tema_do_radar(personagens, pilar)
+    print(f"  novelinha nova: {args.episodios} episódios · pilar {pilar}")
+    try:
+        criados, plano = await episodios.criar_novelinha(
+            tema, episodios=args.episodios, pilar=pilar,
+            elenco=[p["nome"] for p in personagens],
+            origem=origem or "novelinha")
+    except (roteirista.ErroRoteiro, serie.ErroSerie) as erro:
+        # sem provedor de roteiro não há plano: falha dizendo o motivo, em vez
+        # de cair num sketch que ninguém pediu
+        raise RuntimeError(f"não deu para planejar a série: {erro}") from erro
+    print(f"  série “{plano['serie']}”: {len(criados)} episódios criados")
+    return await continuar_serie(args, {"episodio": criados[0], "aviso": ""}, inicio)
+
+
+async def continuar_serie(args, alvo: dict, inicio: float) -> dict:
+    """Produz o episódio que falta na novelinha aberta, pelo caminho do painel.
+
+    O miolo fica em `producao.produzir_episodio` de propósito: é ele que lê a
+    bíblia da série (`novelinha.json`), escreve o roteiro pagando o gancho
+    anterior e fecha no gancho do próximo. Aqui o piloto só escolhe o episódio
+    e reporta; quem grava e agenda é a mesma produção do painel.
+    """
+    from app.servicos import producao
+    from app.servicos.fila import fila
+
+    ep = alvo["episodio"]
+    eid = int(ep["id"])
+    print(f"  novelinha “{ep['serie']}”: episódio {ep['serie_numero']} pendente")
+    if alvo["aviso"]:
+        print(f"  aviso: {alvo['aviso']}")
+
+    if not args.rascunho:
+        # render final: mesmos checkpoints do painel, antes de gastar imagem
+        from app.servicos import trabalhos
+        await trabalhos.conferir_final(eid)
+
+    t = fila.novo(ep["titulo"] or ep["tema"], episodio_id=eid, tipo="producao",
+                  parametros={"episodio_id": eid, "rascunho": args.rascunho,
+                              "longo": False, "origem": "piloto"})
+    await fila.rodar(t, lambda trab: producao.produzir_episodio(
+        trab, eid, rascunho=args.rascunho, longo=False))
+    if t.estado != "pronto":
+        # a fila já gravou o erro; o piloto precisa falhar de verdade
+        raise RuntimeError(t.erro or "a produção não terminou")
+
+    feito = t.resultado
+    print(f"  pronto em {round(time.time() - inicio)}s · {feito.get('duracao')}s de vídeo")
+    print(f"  pasta: {feito.get('pasta', '')}")
+    print(f"  agendado: {feito.get('publicar_em', '')}")
+    return feito
+
+
 async def um_episodio(args, personagens: list[dict], n: int, total: int) -> dict:
     inicio = time.time()
     print(f"\n{'=' * 60}\nEPISÓDIO {n} de {total}")
+
+    # 0. novelinha ---------------------------------------------------------
+    # Uma série é uma promessa: enquanto falta episódio, o piloto continua a
+    # série; sem série aberta, planeja uma nova. Sketch só a pedido.
+    if not args.sketch:
+        from app.servicos import episodios
+        alvo = episodios.serie_em_andamento()
+        if alvo:
+            return await continuar_serie(args, alvo, inicio)
+        return await abrir_novelinha(args, personagens, inicio)
 
     # 1. tema -------------------------------------------------------------
     pilar = args.pilar or proximo_pilar()
     tema, origem = args.tema or "", ""
     if args.radar and not tema:
-        print("  radar: procurando virais…")
-        try:
-            await radar.coletar(descobrir=True)
-            ideias = await radar.temas_do_radar(personagens, quantos=3)
-            if ideias:
-                tema = ideias[0].get("tema", "")
-                pilar = ideias[0].get("pilar", pilar)
-                origem = ideias[0].get("origem", "")
-                print(f"  tema do radar: {tema}")
-                print(f"  inspirado em: {origem}")
-        except Exception as erro:
-            print(f"  radar falhou ({str(erro)[:80]}); seguindo sem ele")
+        tema, pilar, origem = await _tema_do_radar(personagens, pilar)
     if not tema:
         print(f"  pilar da vez: {pilar} — a IA escolhe o tema")
 
@@ -160,12 +250,23 @@ async def um_episodio(args, personagens: list[dict], n: int, total: int) -> dict
 async def principal() -> None:
     p = argparse.ArgumentParser(description="Piloto automático do Estúdio E Se Fosse")
     p.add_argument("--quantos", type=int, default=1)
+    p.add_argument("--episodios", type=int, default=serie.MAX_EPISODIOS,
+                   help="episódios da novelinha nova (2 a 5)")
     p.add_argument("--radar", action="store_true")
     p.add_argument("--pilar", default="")
     p.add_argument("--tema", default="")
     p.add_argument("--longo", action="store_true")
     p.add_argument("--rascunho", action="store_true")
+    p.add_argument("--sketch", action="store_true",
+                   help="sketch avulso, em vez de novelinha")
     args = p.parse_args()
+    # Tema fixo e longo são pedidos de sketch: abrir uma novelinha no meio deles
+    # seria trocar o que você pediu por outra coisa. --sketch é a mesma escolha,
+    # explícita, quando há série aberta.
+    if args.longo or args.tema:
+        args.sketch = True
+    if not serie.MIN_EPISODIOS <= args.episodios <= serie.MAX_EPISODIOS:
+        p.error(f"--episodios vai de {serie.MIN_EPISODIOS} a {serie.MAX_EPISODIOS}")
 
     config.garantir_pastas()
     personagens = elenco()

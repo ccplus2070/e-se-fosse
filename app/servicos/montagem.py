@@ -18,6 +18,7 @@ from __future__ import annotations
 import itertools
 import json
 import math
+import re
 import shutil
 import subprocess
 import tempfile
@@ -692,3 +693,161 @@ def _mensagem(estourou: dict[str, bool], tempo: int, erros: Any, destino: Path) 
         return (f"o ffmpeg passou de {tempo}s e foi interrompido ao montar "
                 f"{destino.name}{_erro_do_ffmpeg(erros)}")
     return f"ffmpeg falhou ao montar o vídeo ({destino.name}){_erro_do_ffmpeg(erros)}"
+
+
+# --------------------------------------------------------------------------- #
+# O completo da novelinha (concatenação dos Shorts já prontos)
+# --------------------------------------------------------------------------- #
+
+# O que precisa bater para a concatenação copiar os streams. Duração NÃO
+# entra: cada episódio tem a sua, de propósito.
+CAMPOS_DO_FORMATO = ("largura", "altura", "fps", "codec", "perfil", "pix_fmt",
+                     "audio_codec", "taxa_audio", "canais")
+
+
+def formato_do_video(d: dict[str, Any] | None) -> tuple | None:
+    """A assinatura que decide cópia ou re-encode (None quando não deu para ler)."""
+    if not d or not d.get("largura") or not d.get("altura"):
+        return None
+    return tuple(d.get(c) for c in CAMPOS_DO_FORMATO)
+
+
+def descricao_video(caminho: Path) -> dict[str, Any] | None:
+    """Formato, codecs e duração pelo cabeçalho do ffmpeg (None se não der para ler).
+
+    A concatenação sem re-encode só vale quando os episódios têm a mesma
+    assinatura (tamanho, fps exato, codec/perfil/pixel e áudio); é esta leitura
+    que decide entre copiar e re-encodar. O fps fica com duas casas: 30 e 30.00
+    são o mesmo, 29.97 e 30 não são.
+    """
+    try:
+        r = _rodar_ffmpeg([ffmpeg(), "-i", str(caminho)], tempo=TEMPO_MEDICAO,
+                          capture_output=True, text=True, errors="ignore")
+    except Exception:
+        return None
+    dados: dict[str, Any] = {"largura": None, "altura": None, "fps": None, "duracao": None,
+                             "codec": "", "perfil": "", "pix_fmt": "",
+                             "audio_codec": "", "taxa_audio": None, "canais": ""}
+    for linha in (r.stderr or "").splitlines():
+        if "Video:" in linha and dados["largura"] is None:
+            achado = re.search(r"(\d{2,5})x(\d{2,5})", linha)
+            if achado:
+                dados["largura"], dados["altura"] = int(achado.group(1)), int(achado.group(2))
+            achado = re.search(r"([\d.]+)\s*fps", linha)
+            if achado:
+                dados["fps"] = round(float(achado.group(1)), 2)
+            # "Video: h264 (High), yuv420p, 1080x1920…": codec, perfil e pixel
+            resto = linha.split("Video:", 1)[1].strip()
+            dados["codec"] = resto.split("(")[0].split(",")[0].strip()
+            achado = re.search(r"\(([^)]+)\)", resto)
+            dados["perfil"] = achado.group(1).strip() if achado else ""
+            achado = re.search(r"\b(yuv\w+|rgb\w+|gray\w*|nv12|p010\w*)\b", resto)
+            dados["pix_fmt"] = achado.group(1) if achado else ""
+        elif "Audio:" in linha and not dados["audio_codec"]:
+            resto = linha.split("Audio:", 1)[1].strip()
+            # "aac (LC) (mp4a / 0x…)" é o mesmo aac em todo render: fica só o nome
+            dados["audio_codec"] = resto.split("(")[0].split(",")[0].strip()
+            achado = re.search(r"(\d+)\s*Hz", resto)
+            dados["taxa_audio"] = int(achado.group(1)) if achado else None
+            for canal in ("stereo", "mono", "5.1", "7.1"):
+                if canal in resto:
+                    dados["canais"] = canal
+                    break
+        elif "Duration:" in linha and dados["duracao"] is None:
+            bruto = linha.split("Duration:")[1].split(",")[0].strip()
+            try:
+                h, m, s = bruto.split(":")
+                dados["duracao"] = round(int(h) * 3600 + int(m) * 60 + float(s), 2)
+            except ValueError:
+                pass
+    if not dados["largura"] or not dados["altura"]:
+        return None
+    return dados
+
+
+def metadados_do_completo(resumo: dict[str, Any], canal: str = "E Se Fosse?") -> dict[str, Any]:
+    """Título, descrição e hashtags do vídeo que junta a novelinha inteira.
+
+    O completo é um vídeo de vídeo, não um episódio: a descrição lista os
+    episódios na ordem, porque é isso que faz alguém que caiu no meio voltar
+    para o começo.
+    """
+    serie = str(resumo.get("serie") or "Novelinha")
+    eps = resumo.get("episodios") or []
+    titulo = f"{serie} — a novelinha completa ({len(eps)} episódios)"[:100]
+    linhas = [f"A novelinha “{serie}” inteira, do primeiro gancho ao último.", ""]
+    for e in eps:
+        linhas.append(f"{int(e.get('numero') or 0)}. {e.get('titulo') or ''}")
+    linhas += ["", f"{len(eps)} episódios de cerca de um minuto, na ordem em que a história foi ao ar.",
+               f"Canal {canal}: E se…?", "", "#esefosse #novelinha #animação"]
+    return {"titulo": titulo, "descricao": "\n".join(linhas),
+            "hashtags": ["#esefosse", "#novelinha", "#animação"],
+            "serie": serie, "episodios": [int(e.get("numero") or 0) for e in eps]}
+
+
+def _linha_da_lista(caminho: Path) -> str:
+    """Uma linha do arquivo de concat: aspas simples com o escape do ffmpeg."""
+    return "file '" + str(caminho.resolve().as_posix()).replace("'", "'\\''") + "'"
+
+
+def montar_completo(videos: list[Path], destino: Path, tempo: int = TEMPO_FFMPEG) -> Path:
+    """Junta os Shorts da novelinha num vídeo só, na ordem dada.
+
+    Copia os streams quando todos os episódios têm a mesma assinatura de vídeo
+    e áudio (tamanho, fps exato, codec, perfil, pixel, codec/faixa/canais de
+    áudio) — o caso normal, mesma receita de render. A duração de cada episódio
+    é diferente de propósito (1:00, 1:12…), então ela não entra na comparação.
+    Misturou rascunho com final (720x1280 com 1080x1920) ou outra receita de
+    encode, re-encoda uma vez, ajustando tudo para o formato do primeiro.
+
+    Falha vira RuntimeError e o parcial é apagado: a galeria não pode oferecer
+    um completo pela metade como se estivesse pronto.
+    """
+    videos = [Path(v) for v in videos]
+    if len(videos) < 2:
+        raise ValueError("um completo precisa de pelo menos dois episódios")
+    faltam = [v.name for v in videos if not v.exists()]
+    if faltam:
+        raise RuntimeError(f"falta o vídeo de {len(faltam)} episódio(s): {', '.join(faltam)}")
+
+    destino.parent.mkdir(parents=True, exist_ok=True)
+    descricoes = [descricao_video(v) for v in videos]
+    primeiro = next((d for d in descricoes if d), None)
+    # Compara a assinatura do formato (tamanho, fps, codec, perfil, pixel e
+    # áudio): a duração muda de episódio para episódio e faria todo completo
+    # cair no re-encode.
+    formato = formato_do_video(primeiro)
+    copia = formato is not None and all(formato_do_video(d) == formato for d in descricoes)
+
+    lista = tempfile.NamedTemporaryFile("w", encoding="utf-8", suffix=".txt", delete=False)
+    try:
+        lista.write("\n".join(_linha_da_lista(v) for v in videos) + "\n")
+        lista.close()
+        cmd = [ffmpeg(), "-y", "-loglevel", "error", "-f", "concat", "-safe", "0",
+               "-i", lista.name]
+        if copia:
+            cmd += ["-c", "copy"]
+        else:
+            largura, altura = ((primeiro["largura"], primeiro["altura"]) if primeiro
+                               else (SHORT.largura, SHORT.altura))
+            fps = (primeiro or {}).get("fps") or FPS
+            cmd += ["-vf", (f"scale={largura}:{altura}:force_original_aspect_ratio=decrease,"
+                            f"pad={largura}:{altura}:(ow-iw)/2:(oh-ih)/2"),
+                    "-r", str(fps),
+                    "-c:v", "libx264", "-preset", "medium", "-crf", "20",
+                    "-pix_fmt", "yuv420p",
+                    "-c:a", "aac", "-b:a", "192k", "-ac", "2", "-ar", "44100"]
+        cmd += ["-movflags", "+faststart", str(destino)]
+        try:
+            r = _rodar_ffmpeg(cmd, tempo=tempo, capture_output=True, text=True, errors="ignore")
+        except Exception:
+            destino.unlink(missing_ok=True)
+            raise
+        if r.returncode != 0:
+            destino.unlink(missing_ok=True)
+            linhas = (r.stderr or "").strip().splitlines()
+            detalhe = f": {linhas[-1][:300]}" if linhas else ""
+            raise RuntimeError(f"ffmpeg falhou ao juntar a novelinha ({destino.name}){detalhe}")
+    finally:
+        Path(lista.name).unlink(missing_ok=True)
+    return destino

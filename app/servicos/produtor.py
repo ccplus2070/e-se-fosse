@@ -19,7 +19,8 @@ import numpy as np
 from PIL import Image, ImageDraw
 
 from .. import config
-from . import arte, camera, diretor, elenco_audio, encenacao, imagem_ia, montagem, som_sintetico, trava, voz
+from . import (arte, camera, conferencia_fala, diretor, elenco_audio, encenacao,
+               imagem_ia, montagem, som_sintetico, trava, voz)
 from .montagem import LONGO, RASCUNHO_LONGO, RASCUNHO_SHORT, SHORT, Formato
 
 CORES_LEGENDA = [(255, 255, 255), (255, 212, 59), (142, 230, 255), (255, 154, 200),
@@ -404,65 +405,129 @@ async def gerar_vozes(roteiro: dict, personagens: dict[str, dict], pasta: Path,
                                       refazer=True)
 
 
+def _texto_do_cta(roteiro: dict) -> str:
+    """A última fala do vídeo.
+
+    Sketch: o pedido de comentário, emendando no primeiro quadro. O gancho do
+    próximo não entra: ele vive na descrição e no título do vídeo seguinte.
+
+    Novelinha: a última fala é a PERGUNTA do próximo episódio (o gancho). É ela
+    que faz voltar amanhã; o pedido de comentário vai para a descrição e para o
+    comentário fixado, para não gastar os últimos segundos em dois pedidos.
+    """
+    if str(roteiro.get("formato") or "") == "novelinha":
+        gancho = " ".join(str(roteiro.get("gancho") or "").split())
+        if gancho:
+            return gancho
+    return str(roteiro.get("comentario") or roteiro.get("pergunta") or "").strip()
+
+
 async def _gerar_vozes_com(roteiro: dict, personagens: dict[str, dict], pasta: Path,
                            escolha: dict[str, Any], rascunho: bool,
                            refazer: bool = False) -> list[dict]:
     falas: list[dict] = []
     indice = 0
+    laudo: list[dict] = []
+    # Uma voz por personagem, decidida uma vez para o episódio inteiro: sem isto o
+    # elenco inteiro saía nas três vozes pt-BR do Edge, com o mesmo timbre.
+    elenco_voz = dict(personagens)
+    if _texto_do_cta(roteiro) and "Narrador" not in elenco_voz:
+        elenco_voz["Narrador"] = {"nome": "Narrador", "papel": "narrador"}
+    vozes = voz.vozes_do_elenco(elenco_voz)
+
+    async def gerar(nome: str, original: str, emocao: str, cena_id: int,
+                    movimento: str = "fala", final: bool = False, tom_voz: str | None = None) -> dict:
+        """Uma fala: perfil, cache pela assinatura e o wav que a montagem usa."""
+        nonlocal indice
+        perfil = elenco_audio.escolher_perfil(personagens.get(nome, {"nome": nome}))
+        # a emoção da fala mexe no tom e na velocidade: é o que dá cara de desenho
+        perfil = elenco_audio.ajustar_por_emocao(perfil, emocao)
+        if escolha.get("provedor") == "edge" and vozes.get(nome):
+            perfil.voz_edge = vozes[nome]      # a voz fixa do elenco, não a do sexo
+        texto = original
+        if perfil.especie != "humano":
+            texto = elenco_audio.fala_de_animal(texto, perfil.especie)["texto"]
+        mp3 = pasta / f"{indice:02d}-{apelido(nome)}.mp3"
+        wav = mp3.with_suffix(".wav")
+        tom = elenco_audio.tom_da_fala(tom_voz)
+        parametros = [texto, perfil.como_dict(), escolha["provedor"], escolha.get("motor")]
+        if tom != "normal":
+            parametros.append({"tom_voz": tom})
+        assinatura = hashlib.sha256(json.dumps(
+            parametros,
+            sort_keys=True, ensure_ascii=False,
+        ).encode("utf-8")).hexdigest()
+        reutilizar = not refazer and _pode_reaproveitar(wav, escolha, rascunho, assinatura)
+        if reutilizar:
+            try:
+                reutilizar = _energia_da_fala(wav).max() >= 0.08
+            except (OSError, ValueError, EOFError, wave.Error):
+                reutilizar = False
+        if reutilizar:
+            # wav guardado não é desculpa para manter fala cortada: mede a duração
+            # de novo (sem transcrever) e refaz quando o fim foi comido.
+            try:
+                guardada = conferencia_fala.conferir_duracao(
+                    texto, montagem.duracao_wav(wav), perfil.velocidade)
+            except (OSError, ValueError, EOFError, wave.Error):
+                guardada = {"cortada": False}
+            if guardada["cortada"] and escolha.get("provedor") == "edge":
+                reutilizar = False
+        if not reutilizar:
+            # O reconhecedor confere a voz limpa. O efeito de roteiro entra depois.
+            with tempfile.TemporaryDirectory(dir=wav.parent) as tmp:
+                base = Path(tmp) / wav.name
+                for tentativa in range(2):
+                    usado = await voz.falar(texto, perfil, mp3, provedor=escolha["provedor"],
+                                            cair_para_edge=False)
+                    montagem.mp3_para_wav(mp3, base)
+                    if _energia_da_fala(base).max() < 0.08:
+                        raise voz.ErroVoz(f"A fala {indice + 1} de {nome} veio sem áudio audível.")
+                    conf = await asyncio.to_thread(conferencia_fala.conferir, base, texto, perfil.velocidade)
+                    if tentativa:
+                        conf["nova_tentativa"] = True
+                    if not conf.get("cortada") or escolha.get("provedor") != "edge":
+                        break
+                if tom != "normal":
+                    await asyncio.to_thread(montagem.alterar_tom_wav, base, base, elenco_audio.TOM_DE_FALA[tom])
+                    if _energia_da_fala(base).max() < 0.08:
+                        raise voz.ErroVoz(f"O efeito de voz deixou a fala {indice + 1} de {nome} inaudível.")
+                base.replace(wav)
+            wav.with_suffix(".origem.json").write_text(json.dumps({
+                "provedor": usado.get("provedor", escolha["provedor"]),
+                "motor": escolha.get("motor", ""),
+                "comercial": bool(escolha.get("comercial")),
+                "rascunho": rascunho, "assinatura": assinatura, "tom_voz": tom,
+            }, ensure_ascii=False), "utf-8")
+            if not conf.get("ok", True):
+                print(f"    fala {indice + 1} ({nome}) está incompleta: "
+                      f"{conf.get('duracao_s')}s para {conf.get('esperado_s')}s"
+                      + (f", faltou: {' '.join(conf['faltou'])}" if conf.get("faltou") else ""))
+        else:
+            conf = {"ok": True, "reaproveitada": True}
+        laudo.append({"indice": indice, "personagem": nome, "texto": original, **conf})
+        indice += 1
+        return {
+            "cena": cena_id, "personagem": nome, "texto": original,
+            "arquivo": wav, "duracao": montagem.duracao_wav(wav),
+            "emocao": emocao, "tom_voz": tom,
+            # o diretor decidiu o corpo desta fala; a linha do tempo leva
+            "movimento": movimento, "final": final,
+        }
+
     for cena in roteiro["cenas"]:
         for fala in cena.get("falas", []):
-            nome = fala["personagem"]
-            perfil = elenco_audio.escolher_perfil(personagens.get(nome, {"nome": nome}))
-            # a emoção da fala mexe no tom e na velocidade: é o que dá cara de desenho
-            perfil = elenco_audio.ajustar_por_emocao(perfil, fala.get("emocao", "neutro"))
-            texto = fala["texto"]
-            if perfil.especie != "humano":
-                texto = elenco_audio.fala_de_animal(texto, perfil.especie)["texto"]
-            mp3 = pasta / f"{indice:02d}-{apelido(nome)}.mp3"
-            wav = mp3.with_suffix(".wav")
-            tom = elenco_audio.tom_da_fala(fala.get("tom_voz"))
-            parametros = [texto, perfil.como_dict(), escolha["provedor"], escolha.get("motor")]
-            if tom != "normal":
-                parametros.append({"tom_voz": tom})
-            assinatura = hashlib.sha256(json.dumps(
-                parametros,
-                sort_keys=True, ensure_ascii=False,
-            ).encode("utf-8")).hexdigest()
-            reutilizar = not refazer and _pode_reaproveitar(wav, escolha, rascunho, assinatura)
-            if reutilizar:
-                try:
-                    reutilizar = _energia_da_fala(wav).max() >= 0.08
-                except (OSError, ValueError, EOFError, wave.Error):
-                    reutilizar = False
-            if not reutilizar:
-                # Sem troca de provedor por fala: quem decide é o episódio.
-                usado = await voz.falar(texto, perfil, mp3, provedor=escolha["provedor"],
-                                        cair_para_edge=False)
-                if tom == "normal":
-                    montagem.mp3_para_wav(mp3, wav)
-                else:
-                    with tempfile.TemporaryDirectory(dir=wav.parent) as tmp:
-                        base = Path(tmp) / "base.wav"
-                        montagem.mp3_para_wav(mp3, base)
-                        await asyncio.to_thread(montagem.alterar_tom_wav, base, wav, elenco_audio.TOM_DE_FALA[tom])
-                if _energia_da_fala(wav).max() < 0.08:
-                    raise voz.ErroVoz(f"A fala {indice + 1} de {nome} veio sem áudio audível.")
-                wav.with_suffix(".origem.json").write_text(json.dumps({
-                    "provedor": usado.get("provedor", escolha["provedor"]),
-                    "motor": escolha.get("motor", ""),
-                    "comercial": bool(escolha.get("comercial")),
-                    "rascunho": rascunho, "assinatura": assinatura,
-                    "tom_voz": tom,
-                }, ensure_ascii=False), "utf-8")
-            falas.append({
-                "cena": cena["id"], "personagem": nome, "texto": fala["texto"],
-                "arquivo": wav, "duracao": montagem.duracao_wav(wav),
-                "emocao": fala.get("emocao", "neutro"),
-                "tom_voz": tom,
-                # o diretor decidiu o corpo desta fala; a linha do tempo leva
-                "movimento": fala.get("movimento", "fala"),
-            })
-            indice += 1
+            falas.append(await gerar(fala["personagem"], fala["texto"],
+                                     fala.get("emocao", "neutro"), cena["id"],
+                                     fala.get("movimento", "fala"), tom_voz=fala.get("tom_voz")))
+    # O pedido de comentário é uma fala de verdade: é a última coisa que se ouve.
+    cta = _texto_do_cta(roteiro)
+    if cta:
+        falas.append(await gerar("Narrador", cta, "feliz", 0, "fala", final=True))
+    if laudo:
+        # fica ao lado dos áudios: é o que se lê antes de mandar o vídeo ao ar
+        (pasta / "laudo-falas.json").write_text(
+            json.dumps(laudo, ensure_ascii=False, indent=2), "utf-8")
     return falas
 
 
@@ -497,22 +562,41 @@ def montar_linha(roteiro: dict, falas: list[dict]) -> list[dict]:
         pausa = 0.5 if cena.get("piada") else 0.0
         inicio = tempo
         momentos = []
+        reacoes: list[dict] = []
         t = tempo + 0.25
         for i, f in enumerate(minhas):
             if cena.get("piada") and i == len(minhas) - 1:
                 t += pausa
             momentos.append({**f, "inicio": t, "fim": t + f["duracao"]})
-            t += f["duracao"] + 0.28
+            # Quem fala em seguida reage antes de abrir a boca: a batida muda que
+            # o desenho de TV usa entre duas falas (e que segura a piada no ar).
+            proxima = minhas[i + 1] if i + 1 < len(minhas) else None
+            espera = RESPIRO_ENTRE_FALAS
+            if proxima is not None and proxima["personagem"] != f["personagem"]:
+                espera = BATIDA_DE_REACAO
+                reacoes.append({"personagem": proxima["personagem"],
+                                "emocao": proxima.get("emocao", "neutro"),
+                                "inicio": t + f["duracao"],
+                                "fim": t + f["duracao"] + espera})
+            t += f["duracao"] + espera
         fim = max(t, inicio + 2.2)
         linha.append({"tipo": "cena", "cena": cena, "inicio": inicio, "fim": fim,
-                      "falas": momentos, "pausa": pausa})
+                      "falas": momentos, "reacoes": reacoes, "pausa": pausa})
         tempo = fim
 
-    if roteiro.get("pergunta") or roteiro.get("gancho"):
-        linha.append({"tipo": "final", "inicio": tempo, "fim": tempo + 3.2,
+    cta = _texto_do_cta(roteiro)
+    if cta:
+        # Quem fecha o vídeo é o pedido de comentário, falado. Antes disto entrava
+        # um bloco mudo de 3,2 s com a legenda trocando para o gancho — o trecho
+        # em que quem assiste desiste. O gancho do próximo vai na descrição.
+        fala_cta = next((f for f in falas if f.get("final")), None)
+        inicio = tempo + 0.12
+        duracao = fala_cta["duracao"] if fala_cta else 2.0
+        finais = [{**fala_cta, "inicio": inicio, "fim": inicio + duracao}] if fala_cta else []
+        linha.append({"tipo": "final", "inicio": tempo, "fim": inicio + duracao + 0.35,
                       "pergunta": roteiro.get("pergunta", ""),
                       "comentario": roteiro.get("comentario", ""),
-                      "gancho": roteiro.get("gancho", ""), "falas": [], "pausa": 0})
+                      "cta": cta, "falas": finais, "pausa": 0})
     return linha
 
 
@@ -586,10 +670,23 @@ def efeito_agora(cena: dict, bloco: dict, falando: dict | None, t: float) -> tup
     return (nome, p) if p is not None else None
 
 
+def emocao_do_ator(p: Any, falando: dict | None) -> str:
+    """A emoção da fala manda no rosto; a da cena é só o que sobra quando ele cala.
+
+    Antes era o contrário: a cena ganhava e a fala só valia quando a cena estava
+    "neutro", então uma fala em pânico saía com a cara calma da cena.
+    """
+    da_cena = (p.get("emocao") if isinstance(p, dict) else None) or "neutro"
+    if falando:
+        return falando.get("emocao") or da_cena
+    return da_cena
+
+
 def _ator_vetorial(nome: str, i: int, t: float, bloco: dict, cena: dict,
                    falando: dict | None, emocao: str, pos: dict, enquadramento: float,
                    f: Formato, fala_agora: bool, nivel_boca: float | None = None,
-                   acao_dirigida: dict | None = None, progresso: float = 0.0) -> dict[str, Any]:
+                   acao_dirigida: dict | None = None, progresso: float = 0.0,
+                   reagindo: dict | None = None) -> dict[str, Any]:
     from .vetor import movimentos, render as vetor_render
     objeto = objeto_na_cena(cena, nome)
     efeito = efeito_agora(cena, bloco, falando, t)
@@ -604,6 +701,9 @@ def _ator_vetorial(nome: str, i: int, t: float, bloco: dict, cena: dict,
             segundos = progresso * gesto["duracao"]
         if acao_dirigida["objeto"]:
             objeto = acao_dirigida["objeto"]
+    elif reagindo is not None:
+        # batida muda: a cara reage antes da fala, sem boca mexendo
+        movimento, segundos = "reacao", t - reagindo["inicio"]
     elif falando:
         movimento = falando.get("movimento") or "fala"
         segundos = t - falando["inicio"]
@@ -637,6 +737,8 @@ def _ator_vetorial(nome: str, i: int, t: float, bloco: dict, cena: dict,
 
 
 LOOP = 0.35          # segundos finais que emendam no primeiro quadro (loop do Short)
+RESPIRO_ENTRE_FALAS = 0.28   # respiro entre duas falas do mesmo personagem
+BATIDA_DE_REACAO = 0.6       # cara de quem vai falar, antes de abrir a boca (0,5–0,8 s)
 EMENDA_SOM = 0.15    # sobreposição da música/ambiente entre cenas (sem buraco de som)
 WHIP = 0.16          # segundos do chicote de câmera na troca de cena
 CLARAO = 0.14        # segundos do flash branco
@@ -767,8 +869,10 @@ def render_formato(roteiro: dict, linha: list[dict], personagens: dict[str, dict
             # CTA das aulas: um painel de comentário sobe e a palavra é digitada;
             # quem assiste só precisa repetir UMA palavra. Sem "se inscreve".
             palavra = palavra_do_comentario(bloco.get("comentario", ""), bloco.get("pergunta", ""))
-            legenda_final = bloco["pergunta"] if df <= 0.62 else (bloco["gancho"] or bloco["pergunta"])
-            cor = (255, 255, 255) if df <= 0.62 else (255, 212, 59)
+            # A legenda é o mesmo pedido que está sendo falado, do começo ao fim
+            # do bloco: sem troca de texto no meio (aquele "gancho" mudo no fim).
+            legenda_final = bloco.get("cta") or bloco.get("pergunta", "")
+            cor = (255, 255, 255)
             quadro = montagem.compor_quadro(
                 f, fundo, atores, titulo="", legenda=legenda_final, cor_legenda=cor, t=t, tremida=0)
             if palavra:
@@ -799,7 +903,7 @@ def render_formato(roteiro: dict, linha: list[dict], personagens: dict[str, dict
             encenada = bool(acoes or objetos_cena) or acao in ("atravessa", "caminha")
             bloco["_tomadas"] = camera.tomadas_da_cena(
                 cena, bloco["inicio"], bloco["fim"], bloco["falas"], encenada,
-                len(no_ar_nomes(cena)))
+                len(no_ar_nomes(cena)), bloco.get("reacoes"))
         tomada, _ = camera.tomada_em(bloco["_tomadas"], t)
         plano = tomada.plano
         zoom, pan, enquadramento = plano.em(tomada.p(t))
@@ -837,10 +941,13 @@ def render_formato(roteiro: dict, linha: list[dict], personagens: dict[str, dict
         atores = []
         for i, p in enumerate(no_ar):
             nome = p["nome"] if isinstance(p, dict) else p
-            emocao = (p.get("emocao") if isinstance(p, dict) else None) or "neutro"
             fala_agora = falando is not None and falando["personagem"] == nome
-            if fala_agora and emocao == "neutro":
-                emocao = falando.get("emocao", "neutro")
+            # a emoção da fala manda no rosto; a da cena só preenche quando ele cala
+            emocao = emocao_do_ator(p, falando if fala_agora else None)
+            reagindo = next((r for r in bloco.get("reacoes", [])
+                             if r.get("personagem") == nome and r["inicio"] <= t < r["fim"]), None)
+            if reagindo:
+                emocao = reagindo.get("emocao") or emocao
 
             acao_dirigida, p_acao = encenacao.acao_do_ator(acoes, nome, dentro)
             acao_base = "parado" if acoes else acao
@@ -855,7 +962,7 @@ def render_formato(roteiro: dict, linha: list[dict], personagens: dict[str, dict
                 # esqueleto (quadros-chave com suavização), com piscar e boca.
                 ator = _ator_vetorial(nome, i, t, bloco, cena, falando if fala_agora else None,
                                       emocao, pos, enquadramento, f, fala_agora, nivel_boca,
-                                      acao_dirigida, p_acao)
+                                      acao_dirigida, p_acao, reagindo)
                 atores.append(ator)
                 continue
             # UMA imagem por personagem na cena inteira (regra 18), a do

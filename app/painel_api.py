@@ -962,3 +962,60 @@ def publico_aprovar(d: DecisaoPedidos) -> dict:
 def publico_descartar(d: DecisaoPedidos) -> dict:
     from .servicos import pedidos_publico
     return {"ok": True, "descartados": pedidos_publico.descartar(d.ids)}
+
+
+# --------------------------------------------------------------------------- #
+# TikTok: rascunho na caixa de entrada (o Julio publica no app)
+# --------------------------------------------------------------------------- #
+
+@rota.get("/tiktok/estado")
+def tiktok_estado() -> dict:
+    from .servicos import tiktok
+    return tiktok.estado()
+
+
+@rota.get("/tiktok/conectar")
+def tiktok_conectar() -> dict:
+    from .servicos import tiktok
+    return {"url": tiktok.link_de_login()}
+
+
+@rota.get("/tiktok/retorno")
+def tiktok_retorno(code: str = "", state: str = "", error: str = "", error_description: str = ""):
+    """O site público (retorno.html) repassa para cá o código que o TikTok devolveu."""
+    from fastapi.responses import HTMLResponse
+    from .servicos import tiktok
+
+    def pagina(titulo: str, texto: str) -> HTMLResponse:
+        import html
+        return HTMLResponse(
+            "<!doctype html><meta charset='utf-8'><title>TikTok</title>"
+            "<body style='font-family:system-ui;max-width:560px;margin:60px auto;padding:0 20px'>"
+            f"<h1>{html.escape(titulo)}</h1><p>{html.escape(texto)}</p>"
+            "<p><a href='/#/analises'>Voltar ao estúdio</a></p></body>")
+
+    if error:
+        return pagina("TikTok não conectado", error_description or error)
+    try:
+        e = tiktok.receber_codigo(code, state)
+    except ErroEstudio as erro:
+        return pagina("TikTok não conectado", erro.mensagem if hasattr(erro, "mensagem") else str(erro))
+    return pagina("TikTok conectado!", f"Conta: {e.get('conta') or 'ok'}. Pode fechar esta aba.")
+
+
+@rota.post("/tiktok/enviar/{eid}")
+async def tiktok_enviar(eid: int) -> dict:
+    from .servicos import tiktok
+    return {"ok": True, **await asyncio.to_thread(tiktok.enviar_rascunho, eid)}
+
+
+@rota.get("/tiktok/legenda/{eid}")
+def tiktok_legenda(eid: int) -> dict:
+    from .servicos import tiktok
+    return {"legenda": tiktok.legenda(eid)}
+
+
+@rota.get("/tiktok/estatisticas")
+async def tiktok_estatisticas() -> dict:
+    from .servicos import tiktok
+    return await asyncio.to_thread(tiktok.estatisticas)

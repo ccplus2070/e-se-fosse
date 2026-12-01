@@ -561,9 +561,16 @@ async function telaIdeias() {
     <section class="cartao destaque">
       <h2 style="margin-bottom:12px">Escrever um tema</h2>
       <div class="campo"><input id="tema-novo" class="entrada-grande" placeholder="E se o professor fosse um NPC?" maxlength="160" autocomplete="off"></div>
+      <div class="acoes" style="margin-bottom:10px">
+        ${segmentos('formato-novo', [['sketch', 'Sketch'], ['novelinha', 'Novelinha']], 'sketch')}
+        <label id="qtd-novelinha-caixa" style="display:none;align-items:center;gap:6px">
+          <span class="dica">Episódios</span>
+          <select id="qtd-novelinha" style="width:auto">${[2, 3, 4, 5].map((n) => `<option value="${n}"${n === 5 ? ' selected' : ''}>${n}</option>`).join('')}</select>
+        </label>
+      </div>
       <div class="acoes" style="justify-content:space-between">
         <div class="campo"><label for="pilar-novo">Pilar</label><select id="pilar-novo">${opcoesPilar()}</select></div>
-        <button class="btn primario g" data-acao="criar-tema">${ic('mais')}Criar episódio</button>
+        <button class="btn primario g" id="criar-tema-btn" data-acao="criar-tema">${ic('mais')}Criar episódio</button>
       </div>
       <p class="dica" style="margin:10px 0 0">Nome de marca no tema (um jogo, um filme) vira o clichê na hora de produzir, para não levar bloqueio. Dá para mudar isso em Ajustes.</p>
     </section>
@@ -577,11 +584,31 @@ async function telaIdeias() {
       <div id="ideias-corpo"></div>
     </div>`;
 
+  let formatoNovo = 'sketch';
+  // Novelinha é a mesma ideia de partida, mas vira uma série: o painel pergunta
+  // quantos episódios e cria todos de uma vez, em vez de um sketch só.
+  ligarSegmentos(tela, 'formato-novo', (v) => {
+    formatoNovo = v;
+    $('#qtd-novelinha-caixa').style.display = v === 'novelinha' ? 'flex' : 'none';
+    const b = $('#criar-tema-btn');
+    if (b) b.innerHTML = `${ic('mais')}${v === 'novelinha' ? 'Criar novelinha' : 'Criar episódio'}`;
+  });
   $('#tema-novo').addEventListener('keydown', (e) => { if (e.key === 'Enter') ACOES['criar-tema']($('[data-acao="criar-tema"]')); });
   ACOES['criar-tema'] = async (b) => {
     const tema = $('#tema-novo').value.trim();
     if (!tema) { $('#tema-novo').focus(); return avisar('Escreva o tema primeiro.', 'erro'); }
-    const ep = await ocupado(b, () => criarEpisodio(tema, $('#pilar-novo').value), 'criando…');
+    const pilarNovo = $('#pilar-novo').value;
+    if (formatoNovo === 'novelinha') {
+      const episodios = Number($('#qtd-novelinha').value);
+      const r = await ocupado(b, () => api('/novelinhas', { metodo: 'POST',
+        corpo: { tema, pilar: pilarNovo, episodios } }), 'planejando a série…');
+      if (!r) return;
+      $('#tema-novo').value = '';
+      avisar(`Novelinha “${r.plano.serie}”: ${plural(r.episodios.length, 'episódio criado', 'episódios criados')}. Cada um termina na pergunta do próximo.`, 'bom');
+      abrirEpisodio(r.episodios[0].id, 'resumo');
+      return;
+    }
+    const ep = await ocupado(b, () => criarEpisodio(tema, pilarNovo), 'criando…');
     if (ep) { $('#tema-novo').value = ''; abrirEpisodio(ep.id, 'resumo'); }
   };
 
@@ -1214,6 +1241,9 @@ function midiaHtml(a, todos = []) {
     <a href="${esc(a.url)}" download title="Baixar">${ic('baixar', 'p')}</a></figcaption></figure>`;
 }
 
+const NOME_FORMATO = { short: 'Short (9:16)', longo: 'Vídeo longo (16:9)', completo: 'Novelinha completa (9:16)' };
+const NOME_CURTO = { short: 'Short', longo: 'Longo', completo: 'Completo' };
+
 async function abaPublicar(corpo, d) {
   if (!d.arquivos.length) {
     corpo.innerHTML = vazio('youtube', 'Nada para publicar ainda', 'Quando a produção terminar, o vídeo, as capas e o texto do YouTube aparecem aqui.', '<button class="btn" data-acao="ir-aba" data-aba="producao">Ir para Produção</button>');
@@ -1250,7 +1280,7 @@ async function abaPublicar(corpo, d) {
           const t = d.publicando.find((x) => x.chave === `publicar-${d.id}-${f}`) || {};
           const pub = d.publicados.find((x) => x.formato === f);
           return `<div class="lista-item" style="flex-wrap:wrap">
-            <div class="corpo"><strong>${f === 'short' ? 'Short (9:16)' : 'Vídeo longo (16:9)'}</strong>
+            <div class="corpo"><strong>${NOME_FORMATO[f] || f}</strong>
               <span class="dica">${pub ? `enviado: <a href="${esc(pub.url)}" target="_blank" rel="noopener">${esc(pub.url)}</a> (${esc(pub.privacidade)})`
                 : t.estado === 'rodando' ? 'enviando…' : t.estado === 'falhou' ? `<span class="erro-txt">${esc(t.erro)}</span>` : 'ainda não enviado'}</span></div>
             <select id="priv-${f}" style="width:auto"><option value="private">Privado</option><option value="unlisted">Não listado</option><option value="public">Público</option></select>
@@ -1278,7 +1308,7 @@ async function carregarPedidos(d, formatos) {
       <p>O Grok Bot (ou você) pede; só você aprova, preso ao vídeo exato: outro render invalida a aprovação.</p></div></div>
     ${pedidos.length ? `<div class="lista">${pedidos.map((p) => `
       <div class="lista-item" style="flex-wrap:wrap">
-        <div class="corpo"><strong>#${p.id} · ${p.formato === 'short' ? 'Short' : 'Longo'} · ${esc({ private: 'privado', unlisted: 'não listado', public: 'público' }[p.privacidade] || p.privacidade)}${p.publicar_em ? ` · agendado ${quando(p.publicar_em)}` : ''}</strong>
+        <div class="corpo"><strong>#${p.id} · ${NOME_CURTO[p.formato] || p.formato} · ${esc({ private: 'privado', unlisted: 'não listado', public: 'público' }[p.privacidade] || p.privacidade)}${p.publicar_em ? ` · agendado ${quando(p.publicar_em)}` : ''}</strong>
           <span class="dica">pedido por ${esc(p.criado_por || '?')} · vídeo ${esc(p.video_sha256.slice(0, 12))}…${p.erro ? ` · <span class="erro-txt">${esc(p.erro)}</span>` : ''}${p.video_id ? ` · YouTube ${esc(p.video_id)}` : ''}</span></div>
         <span class="tag ${COR_PEDIDO[p.estado] || ''}">${esc(p.estado.replace('_', ' '))}</span>
         ${p.estado === 'aguardando_aprovacao' ? `
@@ -1288,7 +1318,7 @@ async function carregarPedidos(d, formatos) {
         ${['aguardando_aprovacao', 'aprovado'].includes(p.estado) ? `<button class="btn p fantasma" data-acao="pub-decidir" data-id="${p.id}" data-acao-pub="cancelar">Cancelar</button>` : ''}
       </div>`).join('')}</div>` : '<p class="dica">Nenhum pedido ainda.</p>'}
     <div class="acoes" style="margin-top:14px;flex-wrap:wrap">
-      <select id="ped-formato" style="width:auto">${formatos.map((f) => `<option value="${f}">${f === 'short' ? 'Short' : 'Longo'}</option>`).join('')}</select>
+      <select id="ped-formato" style="width:auto">${formatos.map((f) => `<option value="${f}">${NOME_CURTO[f] || f}</option>`).join('')}</select>
       <select id="ped-priv" style="width:auto"><option value="private">Privado</option><option value="unlisted">Não listado</option><option value="public">Público</option></select>
       <input type="datetime-local" id="ped-quando" style="width:auto" title="Opcional: o YouTube publica sozinho nessa hora">
       <button class="btn p" data-acao="pub-pedir">${ic('mais', 'p')}Pedir publicação</button>
@@ -1415,6 +1445,7 @@ ACOES['desagendar'] = async (b) => {
 // =========================================================================
 
 let GALERIA = null;
+let GALERIA_ABA = 'tudo';
 
 const ORDENS_GALERIA = {
   recentes: ['Mais recentes', (a, b) => (b.produzido_em || '').localeCompare(a.produzido_em || '')],
@@ -1433,11 +1464,53 @@ function dataHora(iso) {
   return d ? `${dois(d.getDate())}/${dois(d.getMonth() + 1)}/${d.getFullYear()} ${dois(d.getHours())}:${dois(d.getMinutes())}` : '';
 }
 
+// As novelinhas são gravadas como episódios soltos; aqui elas voltam a ser
+// série: um cartão por série, com os episódios na ordem do gancho.
+function gruposDeSerie(episodios) {
+  const mapa = new Map();
+  for (const g of episodios) {
+    if (!g.serie) continue;
+    // a id separa duas novelinhas de mesmo nome; sem ela, cai no nome
+    const chave = g.serie_id || g.serie;
+    if (!mapa.has(chave)) mapa.set(chave, { nome: g.serie, total: 0, eps: [], recente: '' });
+    const gr = mapa.get(chave);
+    gr.eps.push(g);
+    gr.total = Math.max(gr.total, g.serie_total || 0);
+    if ((g.produzido_em || '') > gr.recente) gr.recente = g.produzido_em || '';
+  }
+  const grupos = [...mapa.values()];
+  grupos.forEach((gr) => gr.eps.sort((a, b) => (a.serie_numero || 0) - (b.serie_numero || 0)));
+  return grupos.sort((a, b) => b.recente.localeCompare(a.recente));
+}
+
+function cartaoDaSerie(gr) {
+  // episódio produzido duas vezes não conta como dois degraus
+  const prontos = new Set(gr.eps.map((g) => g.serie_numero || 0));
+  const faltam = Math.max(0, gr.total - prontos.size);
+  const completa = gr.total > 0 && !faltam;
+  const selo = completa ? 'série completa' : gr.total ? `${faltam} a produzir` : 'em produção';
+  return `<section class="cartao secao">
+    <div class="cartao-topo"><div><h2>${esc(gr.nome)}</h2>
+      <p>${plural(prontos.size, 'episódio', 'episódios')}${gr.total ? ` de ${gr.total}` : ''} produzidos · cada um termina na pergunta do próximo</p></div>
+      <span class="tag ${completa ? 'verde' : 'amarela'}">${selo}</span></div>
+    <div class="lista">${gr.eps.map((g) => `<div class="lista-item">
+      <div class="corpo"><strong>${g.serie_numero ? `Episódio ${g.serie_numero} · ` : ''}${esc(g.titulo)}</strong>
+        <span class="dica">${g.produzido_em ? `${dataHora(g.produzido_em)} · ` : ''}${plural(g.cenas, 'cena', 'cenas')} · ${plural(g.falas, 'fala', 'falas')}</span>
+        ${g.gancho ? `<span class="dica">Gancho: ${esc(g.gancho)}</span>` : ''}</div>
+      <button class="btn p" data-acao="abrir-pasta" data-pasta="${esc(g.pasta)}">Abrir</button></div>`).join('')}</div>
+  </section>`;
+}
+
 async function telaGaleria() {
   GALERIA = await api('/galeria');
+  desenharGaleria();
+}
+
+function desenharGaleria() {
   const { resumo, arquivados } = GALERIA;
   const ordem = ordemGaleria();
   const episodios = [...GALERIA.episodios].sort(ORDENS_GALERIA[ordem][1]);
+  const grupos = gruposDeSerie(episodios);
   tela.innerHTML = `
     <header class="cabeca">
       <div><h1>Galeria</h1><p>Tudo o que já foi produzido: Shorts, vídeos longos, capas e o primeiro quadro, uma pasta por episódio.</p></div>
@@ -1453,8 +1526,12 @@ async function telaGaleria() {
       <div class="cartao kpi"><span class="kpi-rotulo">${ic('imagem')}Capas</span><span class="kpi-valor">${resumo.capas}</span></div>
       <div class="cartao kpi"><span class="kpi-rotulo">${ic('relogio')}Minutos de Short</span><span class="kpi-valor">${resumo.minutos_short}</span></div>
     </section>
+    <section class="secao">${segmentos('galeria-aba', [['tudo', 'Tudo', episodios.length], ['serie', 'Novela & série', grupos.length]], GALERIA_ABA)}</section>
     <section class="secao">
-      ${episodios.length ? `<div class="mosaico">${episodios.map((g) => {
+      ${GALERIA_ABA === 'serie'
+        ? (grupos.length ? grupos.map(cartaoDaSerie).join('')
+          : vazio('filme', 'Nenhuma novelinha produzida', 'Os episódios de uma série aparecem aqui agrupados, na ordem, quando forem produzidos.'))
+        : episodios.length ? `<div class="mosaico">${episodios.map((g) => {
         const capa = g.arquivos.find((a) => a.nome === 'capa_a.png');
         const q0 = g.arquivos.find((a) => a.nome === 'quadro0.png');
         const img = capa || q0;
@@ -1462,6 +1539,7 @@ async function telaGaleria() {
         return `<button class="peca-cartao" data-acao="abrir-pasta" data-pasta="${esc(g.pasta)}">
           <div class="peca-imagem ${!capa && q0 ? 'vertical' : ''}">${img ? `<img src="${esc(img.url)}" alt="" loading="lazy">` : ic('filme')}
             <span class="selos"><span class="tag ${g.completo ? 'verde' : 'amarela'}">${g.completo ? 'completo' : 'parcial'}</span>
+            ${g.serie ? `<span class="tag">${g.serie_numero ? `Ep. ${g.serie_numero}` : 'novelinha'}</span>` : ''}
             ${short?.duracao ? `<span class="tag">${minSeg(short.duracao)}</span>` : ''}</span></div>
           <div class="peca-corpo"><strong>${esc(g.titulo)}</strong>
             ${g.produzido_em ? `<span class="dica" title="Data e hora do vídeo">${ic('relogio', 'p')} ${dataHora(g.produzido_em)}</span>` : ''}
@@ -1480,6 +1558,7 @@ async function telaGaleria() {
     try { localStorage.setItem('galeria-ordem', e.target.value); } catch { /* vale só agora */ }
     telaGaleria();
   };
+  ligarSegmentos(tela, 'galeria-aba', (v) => { GALERIA_ABA = v; desenharGaleria(); });
 }
 ACOES['recarregar'] = () => recarregarTelaAtual();
 ACOES['abrir-pasta'] = (b) => {

@@ -7,13 +7,102 @@ const idade = (h) => (h == null ? '—' : h < 48 ? `${Math.round(h)} h` : `${Mat
 const TOM = { aguardar: 'azul', comeco: 'vermelha', meio: 'laranja', acao: 'amarela', bom: 'verde', quase: 'amarela', falta: 'roxa' };
 const ROTULO = { aguardar: 'aguardando 48 h', comeco: 'começo fraco', meio: 'queda no meio', acao: 'sem ação', bom: 'bom', quase: 'quase', falta: 'falta número' };
 const NIVEL = { alto: 'erro', medio: 'aviso', bom: 'bom', info: 'info' };
+// a mesma régua em toda a tela: verde na meta do canal, vermelho abaixo de 70%
+const tagCont = (x, meta) => `<span class="tag ${x == null ? '' : x >= meta ? 'verde' : x < 0.7 ? 'vermelha' : 'amarela'}">${pct(x)}</span>`;
 const NOME_VAR = {
   tema: 'Tema', gancho: 'Gancho', primeiro_quadro: '1º quadro', titulo: 'Título', capa: 'Capa', ritmo: 'Ritmo',
   final_cta: 'Final / comentário', duracao: 'Duração', horario: 'Horário', voz: 'Voz', personagem: 'Personagem', outra: 'Outra',
 };
 
+let ABA = 'youtube';   // submenu de Análises: youtube | tiktok
+const ALTURA_CABECA = '96px';   // as duas abas com o mesmo cabeçalho: trocar de aba não mexe no resto
+
+function htmlAbas(ic) {
+  return `<div class="abas secao" role="tablist" style="margin-bottom:16px">
+    <button role="tab" data-an="aba" data-aba="youtube" aria-selected="${ABA === 'youtube'}">${ic('youtube', 'p')}YouTube</button>
+    <button role="tab" data-an="aba" data-aba="tiktok" aria-selected="${ABA === 'tiktok'}">${ic('play', 'p')}TikTok</button>
+    <button role="tab" data-an="aba" data-aba="instagram" aria-selected="${ABA === 'instagram'}">${ic('imagem', 'p')}Instagram</button>
+  </div>`;
+}
+
+// Instagram: conta pronta, integração com a Meta ainda não ligada (a aba mostra o que falta).
+const PASSOS_INSTAGRAM = [
+  ['ok', 'Conta @taesefosse criada, profissional (Criador de conteúdo), com nome, foto e bio'],
+  ['ok', 'Páginas públicas da Meta no ar: retorno do login e exclusão de dados'],
+  ['falta', 'App no Meta for Developers (tipo Empresa) com "API com login do Instagram"'],
+  ['falta', 'Conta @taesefosse como testadora do app (aceitar o convite no Instagram)'],
+  ['falta', 'Estúdio: conectar, publicar Reels direto, números de cada Reel e comentários para os pedidos do público'],
+];
+
+const SITE = 'https://ccplus2070.github.io/taesefosse-site/';
+const LINKS_INSTAGRAM = [
+  ['Perfil do canal', 'https://www.instagram.com/taesefosse/'],
+  ['Meta for Developers (criar o app)', 'https://developers.facebook.com/apps/'],
+  ['Termos de Uso', `${SITE}termos.html`],
+  ['Política de Privacidade', `${SITE}privacidade.html`],
+  ['Exclusão de dados (exigida pela Meta)', `${SITE}exclusao-de-dados.html`],
+  ['Retorno do login (Redirect URI)', `${SITE}instagram-retorno.html`],
+  ['Site do app', SITE],
+];
+
+async function telaInstagram(ctx) {
+  const { ic, tela, esc } = ctx;
+  tela.innerHTML = `
+    <header class="cabeca" style="min-height:${ALTURA_CABECA}">
+      <div><h1>Análises · Instagram</h1><p>Reels publicados direto pela API (depois da sua aprovação), com alcance, reproduções e o texto dos comentários entrando nos pedidos do público.</p></div>
+      <div class="acoes"><button class="btn primario" disabled title="Liga quando o app da Meta estiver pronto">${ic('externo', 'p')}Conectar Instagram</button></div>
+    </header>
+    ${htmlAbas(ic)}
+    <section class="cartao secao">
+      <div class="cartao-topo"><div><h2>Instagram</h2><p>Conta do canal: <a href="https://www.instagram.com/taesefosse/" target="_blank" rel="noopener">@taesefosse</a></p></div>
+        <span class="tag laranja">integração ainda não ligada</span></div>
+      <div class="lista">${PASSOS_INSTAGRAM.map(([st, txt]) => `
+        <div class="lista-item"><span class="tag ${st === 'ok' ? 'verde' : ''}">${st === 'ok' ? 'pronto' : 'falta'}</span>
+          <div class="corpo"><span>${esc(txt)}</span></div></div>`).join('')}</div>
+      <p class="sobre" style="margin-top:16px">Links para configurar o app da Meta</p>
+      <div class="lista">${LINKS_INSTAGRAM.map(([nome, url]) => `
+        <div class="lista-item" style="flex-wrap:wrap"><div class="corpo"><strong>${esc(nome)}</strong>
+          <a class="dica" href="${esc(url)}" target="_blank" rel="noopener">${esc(url)}</a></div>
+          <button class="btn p" data-copiar="${esc(url)}">${ic('copiar', 'p')}Copiar</button></div>`).join('')}</div>
+      <p class="dica" style="margin-top:12px">Para ligar, peça "vamos fazer o Instagram": o app da Meta é criado e configurado pela janela do navegador, e você só faz os logins.</p>
+    </section>`;
+  tela.onclick = async (ev) => {
+    const cp = ev.target.closest('[data-copiar]');
+    if (cp) { navigator.clipboard?.writeText(cp.dataset.copiar).then(() => ctx.avisar('Link copiado.', 'bom')); return; }
+    const el = ev.target.closest('[data-an="aba"]');
+    if (!el) return;
+    ABA = el.dataset.aba;
+    await telaAnalises(ctx);
+  };
+}
+
+async function telaTiktok(ctx) {
+  const { ic, tela } = ctx;
+  tela.innerHTML = `
+    <header class="cabeca" style="min-height:${ALTURA_CABECA}">
+      <div><h1>Análises · TikTok</h1><p>Envio dos Shorts como rascunho para o app e os números de cada vídeo publicado: views, curtidas, comentários e compartilhamentos, comparados com o normal do perfil.</p></div>
+      <div class="acoes"><button class="btn primario" data-an="tt-atualizar">${ic('girar', 'p')}Atualizar números</button></div>
+    </header>
+    ${htmlAbas(ic)}
+    <section class="cartao secao" id="an-tiktok"><p class="carregando">Lendo…</p></section>
+    <div id="an-tiktok-numeros"></div>`;
+  tela.onclick = async (ev) => {
+    const el = ev.target.closest('[data-an]');
+    if (!el) return;
+    try {
+      if (el.dataset.an === 'aba') { ABA = el.dataset.aba; await telaAnalises(ctx); }
+      else if (el.dataset.an === 'tt-atualizar') { el.disabled = true; try { await secaoTiktok(ctx); await secaoTiktokNumeros(ctx); } finally { el.disabled = false; } }
+      else if (el.dataset.an.startsWith('tt-')) await acaoTiktok(ctx, el);
+    } catch (e) { ctx.avisar(e.message, 'erro'); }
+  };
+  await secaoTiktok(ctx);
+  await secaoTiktokNumeros(ctx);
+}
+
 export async function telaAnalises(ctx) {
   const { api, esc, ic, alerta, vazio, tela } = ctx;
+  if (ABA === 'tiktok') return telaTiktok(ctx);
+  if (ABA === 'instagram') return telaInstagram(ctx);
   const [a, eps, pub] = await Promise.all([api('/analises'), api('/episodios').catch(() => []),
     api('/publico/pedidos').catch(() => null)]);
   const c = a.canal;
@@ -21,10 +110,11 @@ export async function telaAnalises(ctx) {
   const recentes = eps.filter((e) => e.status !== 'rascunho').slice(0, 8);
 
   tela.innerHTML = `
-    <header class="cabeca">
-      <div><h1>Análises</h1><p>O que decide um Short: <b>continuaram assistindo</b> (meta 80%), o segundo em que as pessoas saem, e o tema. Compare sempre com o normal do próprio canal.</p></div>
+    <header class="cabeca" style="min-height:${ALTURA_CABECA}">
+      <div><h1>Análises · YouTube</h1><p>O que decide um Short: <b>continuaram assistindo</b> (meta 80%), o segundo em que as pessoas saem, e o tema. Compare sempre com o normal do próprio canal.</p></div>
       <div class="acoes"><button class="btn primario" data-an="sincronizar">${ic('girar', 'p')}Coletar do YouTube</button></div>
     </header>
+    ${htmlAbas(ic)}
     <div id="an-aviso"></div>
 
     <section class="grade grade-4">
@@ -92,6 +182,32 @@ export async function telaAnalises(ctx) {
       </section>
     </div>
 
+    <div class="grade grade-2 secao">
+      <section class="cartao">
+        <div class="cartao-topo"><div><h2>Por formato</h2><p>Sketch × novelinha, mediana dos vídeos com 48 h+. O sketch é o normal do canal: a novelinha só se paga se passar dele.</p></div></div>
+        ${a.formatos.length ? `<table><thead><tr><th>Formato</th><th class="num">Episódios</th><th class="num">Views (mediana)</th><th class="num">Continuaram</th><th class="num">Inscr./mil</th></tr></thead>
+          <tbody>${a.formatos.map((f) => `<tr><td>${esc(f.formato)}</td><td class="num">${f.episodios}</td>
+            <td class="num">${num(f.mediana_views)}</td>
+            <td class="num">${tagCont(f.mediana_continuaram, c.meta_continuaram)}</td>
+            <td class="num">${f.inscritos_por_mil ?? '—'}</td></tr>`).join('')}</tbody></table>`
+          : '<p class="dica">Aparece quando houver vídeos com 48 h.</p>'}
+      </section>
+      <section class="cartao">
+        <div class="cartao-topo"><div><h2>Por série</h2><p>Episódio por episódio. Do 2º em diante, compare com o 1º: se a retenção cai, o gancho está prometendo o que o episódio seguinte não entrega.</p></div></div>
+        ${a.series.length ? a.series.map((s) => `<div style="margin-bottom:14px">
+            <h3 style="margin:0 0 2px">${esc(s.serie)}</h3>
+            <p class="dica" style="margin:0 0 8px">${s.episodios === 1 ? '1 episódio publicado' : `${s.episodios} episódios publicados`} · mediana ${num(s.mediana_views)} views · continuaram ${pct(s.mediana_continuaram)}</p>
+            <table><thead><tr><th>Episódio</th><th class="num">Views</th><th class="num">× normal</th><th class="num">Continuaram</th></tr></thead>
+              <tbody>${s.por_episodio.map((e) => `<tr>
+                <td>${e.numero ? `Ep. ${e.numero} · ` : ''}${esc(e.titulo)}</td>
+                <td class="num">${num(e.views)}</td>
+                <td class="num">${e.multiplicador == null ? '—' : `${e.multiplicador}×`}</td>
+                <td class="num">${tagCont(e.continuaram_pct, c.meta_continuaram)}</td></tr>`).join('')}</tbody></table>
+          </div>`).join('')
+          : '<p class="dica">Quando os episódios de uma novelinha forem publicados, eles aparecem aqui, na ordem.</p>'}
+      </section>
+    </div>
+
     <section class="cartao secao">
       <div class="cartao-topo"><div><h2>Conferência dos últimos vídeos</h2><p>Medida automática de cada render, antes da prévia: trocas de imagem a cada 10 s (meta ~13), rosto em close, tela parada, buraco de som e volume.</p></div></div>
       <div id="an-conf">${recentes.length ? '<p class="carregando">Lendo…</p>' : '<p class="dica">Nenhum episódio produzido ainda.</p>'}</div>
@@ -123,6 +239,7 @@ export async function telaAnalises(ctx) {
       else if (el.dataset.an === 'salvar-ficha') await salvarFicha(ctx, id);
       else if (el.dataset.an === 'salvar-curva') await salvarCurva(ctx, id);
       else if (el.dataset.an === 'vizinhos') await compararVizinhos(ctx);
+      else if (el.dataset.an === 'aba') { ABA = el.dataset.aba; await telaAnalises(ctx); }
       else if (el.dataset.an === 'pub-coletar') await coletarPedidos(ctx, el);
       else if (el.dataset.an === 'pub-abrir') abrirPedido(ctx, Number(el.dataset.i), pub);
       else if (el.dataset.an === 'pub-aprovar') await aprovarPedido(ctx, Number(el.dataset.i), pub);
@@ -306,4 +423,89 @@ async function coletarPedidos(ctx, botao) {
   } finally {
     botao.disabled = false;
   }
+}
+
+// ---------------------------------------------------------------- TikTok (rascunho)
+export async function secaoTiktok(ctx) {
+  const { api, esc, ic, alerta } = ctx;
+  const caixa = document.getElementById('an-tiktok');
+  if (!caixa) return;
+  let e;
+  try { e = await api('/tiktok/estado'); } catch { caixa.innerHTML = ''; return; }
+  const eps = (await api('/episodios').catch(() => [])).filter((x) => x.status === 'pronto' || x.youtube_id);
+  caixa.innerHTML = `<div class="cartao-topo"><div><h2>TikTok</h2><p>O estúdio manda o Short como <b>rascunho</b> para a caixa de entrada do TikTok. Você abre o app, cola a legenda e publica.</p></div>
+      <span class="tag ${e.conectado ? 'verde' : 'laranja'}">${e.conectado ? `conectado${e.conta ? ` · ${esc(e.conta)}` : ''}` : 'não conectado'}</span></div>
+    ${!e.chaves ? `<div style="display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end">
+        <label style="flex:1;min-width:220px"><span class="dica">Client Key (Sandbox)</span><input id="tt-key" type="password" autocomplete="off"></label>
+        <label style="flex:1;min-width:220px"><span class="dica">Client Secret (Sandbox)</span><input id="tt-secret" type="password" autocomplete="off"></label>
+        <button class="btn primario" data-an="tt-chaves">Salvar chaves</button></div>
+        <p class="dica">As chaves vão para a pasta de chaves fora do projeto, como as outras. Nunca cole no chat.</p>`
+      : !e.conectado ? `<button class="btn primario" data-an="tt-conectar">${ic('externo', 'p')}Conectar TikTok</button>
+        <p class="dica">Abre o TikTok para autorizar. Ao aceitar, ele volta para o estúdio sozinho.</p>`
+      : `<div style="display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end">
+        <label style="flex:1;min-width:260px"><span class="dica">Episódio</span><select id="tt-ep">${eps.map((x) => `<option value="${x.id}">${esc(x.titulo)}</option>`).join('')}</select></label>
+        <button class="btn primario" data-an="tt-enviar" ${eps.length ? '' : 'disabled'}>${ic('enviar', 'p')}Enviar como rascunho</button></div>
+        <div id="tt-res"></div>`}`;
+}
+
+export async function acaoTiktok(ctx, el) {
+  const { api, esc, avisar } = ctx;
+  if (el.dataset.an === 'tt-chaves') {
+    const k = document.getElementById('tt-key').value.trim(), s = document.getElementById('tt-secret').value.trim();
+    if (!k || !s) throw new Error('Cole as duas chaves.');
+    await api('/ajustes/segredo', { metodo: 'PUT', corpo: { nome: 'tiktok_client_key', valor: k } });
+    await api('/ajustes/segredo', { metodo: 'PUT', corpo: { nome: 'tiktok_client_secret', valor: s } });
+    avisar('Chaves do TikTok salvas.', 'bom');
+  } else if (el.dataset.an === 'tt-conectar') {
+    const { url } = await api('/tiktok/conectar');
+    window.open(url, '_blank', 'noopener');
+    avisar('Autorize no TikTok. Depois volte aqui e atualize a página.', '');
+    return;
+  } else if (el.dataset.an === 'tt-enviar') {
+    el.disabled = true;
+    try {
+      const r = await api(`/tiktok/enviar/${document.getElementById('tt-ep').value}`, { metodo: 'POST' });
+      document.getElementById('tt-res').innerHTML = `<p class="dica" style="margin-top:10px">${esc(r.proximo_passo)}</p>
+        <textarea rows="5" readonly onclick="this.select()">${esc(r.legenda)}</textarea>`;
+      avisar('Enviado como rascunho para o TikTok.', 'bom');
+    } finally { el.disabled = false; }
+    return;
+  }
+  await secaoTiktok(ctx);
+}
+
+// ---------------------------------------------------------------- estatísticas do TikTok
+async function secaoTiktokNumeros(ctx) {
+  const { api, esc, ic, alerta, vazio } = ctx;
+  const caixa = document.getElementById('an-tiktok-numeros');
+  if (!caixa) return;
+  let d;
+  try {
+    d = await api('/tiktok/estatisticas');
+  } catch (e) {
+    caixa.innerHTML = alerta('info', 'info', `<b>Números do TikTok:</b> ${esc(e.message)}`
+      + ' <button class="btn p" data-an="tt-conectar" style="margin-left:8px">Conectar de novo</button>');
+    return;
+  }
+  const p = d.perfil || {};
+  const data = (s) => (s ? new Date(s * 1000).toLocaleDateString('pt-BR') : '—');
+  caixa.innerHTML = `
+    <section class="grade grade-4 secao">
+      <div class="cartao kpi"><span class="kpi-rotulo">${ic('pessoas')}Seguidores</span><span class="kpi-valor">${num(p.follower_count)}</span></div>
+      <div class="cartao kpi"><span class="kpi-rotulo">${ic('check')}Curtidas no perfil</span><span class="kpi-valor">${num(p.likes_count)}</span></div>
+      <div class="cartao kpi"><span class="kpi-rotulo">${ic('filme')}Vídeos públicos</span><span class="kpi-valor">${num(p.video_count)}</span></div>
+      <div class="cartao kpi"><span class="kpi-rotulo">${ic('pulso')}Normal do perfil</span><span class="kpi-valor">${num(d.normal_views)}<small> views</small></span><span class="kpi-nota">mediana dos vídeos</span></div>
+    </section>
+    <section class="cartao secao">
+      <div class="cartao-topo"><div><h2>Vídeos no TikTok</h2><p>A API do TikTok entrega a <b>contagem</b> de comentários, não o texto. As ideias do público vêm dos comentários do YouTube.</p></div></div>
+      ${d.videos.length ? `<div class="tabela-caixa"><table><thead><tr><th>Vídeo</th><th class="num">Postado</th><th class="num">Views</th><th class="num">× normal</th>
+        <th class="num">Curtidas</th><th class="num">Coment.</th><th class="num">Compart.</th><th class="num">Engajamento</th></tr></thead>
+        <tbody>${d.videos.map((v) => `<tr>
+          <td>${v.share_url ? `<a href="${esc(v.share_url)}" target="_blank" rel="noopener">${esc(v.title || v.video_description || v.id)}</a>` : esc(v.title || v.id)}</td>
+          <td class="num">${data(v.create_time)}</td><td class="num">${num(v.view_count)}</td>
+          <td class="num">${v.multiplicador == null ? '—' : `<span class="tag ${v.multiplicador >= 3 ? 'verde' : v.multiplicador < 0.5 ? 'vermelha' : ''}">${v.multiplicador}×</span>`}</td>
+          <td class="num">${num(v.like_count)}</td><td class="num">${num(v.comment_count)}</td><td class="num">${num(v.share_count)}</td>
+          <td class="num">${v.engajamento_pct == null ? '—' : `${v.engajamento_pct}%`}</td></tr>`).join('')}</tbody></table></div>`
+        : vazio('filme', 'Nenhum vídeo público ainda', 'Os rascunhos não contam: os números aparecem quando o vídeo for publicado no app.')}
+    </section>`;
 }

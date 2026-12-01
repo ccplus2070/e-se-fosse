@@ -167,39 +167,52 @@ def _fatiar(ini: float, fim: float) -> list[tuple[float, float]]:
 
 
 def tomadas_da_cena(cena: dict[str, Any], inicio: float, fim: float,
-                    falas: list[dict[str, Any]], encenada: bool, n_personagens: int) -> list[Tomada]:
+                    falas: list[dict[str, Any]], encenada: bool, n_personagens: int,
+                    reacoes: list[dict[str, Any]] | None = None) -> list[Tomada]:
     """Planos curtos da cena inteira.
 
     - Toda fala nova é um corte. Fala longa ganha corte a cada ~1 s.
     - Quem fala aparece em close (sozinho) em metade das tomadas da fala; a outra
       metade é o plano médio, para quem assiste ver a reação dos outros.
+    - Batida de reação (ninguém falando) ganha close em quem vai reagir: é a cara
+      que segura a piada antes da fala seguinte.
     - Cena encenada (andar, objeto cruzando) não fecha no rosto: o corpo é a piada.
       Ela alterna médio e aberto com zoom diferente, o que também conta como troca.
     """
-    marcos = [inicio] + [fa["inicio"] for fa in falas if inicio < fa["inicio"] < fim] + [fim]
-    trechos: list[tuple[float, float, dict | None]] = []
+    reacoes = reacoes or []
+    marcos = sorted({inicio, fim}
+                    | {fa["inicio"] for fa in falas if inicio < fa["inicio"] < fim}
+                    | {r["inicio"] for r in reacoes if inicio < r["inicio"] < fim})
+    trechos: list[tuple[float, float, dict | None, dict | None]] = []
     for a, b in zip(marcos, marcos[1:]):
         if b - a < 0.05:
             continue
         falante = next((fa for fa in falas if fa["inicio"] <= a + 0.01 < fa["fim"] + 0.3), None)
+        reacao = next((r for r in reacoes if r["inicio"] <= a + 0.01 < r["fim"]), None)
+        if reacao is not None:
+            falante = None          # ninguém está falando: o plano é da cara de quem ouve
         for x, y in _fatiar(a, b):
-            trechos.append((x, y, falante))
+            trechos.append((x, y, falante, reacao))
     # pedaço curto demais gruda no anterior
     juntos: list[list] = []
-    for x, y, fa in trechos:
+    for x, y, fa, re in trechos:
         if juntos and (y - x) < TROCA_MIN:
             juntos[-1][1] = y
         elif juntos and (juntos[-1][1] - juntos[-1][0]) < TROCA_MIN:
             # o pedaço anterior era curto (respiro antes da 1ª fala): vira parte deste
-            juntos[-1] = [juntos[-1][0], y, fa]
+            juntos[-1] = [juntos[-1][0], y, fa, re]
         else:
-            juntos.append([x, y, fa])
+            juntos.append([x, y, fa, re])
 
     primeiro = cena.get("camera", "medio")
     tomadas: list[Tomada] = []
     k_por_fala: dict[int, int] = {}
-    for k, (x, y, fa) in enumerate(juntos):
-        if k == 0 and primeiro in ("aberto", "medio") and fa is None:
+    for k, (x, y, fa, re) in enumerate(juntos):
+        foco = None
+        if re is not None:
+            tipo = "fala"
+            foco = re.get("personagem") if n_personagens > 1 else None
+        elif k == 0 and primeiro in ("aberto", "medio") and fa is None:
             tipo = primeiro
         elif encenada:
             tipo = "aberto" if k % 3 == 2 else "medio"
@@ -208,9 +221,10 @@ def tomadas_da_cena(cena: dict[str, Any], inicio: float, fim: float,
             k_por_fala[id(fa)] = j + 1
             # a 1ª tomada de cada fala é o close; depois alterna médio e close
             tipo = "fala" if j % 2 == 0 else "medio"
+            if tipo == "fala" and n_personagens > 1:
+                foco = fa["personagem"]
         else:
             tipo = "medio" if k % 2 == 0 else "aberto"
-        foco = fa["personagem"] if (tipo == "fala" and fa is not None and n_personagens > 1) else None
         tomadas.append(Tomada(x, y, _variante(tipo, k), tipo, foco))
     return tomadas or [Tomada(inicio, fim, _variante("medio", 0), "medio")]
 

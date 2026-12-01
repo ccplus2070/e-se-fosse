@@ -24,7 +24,7 @@ from .. import banco, config
 from ..erros import ErroEstudio
 from . import checkpoints, eventos, galeria
 
-FORMATOS = ("short", "longo")
+FORMATOS = ("short", "longo", "completo")
 PRIVACIDADES = ("private", "unlisted", "public")
 
 
@@ -41,7 +41,8 @@ def _video(eid: int, formato: str) -> Path:
     video = _pasta(eid) / "saida" / f"{formato}.mp4"
     if not video.exists():
         raise ErroEstudio(400, "SEM_VIDEO", f"Este episódio não tem o vídeo {formato}.",
-                          "Produza o formato pedido (longo precisa de roteiro com 10+ cenas).")
+                          "Produza o formato pedido (longo precisa de roteiro com 10+ cenas; "
+                          "completo só existe na pasta do último episódio de uma novelinha).")
     return video
 
 
@@ -98,13 +99,14 @@ def pedir(eid: int, formato: str, privacidade: str, publicar_em: str | None, cri
     import publicar as pub
     from . import agenda, conformidade
     if formato not in FORMATOS:
-        raise ErroEstudio(400, "FORMATO_INVALIDO", f"Formato '{formato}' não existe.", "Use short ou longo.")
+        raise ErroEstudio(400, "FORMATO_INVALIDO", f"Formato '{formato}' não existe.",
+                          "Use short, longo ou completo.")
     if privacidade not in PRIVACIDADES:
         raise ErroEstudio(400, "PRIVACIDADE_INVALIDA", f"Privacidade '{privacidade}' não existe.",
                           "Use private, unlisted ou public.")
     video = _video(eid, formato)
     pasta = video.parent.parent
-    meta = _sem_systemexit(pub._metadados, pasta)
+    meta = _sem_systemexit(pub._metadados, pasta, formato)
     quando = agenda.sem_fuso(publicar_em) if publicar_em else None
     _sem_systemexit(pub.conferir_antes_de_subir, pasta, formato, privacidade, meta, video,
                     publicar_em, simular=True)

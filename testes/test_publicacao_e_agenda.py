@@ -79,6 +79,23 @@ def test_pedido_grava_o_hash(cliente, produzido):
     assert ev[-1]["tipo"] == "publicacao.pedida"
 
 
+def test_pedido_do_completo_usa_o_video_da_serie(cliente, produzido):
+    eid, pasta = produzido
+    saida = pasta / "saida"
+    (saida / "completo.mp4").write_bytes(b"completo-v1")
+    (saida / "publicacao-completo.json").write_text(json.dumps({
+        "titulo": "A escola travou — a novelinha completa (3 episódios)",
+        "descricao": "A série inteira.", "hashtags": ["#novelinha"]}), "utf-8")
+
+    r = cliente.post(f"/api/agente/episodios/{eid}/publicacao/pedidos",
+                     json={"formato": "completo"})
+    assert r.status_code == 201, r.text
+    p = r.json()["pedido"]
+    assert p["formato"] == "completo"
+    assert p["video_sha256"] == hashlib.sha256(b"completo-v1").hexdigest()
+    assert p["titulo"].startswith("A escola travou")
+
+
 def test_publico_sem_auditoria_da_422(cliente, produzido):
     eid, _ = produzido
     r = _pedir(cliente, eid, privacidade="public")

@@ -160,11 +160,20 @@ Endpoints: `GET/PUT /api/episodios/{id}/direcao` e `POST /api/episodios/{id}/rot
 # um Short a partir de um roteiro pronto
 python produzir.py ep05 --rascunho
 
-# do zero, com tema escolhido pela IA
+# do zero: abre uma novelinha de 5 episódios e produz o primeiro
 python piloto.py
+
+# novelinha mais curta (2 a 5 episódios)
+python piloto.py --episodios 3
 
 # vídeo longo de verdade (14 cenas, 5–6 min)
 python piloto.py --longo
+
+# novelinha aberta: produz o episódio que falta (o mesmo caminho do painel)
+python piloto.py --quantos 3
+
+# mesmo com novelinha aberta, faz sketch
+python piloto.py --sketch
 ```
 
 Cada episódio sai em `dados/episodios/<id>/saida/`:
@@ -172,6 +181,9 @@ Cada episódio sai em `dados/episodios/<id>/saida/`:
 ```
 short.mp4          9:16, 30 fps
 longo.mp4          16:9 (só quando o roteiro tem 10+ cenas)
+completo.mp4       9:16, a novelinha inteira (só na pasta do último episódio)
+completo.json      série, episódios e duração do completo
+publicacao-completo.json  texto do YouTube do completo (só na pasta do último)
 capa_a/b/c.png      três miniaturas para teste A/B
 quadro0.png         primeiro frame, que é a capa no feed
 publicacao.json     título, descrição e hashtags prontos
@@ -181,10 +193,19 @@ publicacao.json     título, descrição e hashtags prontos
 
 ```powershell
 python publicar.py dados/episodios/ep002-... --formato short
+python publicar.py dados/episodios/ep003-... --formato completo   # pasta do último da série
 ```
 
 Sobe como **privado**; você confere no Studio e publica. Para ir direto ao ar,
 `--publico`. A configuração OAuth (uma vez) está no topo de `publicar.py`.
+
+O completo entra no mesmo fluxo do painel (pedido → aprovação do Julio → envio
+ou agendamento), com título e descrição próprios, gerados junto com o vídeo.
+
+Uma série com buraco (um episódio produzido fora de ordem) **para** a produção
+com `409 SERIE_COM_BURACO`: o gancho de um episódio é a abertura do seguinte, e
+produzir o que falta prometeria algo que já foi ao ar. Acerte os números da
+série no painel antes de continuar.
 
 ## Regras editoriais que continuam valendo
 

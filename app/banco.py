@@ -6,6 +6,7 @@ import sqlite3
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from typing import Any, Iterator
+from uuid import uuid4
 
 from . import config
 
@@ -109,7 +110,7 @@ def conectar() -> Iterator[sqlite3.Connection]:
 
 # Esquema 4 (API do agente): eventos persistentes, idempotência, checkpoints
 # humanos, pedidos de publicação, métricas e a tabela trabalho usada de verdade.
-ESQUEMA_VERSAO = 8
+ESQUEMA_VERSAO = 10
 
 ESQUEMA_8 = """
 CREATE TABLE IF NOT EXISTS movimento_arte (
@@ -221,6 +222,17 @@ _COLUNAS_TRABALHO = {
 }
 
 
+# Esquema 9/10: o formato do vídeo (sketch, novelinha, completo), o lugar do
+# episódio na série e a IDENTIDADE da série. "serie_numero" é 0 em sketch.
+# "serie_id" é o que separa duas novelinhas de mesmo nome (ou uma renomeada):
+# o nome é para ler, a id é para agrupar.
+_COLUNAS_EPISODIO = {
+    "serie": "TEXT NOT NULL DEFAULT ''",
+    "serie_numero": "INTEGER NOT NULL DEFAULT 0",
+    "formato": "TEXT NOT NULL DEFAULT 'sketch'",
+    "serie_id": "TEXT NOT NULL DEFAULT ''",
+}
+
 # Esquema 5: cada personagem escolhe como é desenhado ("imagem" = IA, como
 # antes; "vetor" = esqueleto vetorial animado por código).
 _COLUNAS_PERSONAGEM = {
@@ -231,13 +243,29 @@ _COLUNAS_PERSONAGEM = {
 
 def _migrar(con: sqlite3.Connection) -> None:
     con.executescript(ESQUEMA_4 + ESQUEMA_6 + ESQUEMA_8)
-    for tabela, colunas in (("trabalho", _COLUNAS_TRABALHO), ("personagem", _COLUNAS_PERSONAGEM)):
+    for tabela, colunas in (("trabalho", _COLUNAS_TRABALHO), ("personagem", _COLUNAS_PERSONAGEM),
+                            ("episodio", _COLUNAS_EPISODIO)):
         existentes = {r["name"] for r in con.execute(f"PRAGMA table_info({tabela})").fetchall()}
         for coluna, tipo in colunas.items():
             if coluna not in existentes:
                 con.execute(f"ALTER TABLE {tabela} ADD COLUMN {coluna} {tipo}")
+    _preencher_serie_id(con)
     con.execute("INSERT INTO meta (chave, valor) VALUES ('esquema_banco', ?) "
                 "ON CONFLICT(chave) DO UPDATE SET valor = excluded.valor", (str(ESQUEMA_VERSAO),))
+
+
+def _preencher_serie_id(con: sqlite3.Connection) -> None:
+    """Dá uma id a cada novelinha que já existia antes do esquema 10.
+
+    Uma id por nome antigo: é o máximo que o banco antigo sabia. Daqui para
+    frente cada série nasce com a sua, então renomear não funde mais nada.
+    """
+    antigas = con.execute(
+        "SELECT DISTINCT serie FROM episodio WHERE formato = 'novelinha'"
+        " AND serie <> '' AND (serie_id IS NULL OR serie_id = '')").fetchall()
+    for linha in antigas:
+        con.execute("UPDATE episodio SET serie_id = ? WHERE serie = ?"
+                    " AND (serie_id IS NULL OR serie_id = '')", (uuid4().hex, linha["serie"]))
 
 
 def esquema() -> int:

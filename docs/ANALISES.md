@@ -29,8 +29,10 @@ aberto. A palavra do comentário sai de `roteiro.comentario` ("Comenta PASTEL").
 - **Linha do tempo:** trocas por 10 s, maior trecho sem troca, % de close, duração.
 - **Vídeo pronto (ffmpeg):** cortes reais (`scene`) e tela parada (`freezedetect`).
 - **Mix:** buracos de som entre falas e LUFS.
-- **Falas (opcional):** com `faster-whisper` instalado, ouve o vídeo e aponta
-  fala trocada ou coberta. Sem ele, o item fica "manual".
+- **Falas:** o `faster-whisper` (já nas `requirements.txt`) ouve o áudio e aponta
+  fala trocada, coberta ou com o fim comido. O modelo baixa no primeiro uso;
+  `ESTUDIO_WHISPER` escolhe o tamanho (`tiny` em máquina fraca, `small` é o
+  padrão). Sem o pacote o item fica "manual" e só a duração confere.
 
 Nada reprova sozinho: cada item volta `ok`, `aviso` ou `manual` com a dica. No
 ep 7 antigo a conferência achou 23 cortes em 47 s e 5 buracos de som; com a
@@ -125,3 +127,28 @@ Permissão: o login do Analytics passou a pedir também `youtube.readonly`. Toke
 continuam valendo para o Analytics; para os comentários, rode uma vez
 `.\.venv\Scripts\python.exe -m app.servicos.metricas_youtube autorizar` (agora ele mostra
 o nome do canal conectado).
+
+## 7. TikTok (rascunho) e o submenu de Análises
+
+Análises tem duas abas: **YouTube** (tudo acima) e **TikTok**.
+
+`servicos/tiktok.py` usa o caminho oficial (Content Posting API, escopo `video.upload`): o
+Short vai para a **caixa de entrada do TikTok como rascunho**; o Julio abre o app, cola a
+legenda que o estúdio sugere e publica. Publicar direto só depois da auditoria do app no TikTok.
+
+- Chaves `tiktok_client_key` e `tiktok_client_secret` (Sandbox) coladas na aba TikTok; vão
+  para a pasta de chaves fora do projeto.
+- Login OAuth v2: o TikTok volta para o site público
+  (`https://ccplus2070.github.io/taesefosse-site/retorno.html`, repositório `taesefosse-site`),
+  que repassa o código para `GET /api/tiktok/retorno` no PC (com checagem de `state`). O token
+  fica com as outras chaves e se renova sozinho.
+- Rotas: `GET /api/tiktok/estado`, `GET /api/tiktok/conectar`, `GET /api/tiktok/retorno`,
+  `POST /api/tiktok/enviar/{id}`, `GET /api/tiktok/legenda/{id}`. O agente não envia ao TikTok.
+
+### Números do TikTok
+
+A aba TikTok mostra seguidores, curtidas e vídeos do perfil e, por vídeo público: views,
+× normal do perfil (mediana), curtidas, comentários, compartilhamentos e engajamento
+(`GET /api/tiktok/estatisticas`, escopos `user.info.stats` e `video.list`). A API do TikTok
+entrega só a **contagem** de comentários, não o texto: os pedidos do público continuam vindo
+do YouTube. Depois de adicionar escopos no app, é preciso **Conectar TikTok de novo**.

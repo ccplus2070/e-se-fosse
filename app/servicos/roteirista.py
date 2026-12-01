@@ -19,11 +19,15 @@ from pathlib import Path
 from typing import Any
 
 from .. import config
-from . import elenco_audio, marcas, pilares
+from . import elenco_audio, marcas, pilares, serie
 
 CENARIOS_VALIDOS = ["sala-de-aula", "corredor-escola", "recreio", "rua", "casa", "quarto", "praca"]
 EMOCOES = ["neutro", "feliz", "panico", "surpresa", "triste", "bravo", "empolgado"]
 CAMERAS = ["close", "medio", "aberto"]
+# Diálogo curto é o que dá ritmo: personagem fala em 1 a 4 palavras, narrador lê
+# o título em até 12. O teto de 14 continua sendo o limite da legenda na tela.
+MAX_PALAVRAS_DIALOGO = 4
+MAX_PALAVRAS_NARRADOR = 12
 MAX_PALAVRAS_FALA = 14
 
 
@@ -60,7 +64,12 @@ REGRAS DO CANAL (obrigatórias)
 - O pedido de comentário é UMA palavra em MAIÚSCULA ligada à piada ("Comenta
   PASTEL"), de preferência como brincadeira da própria história.
 - Cada cena tem no máximo 3 personagens e no máximo 3 falas.
-- Cada fala tem no máximo 14 palavras: é legenda na tela.
+- Diálogo de personagem: 1 a 4 palavras por fala. Fala comprida vira monólogo e
+  mata o ritmo; o desenho se explica pela ação, não pelo texto.
+- O narrador lê o título e fecha o pedido de comentário: até 12 palavras.
+- A escalada é por DIAS: marque "capitulo": "DIA 1", "DIA 2"… nas cenas, e faça
+  cada dia acontecer num lugar maior (quarto → casa → rua → cidade).
+- Cada fala tem no máximo 14 palavras: é o teto da legenda na tela.
 - Quando o enredo altera a voz, marque "tom_voz" como "aguda" ou "grave" em cada
   fala afetada. Omita o campo quando volta ao normal. Toque de campainha é efeito
   sonoro. Se ela disser palavras, escreva a fala da campainha como personagem.
@@ -110,6 +119,7 @@ Responda SOMENTE com um JSON válido, sem comentário e sem texto fora do JSON:
                 "acao_visual": "o que o corpo faz, em INGLÊS: eating a banana",
                 "objeto": "<opcional: id do objeto na mão: {OBJETOS} ou um de novos_objetos>",
                 "efeito": "<opcional: {EFEITOS}>"}],
+     "capitulo": "DIA 1 (quando a história escala em dias)",
      "resolvidos": 0,
      "palavra_chave": "ATÉ 3 PALAVRAS (opcional)",
      "onomatopeia": "PUF! (opcional)",
@@ -210,9 +220,34 @@ def _ficha_elenco(personagens: list[dict[str, Any]]) -> str:
     return "\n".join(linhas)
 
 
+def _bloco_serie(novelinha: dict[str, Any]) -> str:
+    """O que este episódio deve ao anterior e o que deve prometer ao próximo."""
+    plano = novelinha["plano"]
+    eps = plano["episodios"]
+    numero = int(novelinha["numero"])
+    este = serie.episodio_do_plano(plano, numero)
+    nome = plano["serie"]
+    linhas = [f'FORMATO: NOVELINHA "{nome}" — episódio {numero} de {len(eps)}.',
+              f"Série: {plano.get('premissa', '')}"]
+    if numero > 1:
+        linhas.append(f"O episódio {numero - 1} terminou prometendo: {eps[numero - 2]['gancho']}")
+        linhas.append("Pague essa promessa na PRIMEIRA cena: quem clicou veio por ela.")
+    linhas.append(f"A história deste episódio: {este['premissa']}")
+    if numero < len(eps):
+        linhas.append(f"O episódio {numero + 1} será: {eps[numero]['premissa']}")
+        linhas.append("Feche a piada e, na última fala, transforme essa premissa em pergunta: "
+                      f'o campo "gancho" é essa pergunta, começando por "Próximo: e se", com no '
+                      f"máximo {serie.MAX_PALAVRAS_GANCHO} palavras. Ela é a última coisa que se ouve.")
+        linhas.append("O gancho não substitui o pedido de comentário: aquele vai na descrição.")
+    else:
+        linhas.append("Este é o episódio FINAL: feche a história, sem gancho de próximo.")
+    return "\n".join(linhas) + "\n"
+
+
 def montar_prompt(tema: str, personagens: list[dict[str, Any]], *,
                   pilar: str = "Escola", cenas: int = 5, tipo: str = "short",
-                  anteriores: list[str] | None = None) -> str:
+                  anteriores: list[str] | None = None,
+                  novelinha: dict[str, Any] | None = None) -> str:
     if tipo == "longo":
         forma = (
             f"Escreva um VÍDEO LONGO de 5 a 6 minutos, com {cenas} cenas.\n"
@@ -226,6 +261,8 @@ def montar_prompt(tema: str, personagens: list[dict[str, Any]], *,
         forma = (
             f"Escreva um SHORT de 40 a 55 segundos, com {cenas} cenas.\n"
             "- A cena 1 é o gancho: a confusão já começou.\n"
+            "- A escalada é por dias: \"capitulo\" DIA 1 na primeira cena, DIA 2 na seguinte, "
+            "e cada dia mais absurdo e num lugar maior.\n"
             "- A última cena é a virada da piada.")
 
     historico = ""
@@ -242,6 +279,7 @@ def montar_prompt(tema: str, personagens: list[dict[str, Any]], *,
         f"ELENCO DISPONÍVEL (use só estes nomes):\n{_ficha_elenco(personagens)}\n"
         f"{historico}\n\n"
         f"PILAR: {pilar}\n{orientacao}\nTEMA: {pedido}\n\n{forma}\n\n"
+        + (_bloco_serie(novelinha) + "\n" if novelinha else "")
         + "Antes de entregar, releia o episódio como uma sequência de causa e consequência. "
         "Mostre o desejo do protagonista no gancho. Cada tentativa muda a situação seguinte. "
         "Faça a virada aproveitar algo apresentado antes. Dê a cada personagem uma intenção "
@@ -409,6 +447,19 @@ def conferir_boas_praticas(roteiro: dict) -> list[str]:
     roteiro["titulos_teste"] = testes[:3]
     if len(roteiro["titulos_teste"]) < 3:
         avisos.append("menos de 3 títulos para o teste A/B")
+    # Diálogo curto: personagem em 1 a 4 palavras. É aviso, não erro — roteiro
+    # antigo continua produzindo; o roteirista novo já é instruído a escrever assim.
+    longas = [f for c in roteiro.get("cenas", []) for f in c.get("falas", [])
+              if str(f.get("personagem", "")).lower() != "narrador"
+              and len(str(f.get("texto", "")).split()) > MAX_PALAVRAS_DIALOGO]
+    if longas:
+        maior = max(len(str(f.get("texto", "")).split()) for f in longas)
+        avisos.append(f"{len(longas)} fala(s) de personagem acima de {MAX_PALAVRAS_DIALOGO} "
+                      f"palavras (a maior tem {maior}): no desenho, diálogo curto segura o ritmo")
+    # Escalada em dias, quando a história tem cenas para escalar
+    cenas = roteiro.get("cenas", [])
+    if len(cenas) >= 3 and not any(str(c.get("capitulo") or "").strip() for c in cenas):
+        avisos.append("sem escalada em dias: marque capitulo \"DIA 1\", \"DIA 2\"… nas cenas")
     return avisos
 
 
@@ -492,9 +543,12 @@ def conferir(roteiro: dict, nomes_validos: set[str]) -> dict[str, Any]:
                 avisos.append(f"cena {cena['id']}: fala de '{nome}' removida")
                 continue
             texto = " ".join(str(fala.get("texto", "")).split())
-            # 14 palavras é a regra (é legenda na tela); antes cortava em 16.
-            if len(texto.split()) > MAX_PALAVRAS_FALA:
-                texto = " ".join(texto.split()[:MAX_PALAVRAS_FALA]) + "…"
+            # O teto da legenda (14) continua valendo, mas o narrador tem um limite
+            # mais apertado: ele lê o título, não faz um parágrafo.
+            limite = (MAX_PALAVRAS_NARRADOR if str(nome).lower() == "narrador"
+                      else MAX_PALAVRAS_FALA)
+            if len(texto.split()) > limite:
+                texto = " ".join(texto.split()[:limite]) + "…"
                 avisos.append(f"cena {cena['id']}: fala encurtada")
             if not texto:
                 continue
@@ -569,6 +623,23 @@ def conferir(roteiro: dict, nomes_validos: set[str]) -> dict[str, Any]:
     if not roteiro.get("hashtags"):
         roteiro["hashtags"] = ["#animação", "#escola", "#humor"]
     roteiro["hashtags"] = [str(h).strip() for h in roteiro["hashtags"] if str(h).strip()][:5]
+    # Novelinha: o formato vive do gancho que paga o episódio seguinte.
+    formato = str(roteiro.get("formato") or "sketch")
+    roteiro["formato"] = formato if formato in serie.FORMATOS else "sketch"
+    if roteiro["formato"] == "novelinha":
+        gancho = " ".join(str(roteiro.get("gancho") or "").split())
+        numero = int(roteiro.get("serie_numero") or 0)
+        total = int(roteiro.get("serie_total") or 0)
+        if not str(roteiro.get("serie") or "").strip():
+            erros.append("novelinha sem o nome da série")
+        if not 1 <= numero <= serie.MAX_EPISODIOS:
+            erros.append("novelinha sem o número do episódio (1 a 5)")
+        elif total and numero < total and not gancho:
+            erros.append(f"novelinha: o episódio {numero} não termina no gancho do {numero + 1}: "
+                         "é a pergunta que faz voltar amanhã")
+        if gancho and len(gancho.split()) > serie.MAX_PALAVRAS_GANCHO:
+            avisos.append(f"o gancho do próximo passa de {serie.MAX_PALAVRAS_GANCHO} palavras: "
+                          "ele é falado, não lido")
     avisos += conferir_boas_praticas(roteiro)
 
     return {"ok": not erros, "erros": erros, "avisos": avisos,
@@ -625,10 +696,11 @@ async def _pedir(prompt: str) -> dict:
 async def escrever(tema: str, personagens: list[dict[str, Any]], *, pilar: str = "Escola",
                    cenas: int = 5, tipo: str = "short",
                    anteriores: list[str] | None = None,
+                   novelinha: dict[str, Any] | None = None,
                    tentativas: int = 2) -> dict[str, Any]:
     cfg = config.carregar()["roteiro"]
     prompt = montar_prompt(tema, personagens, pilar=pilar, cenas=cenas,
-                           tipo=tipo, anteriores=anteriores)
+                           tipo=tipo, anteriores=anteriores, novelinha=novelinha)
     nomes = {p["nome"] for p in personagens}
     ultimo = ""
     for n in range(tentativas):
@@ -640,6 +712,13 @@ async def escrever(tema: str, personagens: list[dict[str, Any]], *, pilar: str =
         # os personagens que a história inventou passam a valer na conferência
         inventados = novos_personagens(roteiro, nomes)
         roteiro["novos_personagens"] = inventados
+        if novelinha:
+            # a série vem do plano, não do que a IA escreveu no JSON; e entra
+            # ANTES de conferir, para o gancho obrigatório ser cobrado aqui
+            roteiro.update(formato="novelinha", serie=novelinha["plano"]["serie"],
+                           serie_numero=int(novelinha["numero"]),
+                           serie_id=novelinha["plano"].get("serie_id", ""),
+                           serie_total=len(novelinha["plano"]["episodios"]))
         rel = conferir(roteiro, nomes | {p["nome"] for p in inventados})
         cortes = [aviso for aviso in rel["avisos"] if "fala encurtada" in aviso]
         if cortes and n + 1 < tentativas:
@@ -652,6 +731,34 @@ async def escrever(tema: str, personagens: list[dict[str, Any]], *, pilar: str =
         ultimo = "; ".join(rel["erros"])
         prompt += f"\n\nA tentativa anterior foi recusada por: {ultimo}. Corrija e reenvie."
     raise ErroRoteiro(f"Não consegui um roteiro válido: {ultimo}")
+
+
+async def planejar_serie(tema: str, personagens: list[dict[str, Any]], *, pilar: str = "Escola",
+                         episodios: int = serie.MAX_EPISODIOS,
+                         anteriores: list[str] | None = None) -> dict[str, Any]:
+    """A bíblia da novelinha: até cinco episódios em que um paga o gancho do outro."""
+    pedido = tema.strip() or "Escolha você uma história boa, no pilar indicado."
+    historico = ("\nJá existem: " + "; ".join(anteriores[:12])) if anteriores else ""
+    orientacao = pilares.SATIRAS.get(pilar, "")
+    prompt = (
+        f"Você é o roteirista do canal de desenho animado \"E Se Fosse?\".{historico}\n\n"
+        f"Vai nascer uma NOVELINHA de {episodios} episódios curtos (Shorts de 40 a 55 s), "
+        f"pilar {pilar}. Cada episódio fecha a própria piada, mas termina na pergunta que só "
+        f"o seguinte responde: é isso que faz quem assistiu voltar amanhã.\n\n"
+        f"{REGRAS}\n\nELENCO DISPONÍVEL (use só estes nomes):\n{_ficha_elenco(personagens)}\n\n"
+        f"{orientacao}\nTEMA: {pedido}\n\n"
+        "REGRAS DA NOVELINHA\n"
+        "- A série tem uma premissa que cabe em uma frase e um lugar que cresce a cada dia.\n"
+        "- Cada episódio sobe um degrau: o problema do anterior vira o começo do seguinte.\n"
+        "- O gancho é a premissa do episódio seguinte escrita como pergunta "
+        f"(\"Próximo: e se ...?\"), com no máximo {serie.MAX_PALAVRAS_GANCHO} palavras.\n"
+        "- O último episódio fecha a história: gancho vazio.\n"
+        "- Nada de marca registrada, nada de \"inscreva-se\".\n\n"
+        "Responda SOMENTE com um JSON válido:\n"
+        '{"serie": "nome curto da série", "premissa": "a história toda em uma frase",\n'
+        ' "episodios": [{"numero": 1, "premissa": "o que acontece neste episódio",\n'
+        '                "gancho": "Próximo: e se ...?"}]}')
+    return serie.limpar_plano(await _pedir(prompt), episodios)
 
 
 async def sugerir_temas(personagens: list[dict[str, Any]], pilar: str = "Escola",
