@@ -65,7 +65,7 @@ def test_envio_de_rascunho(chaves, monkeypatch, tmp_path):
     (tmp_path / "saida").mkdir()
     (tmp_path / "saida" / "publicacao.json").write_text(json.dumps(
         {"titulo": "Minha mãe virou ADMIN", "comentario_fixado": "Comenta MÃE ou PAI", "hashtags": ["#humor"]}), "utf-8")
-    monkeypatch.setattr(publicacao, "_video", lambda eid, f: video)
+    monkeypatch.setattr(publicacao, "_video", lambda eid, f, rede: video)
     monkeypatch.setattr(publicacao, "_pasta", lambda eid: tmp_path)
     config.guardar_segredo("tiktok_token", json.dumps({"access_token": "AT", "refresh_token": "RT",
                                                         "expires_in": 86400, "obtido_em": int(time.time())}))

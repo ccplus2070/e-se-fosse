@@ -134,6 +134,12 @@ def conferir_antes_de_subir(pasta: Path, formato: str, privacidade: str, meta: d
     simular=True confere sem a aprovação (o pedido de publicação roda antes
     de o Julio aprovar).
     """
+    from app.servicos import destinos
+    from app.erros import ErroEstudio
+    try:
+        destinos.conferir("youtube", formato, pasta)
+    except ErroEstudio as erro:
+        raise SystemExit(erro.mensagem) from None
     cfg = config.carregar()
     if cfg["canal"].get("feito_para_criancas"):
         raise SystemExit(

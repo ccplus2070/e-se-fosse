@@ -139,7 +139,7 @@ def legenda(eid: int) -> str:
 def enviar_rascunho(eid: int, cliente: httpx.Client | None = None) -> dict[str, Any]:
     """Manda o short.mp4 do episódio para a caixa de entrada do TikTok (rascunho)."""
     from . import publicacao
-    video: Path = publicacao._video(eid, "short")
+    video: Path = publicacao._video(eid, "short", "tiktok")
     tamanho = video.stat().st_size
     if tamanho > 64 * 1024 * 1024:
         raise ErroEstudio(413, "TIKTOK_VIDEO_GRANDE", "O vídeo passa de 64 MB.", "Renderize de novo o Short.")

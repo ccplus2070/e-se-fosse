@@ -35,7 +35,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from app import banco, config
-from app.servicos import imagem_ia, produtor, radar, roteirista, serie, voz
+from app.servicos import imagem_ia, producao, produtor, radar, roteirista, serie, voz
 
 PILARES = ["Escola", "Jogo", "Família", "Sátira", "Brasil"]
 
@@ -44,12 +44,6 @@ def elenco() -> list[dict]:
     banco.iniciar()
     with banco.conectar() as con:
         return [dict(p) for p in con.execute("SELECT * FROM personagem").fetchall()]
-
-
-def ja_feitos() -> list[str]:
-    with banco.conectar() as con:
-        return [r["titulo"] for r in
-                con.execute("SELECT titulo FROM episodio ORDER BY id DESC LIMIT 20").fetchall()]
 
 
 def proximo_pilar() -> str:
@@ -177,7 +171,7 @@ async def um_episodio(args, personagens: list[dict], n: int, total: int) -> dict
         tema, personagens, pilar=pilar,
         cenas=14 if args.longo else 5,
         tipo="longo" if args.longo else "short",
-        anteriores=ja_feitos())
+        anteriores=producao._anteriores(tema=tema))
     rel = roteiro.pop("_revisao", {})
     print(f"  \"{roteiro['titulo']}\"")
     print(f"  {len(roteiro['cenas'])} cenas · "

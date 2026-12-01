@@ -193,7 +193,7 @@ async def criar_novelinha(tema: str, *, episodios: int = 5, pilar: str = "Escola
     tema, _aviso = producao.limpar_tema(tema)
     plano = await roteirista.planejar_serie(tema, producao._elenco(), pilar=pilar,
                                             episodios=episodios,
-                                            anteriores=producao._anteriores())
+                                            anteriores=producao._anteriores(tema=tema))
     # A id nasce com a série: é ela que agrupa os episódios, mesmo se o nome mudar
     # depois (e duas histórias com o mesmo nome não se misturam).
     plano["serie_id"] = uuid4().hex
@@ -220,7 +220,7 @@ async def escrever_roteiro(eid: int) -> dict[str, Any]:
     personagens = producao._elenco()
     try:
         roteiro = await roteirista.escrever(tema, personagens, pilar=ep["pilar"] or "Escola", cenas=5,
-                                            tipo="short", anteriores=producao._anteriores(eid),
+                                            tipo="short", anteriores=producao._anteriores(eid, tema),
                                             novelinha=novelinha_do_episodio(eid, ep))
     except roteirista.ErroRoteiro as erro:
         reprovado = isinstance(erro, roteirista.RoteiroReprovado)

@@ -1252,7 +1252,10 @@ async function abaPublicar(corpo, d) {
   const videos = d.arquivos.filter((a) => a.tipo === 'video');
   const imagens = d.arquivos.filter((a) => a.tipo !== 'video');
   const p = d.publicacao;
-  const formatos = videos.map((v) => v.nome.replace('.mp4', ''));
+  const cfg = await api('/ajustes');
+  const seriado = d.serie || d.serie_id || ['novelinha', 'novela', 'série', 'serie'].includes(d.formato);
+  const formatos = videos.map((v) => v.nome.replace('.mp4', ''))
+    .filter(f => f !== 'completo' && !seriado && cfg.canal.destinos.avulso.youtube);
   corpo.innerHTML = `
     <section class="cartao">
       <div class="cartao-topo"><h2>Vídeos</h2><span class="dica">pasta <code>${esc(d.pasta)}</code></span></div>
@@ -1276,6 +1279,7 @@ async function abaPublicar(corpo, d) {
       <section class="cartao">
         <h2 style="margin-bottom:6px">Enviar para o YouTube</h2>
         <p class="dica" style="margin:0 0 14px">Sobe como <b>privado</b> por padrão: você confere no YouTube Studio e publica com um clique.</p>
+        ${formatos.length ? '' : '<p class="dica">YouTube indisponível para este conteúdo. Consulte Ajustes › Canal.</p>'}
         ${formatos.map((f) => {
           const t = d.publicando.find((x) => x.chave === `publicar-${d.id}-${f}`) || {};
           const pub = d.publicados.find((x) => x.formato === f);
@@ -1321,7 +1325,7 @@ async function carregarPedidos(d, formatos) {
       <select id="ped-formato" style="width:auto">${formatos.map((f) => `<option value="${f}">${NOME_CURTO[f] || f}</option>`).join('')}</select>
       <select id="ped-priv" style="width:auto"><option value="private">Privado</option><option value="unlisted">Não listado</option><option value="public">Público</option></select>
       <input type="datetime-local" id="ped-quando" style="width:auto" title="Opcional: o YouTube publica sozinho nessa hora">
-      <button class="btn p" data-acao="pub-pedir">${ic('mais', 'p')}Pedir publicação</button>
+      <button class="btn p" data-acao="pub-pedir" ${formatos.length ? '' : 'disabled'}>${ic('mais', 'p')}Pedir publicação</button>
     </div>`;
 }
 ACOES['pub-pedir'] = async (b) => {
@@ -2180,6 +2184,11 @@ function desenharAjustes() {
         <div class="acoes" id="c-dias">${dias.map(([k, n]) => `<label class="tag" style="height:30px;padding:0 12px;cursor:pointer"><input type="checkbox" value="${k}" ${c.dias_longo.includes(k) ? 'checked' : ''} style="width:auto;min-height:0;margin:0 4px 0 0">${n}</label>`).join('')}</div></div>
       <div style="margin:6px 0 18px">${interruptor('c-criancas', 'Feito para crianças (YouTube Kids)', c.feito_para_criancas)}
         <p class="dica" style="margin:6px 0 0">Deixe desligado: o canal é para 10–16 anos. Ligado, o YouTube corta comentários e anúncios personalizados.</p></div>
+      <h3>Destinos de publicação</h3>
+      <table><thead><tr><th>História</th><th>YouTube</th><th>TikTok</th><th>Instagram Reels</th></tr></thead><tbody>
+      ${['avulso', 'serie'].map(g => `<tr><th>${g === 'serie' ? 'Séries e novelas' : 'Avulsas'}</th>${['youtube', 'tiktok', 'instagram'].map(r =>
+        `<td><input type="checkbox" aria-label="${g} — ${r}" id="dest-${g}-${r}" ${g === 'serie' && r === 'youtube' ? 'disabled' : c.destinos[g][r] ? 'checked' : ''}></td>`).join('')}</tr>`).join('')}</tbody></table>
+      <p class="dica">Séries e novelas são exclusivas de TikTok e Reels. O TikTok recebe rascunhos. A integração do Instagram está pendente.</p>
       ${salvarAj('canal')}
     </section>`;
     return;
@@ -2255,6 +2264,8 @@ ACOES['salvar-ajuste'] = async (b) => {
       nome: $('#c-nome').value.trim(), publico: $('#c-publico').value.trim(),
       horario_short: $('#c-short').value, hora_longo: $('#c-longo').value,
       fila_minima_dias: Number($('#c-fila').value) || 7,
+      destinos: Object.fromEntries(['avulso', 'serie'].map(g => [g, Object.fromEntries(
+        ['youtube', 'tiktok', 'instagram'].map(r => [r, $(`#dest-${g}-${r}`).checked]))])),
       dias_longo: $$('#c-dias input:checked').map((i) => i.value),
       feito_para_criancas: $('#c-criancas').checked,
     } };
