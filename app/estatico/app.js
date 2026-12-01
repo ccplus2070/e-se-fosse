@@ -321,7 +321,7 @@ const estadoEpisodio = (ep, ativo) => {
 const MENU = [
   ['Estúdio', [['', 'Visão geral', 'casa'], ['ideias', 'Ideias', 'lampada'], ['episodios', 'Episódios', 'filme'], ['agenda', 'Agenda', 'calendario'], ['analises', 'Análises', 'pulso']]],
   ['Acervo', [['galeria', 'Galeria', 'imagem'], ['banco', 'Banco de imagens', 'arquivo'], ['elenco', 'Elenco', 'pessoas'], ['som', 'Som', 'musica']]],
-  ['Sistema', [['monitor', 'Monitor', 'pulso'], ['ajustes', 'Ajustes', 'engrenagem']]],
+  ['Sistema', [['monitor', 'Monitor', 'pulso'], ['integracao', 'Integração', 'externo'], ['ajustes', 'Ajustes', 'engrenagem']]],
 ];
 const NOMES_ROTA = Object.fromEntries(MENU.flatMap(([, itens]) => itens.map(([r, n]) => [r, n])));
 
@@ -2867,6 +2867,8 @@ ACOES['vetorizar-cabecas'] = async (b) => {
 
 const ROTAS = {
   '': telaInicio, ideias: telaIdeias, episodios: telaEpisodios, agenda: telaAgenda,
+  // integração: contas conectadas e o manual do Grok (/grok)
+  integracao: async () => (await import(`./integracao.js?v=${Date.now()}`)).telaIntegracao({ api, esc, ic, alerta, vazio, avisar, tela, quando }),
   // portal de análises: módulo à parte, carregado na hora (sem cache velho)
   analises: async () => (await import(`./analises.js?v=${Date.now()}`)).telaAnalises({ api, esc, ic, alerta, vazio, avisar, tela, quando }),
   galeria: telaGaleria, banco: telaBanco, elenco: telaElenco, som: telaSom, monitor: telaMonitor, ajustes: telaAjustes,
