@@ -236,6 +236,11 @@ class PedidoPublicar(BaseModel):
     privacidade: str = "private"
 
 
+def _debate(eid: int) -> dict | None:
+    from .servicos import debate_roteiro
+    return debate_roteiro.ler(eid)
+
+
 @rota.get("/episodios/{eid}")
 def detalhe_episodio(eid: int) -> dict:
     from .servicos.fila import fila
@@ -257,6 +262,7 @@ def detalhe_episodio(eid: int) -> dict:
         **{k: v for k, v in ep.items() if k != "roteiro"},
         "roteiro": roteiro or None,
         "roteiro_origem": "revisado" if revisado else ("produzido" if produzido else ""),
+        "debate_roteiro": _debate(eid),
         "pasta": pasta.name if pasta else None,
         "arquivos": _arquivos_saida(pasta),
         "publicacao": publicacao,

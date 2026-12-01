@@ -237,6 +237,8 @@ async def escrever_roteiro(eid: int) -> dict[str, Any]:
         registro.anotar(f"Episódio {eid} · {mensagem} {dica}", "aviso", "roteiro")
         raise ErroEstudio(502, codigo, mensagem, dica) from None
     roteiro.pop("_revisao", None)
+    from . import debate_roteiro
+    debate_roteiro.salvar(eid, roteiro.pop("_debate", None))
     if not roteiro.get("cenas"):
         raise ErroEstudio(502, "ROTEIRO_VAZIO", "A IA não devolveu um roteiro válido.",
                           "Tente de novo; se repetir, confira o provedor de roteiro.")

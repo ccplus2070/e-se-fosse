@@ -1129,6 +1129,7 @@ async function abaRoteiro(corpo, d) {
         ${d.roteiro_origem === 'revisado' || d.status === 'rascunho' ? `<button class="btn p" data-acao="escrever-roteiro">${ic('girar', 'p')}Outro roteiro</button>` : ''}
       </div>
     </div>
+    ${htmlDebate(d.debate_roteiro)}
     ${r.quadro0 ? `<p class="dica">Abertura: <b>${esc(r.quadro0.texto)}</b> com ${esc(r.quadro0.personagem)} (${esc(r.quadro0.emocao)})</p>` : ''}
     ${(r.cenas || []).map((c) => `
       <div class="cena">
@@ -1155,6 +1156,35 @@ async function abaRoteiro(corpo, d) {
         ${(r.novos_personagens || []).length ? `<p class="dica" style="margin:10px 0 0">Personagens novos: ${esc(r.novos_personagens.map((p) => p.nome).join(', '))}</p>` : ''}
       </div>
     </div>`;
+}
+
+// Gemini x Claude: a conversa em que uma IA escreve e a outra revisa o roteiro.
+const COR_QUEM = { Gemini: 'azul', Claude: 'roxa', 'Estúdio': 'verde' };
+function htmlDebate(db) {
+  if (!db || !(db.mensagens || []).length) {
+    return `<section class="cartao" style="margin:12px 0"><h2>Discussão do roteiro</h2>
+      <p class="dica">Ainda sem discussão. Nos próximos roteiros, uma IA escreve e a outra revisa (gancho, sátira, ritmo, final e personagens) antes de chegar a você.</p></section>`;
+  }
+  const corNota = (n) => n >= 7 ? 'verde' : (n >= 5 ? 'amarela' : 'vermelha');
+  const msgs = db.mensagens.map((m) => `
+    <div style="display:flex;gap:10px;align-items:flex-start;margin:10px 0">
+      <span class="tag ${COR_QUEM[m.quem] || ''}" style="display:inline-block;width:76px;text-align:center;flex:none">${esc(m.quem)}</span>
+      <div style="flex:1;min-width:0">
+        <div class="dica" style="margin:0 0 2px">${esc(m.papel)}${m.reescrita ? ' · reescreveu' : ''}${m.em ? ' · ' + new Date(m.em).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) : ''}</div>
+        <div>${esc(m.texto)}</div>
+        ${m.notas ? `<div class="acoes" style="margin-top:6px;justify-content:flex-start">${Object.entries(m.notas).map(([k, v]) => `<span class="tag ${corNota(v)}">${esc(k)} ${v}</span>`).join('')}</div>` : ''}
+        ${(m.dicas || []).length ? `<ul style="margin:6px 0 0 18px;padding:0">${m.dicas.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}
+      </div>
+    </div>`).join('');
+  return `<section class="cartao" style="margin:12px 0">
+    <h2 style="margin-bottom:4px">Discussão do roteiro</h2>
+    <div class="acoes" style="justify-content:flex-start;margin-bottom:6px">
+      <span class="tag">${esc(db.autor)} escreve · ${esc(db.revisor)} revisa</span>
+      ${db.nota_final != null ? `<span class="tag ${corNota(db.nota_final)}">nota final ${db.nota_final}/10</span>` : ''}
+      ${db.decisao ? `<span class="tag">${esc(db.decisao)}</span>` : ''}
+    </div>
+    ${msgs}
+  </section>`;
 }
 
 // ------------------------------------------------------------------ direção
