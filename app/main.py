@@ -703,6 +703,41 @@ def pagina_inicial():
     return HTMLResponse(html, headers={"cache-control": "no-store"})
 
 
+@app.get("/grok", include_in_schema=False)
+def manual_do_grok():
+    """Manual do Grok num link: instruções completas e a biblioteca da API do agente."""
+    from .servicos import integracao
+    return HTMLResponse(integracao.pagina_manual(app.openapi()), headers={"cache-control": "no-store"})
+
+
+@app.get("/grok/doc/{nome}", include_in_schema=False)
+def documento_do_grok(nome: str):
+    from .servicos import integracao
+    try:
+        titulo, texto = integracao.documento(nome)
+    except KeyError:
+        raise HTTPException(404, "Documento não existe.")
+    return HTMLResponse(integracao.pagina(titulo, integracao.md_para_html(texto)))
+
+
+@app.get("/api/agente/openapi.json", include_in_schema=False)
+def openapi_do_agente() -> dict:
+    """Só as rotas /api/agente, para o Grok ler por programa."""
+    from .servicos import integracao
+    return integracao.openapi_do_agente(app.openapi())
+
+
+@app.get("/api/integracao", include_in_schema=False)
+def integracao_estado() -> dict:
+    from .servicos import integracao
+    bib = integracao.biblioteca(app.openapi())
+    return {"estado": integracao.estado(),
+            "documentos": [{"nome": n, "titulo": t, "descricao": d, "url": f"/grok/doc/{n}"}
+                           for n, (_, t, d) in integracao.DOCUMENTOS.items()],
+            "api": {"rotas": sum(len(g["rotas"]) for g in bib), "grupos": len(bib),
+                    "manual": "/grok", "openapi": "/api/agente/openapi.json"}}
+
+
 @app.get("/app.js")
 def servir_js():
     return FileResponse(ESTATICO / "app.js", media_type="application/javascript",

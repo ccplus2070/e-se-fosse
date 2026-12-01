@@ -216,9 +216,14 @@ async def temas_do_radar(personagens: list[dict[str, Any]], quantos: int = 5) ->
         return []
     lista = "\n".join(f"- \"{v['titulo']}\" ({v['views']:,} views, {v['outlier']}x a média do canal)"
                       for v in ranking)
+    from .moldes import para_o_contexto
+    moldes = para_o_contexto(6)
+    estrutura = ("\nJá quebramos o roteiro de alguns deles (use o MOLDE, nunca o conteúdo):\n"
+                 + "\n".join(f"- \"{m['origem']}\": {m['molde']} Gancho: {m['gancho']}. Não copiar: {m['nao_copiar']}"
+                              for m in moldes) + "\n") if moldes else ""
     prompt = (
         "Estes vídeos estão performando acima da média dos próprios canais, no público jovem:\n"
-        f"{lista}\n\n"
+        f"{lista}\n{estrutura}\n"
         "Você é o roteirista do canal \"E Se Fosse?\" (desenho de humor, 10 a 16 anos, "
         f"elenco: {', '.join(p['nome'] for p in personagens)}).\n\n"
         "Para cada um, extraia o FORMATO que funcionou (a premissa, o gancho, a estrutura) "

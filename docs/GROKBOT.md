@@ -184,7 +184,10 @@ Ler tudo (menos segredos); criar episódio; escrever, enviar e conferir roteiro;
 `roteiro` e `arte` quando `aprovacoes` permitir e a conformidade não tiver `erro`;
 chamar o Desenhista; produzir rascunho; produzir final com os checkpoints aprovados;
 agendar; **pedir** publicação; enviar um pedido **já aprovado pelo Julio**; arquivar e
-restaurar; coletar o radar; registrar métricas; mudar ajustes da lista branca
+restaurar; coletar o radar; registrar métricas, curva e ficha do experimento; ler as
+análises, a conferência dos vídeos, os pedidos do público e os números do TikTok;
+**assumir o papel de Gerente de Qualidade ou de Estúdio** e propor melhorias (ver as
+seções "Análises, qualidade e público" e "Gerentes do estúdio"); mudar ajustes da lista branca
 (`ajustes` mostra quais); cancelar e repetir trabalhos; consultar o banco de imagens
 e os movimentos vetoriais.
 
@@ -200,7 +203,8 @@ e os movimentos vetoriais.
 - usar `--sem-conferir`;
 - abrir o painel para a rede ou para a internet;
 - disparar mais de um trabalho pesado (a fila já faz um por vez);
-- rodar `publicar.py --publico` pelo terminal.
+- rodar `publicar.py --publico` pelo terminal;
+- aprovar pedidos do público, propostas dos gerentes ou enviar ao TikTok (só o Julio, no painel).
 
 Limite honesto: você roda comandos no PC do Julio. A separação dos tokens é regra de
 conduta mais trilha de auditoria (toda aprovação registra quem aprovou), não uma
@@ -231,6 +235,30 @@ exato (sha256): se você produzir de novo, peça de novo. Sem isso, nada vai ao 
 `docs/PROMPT-AGENTES.md`, seção 2. A conformidade (`conferir`) confere as que dá para
 conferir por máquina; as marcadas `manual` precisam de olho humano.
 
+## Análises, qualidade e público
+
+O que o Grok lê e registra para acompanhar os vídeos depois de publicados. As regras, as
+metas e o que cada número quer dizer estão em `docs/ANALISES.md`.
+
+| Rota | Para quê |
+|---|---|
+| `GET /api/agente/analises` | portal: normal do canal (mediana), × normal de cada vídeo, outliers, prisão de views, diagnóstico de 48 h, degrau da curva com a fala que estava na tela, temas, cadência e bônus |
+| `POST /api/agente/metricas` | registrar views, likes, comentários e inscritos por vídeo e dia (frações de 0 a 1) |
+| `POST /api/agente/analises/extra` | registrar o que o Studio mostra e a API não traz: **continuaram assistindo**, duração média %, impressões, compartilhamentos, % do feed |
+| `POST /api/agente/analises/curva` | registrar a curva de retenção (`[fração do vídeo, retenção]`, pelo menos 5 pontos) |
+| `GET` e `POST /api/agente/analises/experimento/{id}` | ficha do experimento: **uma** variável por vídeo, hipótese antes de postar, resultado em D+2 e D+7 |
+| `GET /api/agente/episodios/{id}/conferencia` | conferência automática do último render: trocas a cada 10 s, close, tela parada, buracos de som, volume e falas |
+| `GET /api/agente/publico/pedidos` | ideias "e se…" dos comentários, agrupadas, e os votos. **Quem transforma em episódio é o Julio** |
+| `POST /api/agente/publico/coletar` | ler os comentários dos vídeos publicados e ligar ao episódio os vídeos que o Julio subiu pelo Studio |
+| `GET /api/agente/tiktok/estatisticas` | números do TikTok (perfil e vídeos públicos), só leitura |
+| `GET /api/agente/radar` e `POST /api/agente/radar/coletar` | virais de outros canais ordenados por × normal do canal; o selo `formato_provado` marca o canal com 2 ou mais vídeos acima de 5× o próprio normal |
+
+**O que o Grok não faz nesta parte:**
+- enviar ao TikTok;
+- aprovar pedidos do público;
+- aprovar propostas dos gerentes;
+- publicar.
+
 ## Gerentes do estúdio (consultoria)
 
 O Grok pode **assumir o papel** de Gerente de Qualidade ou de Gerente de Estúdio:
@@ -247,6 +275,17 @@ O Grok pode **assumir o papel** de Gerente de Qualidade ou de Gerente de Estúdi
    `POST /api/agente/consultoria/rodar` pede uma rodada do Gemini (no máximo 1 a cada 6 h).
 
 Outras leituras: `GET /api/agente/pilares` e `GET /api/agente/tiktok/estatisticas`.
+
+**Moldes dos virais e validação de pilar** (ver docs/ANALISES.md, seção 9):
+
+- `GET /api/agente/radar/moldes`: a estrutura do roteiro dos outliers do radar (gancho,
+  degraus, virada, molde, o que não copiar). Use o **molde**, nunca o conteúdo, ao propor temas.
+- `POST /api/agente/radar/moldes`: quebra até 3 outliers novos. É uma tarefa leve e custa
+  centavos de Gemini.
+- `POST /api/agente/consultoria/validar/{id}`: busca no YouTube uma proposta de pilar novo e
+  grava a nota de demanda, abertura e vídeo curto. Validar **não** aprova.
+
+Ao propor `novo_pilar`, mande `pilar.termos` com 2 ou 3 buscas que o público digitaria.
 
 **Toda proposta nasce pendente. Aprovar, recusar ou marcar como feita é só no painel, pelo Julio**
 (Análises › Gerentes). Nenhuma proposta pode mudar as regras do canal (seção 2) nem publicar.

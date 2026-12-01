@@ -40,7 +40,9 @@ PAPEIS = {
         "nome": "Gerente de Estúdio",
         "foco": ("a estratégia do canal: cadência de postagem, desempenho por pilar e tema, outliers que "
                  "merecem variações, pedidos do público, custo de IA, comparação entre YouTube, TikTok e "
-                 "Instagram, e PILARES NOVOS que valem testar (com nome curto e a orientação para o roteirista)"),
+                 "Instagram, os MOLDES DOS VIRAIS (estrutura de roteiro dos outliers do radar) que viram temas nossos, e "
+                 "PILARES NOVOS que valem testar (com nome curto, a orientação para o roteirista e as buscas que o "
+                 "público faria, para validar no YouTube)"),
     },
 }
 TIPOS = ("acao", "ajuste", "tema", "novo_pilar")
@@ -88,6 +90,7 @@ def ajustes() -> dict[str, Any]:
     c = config.carregar().get("consultoria") or {}
     return {"ligada": c.get("ligada", True), "intervalo_horas": int(c.get("intervalo_horas") or INTERVALO_PADRAO_H),
             "busca_web": c.get("busca_web", True), "ver_cortes": c.get("ver_cortes", True),
+            "moldes": c.get("moldes", True),
             "modelo": c.get("modelo") or ""}
 
 
@@ -144,7 +147,13 @@ def contexto() -> dict[str, Any]:
             "youtube": painel, "tiktok": tiktok, "episodios_recentes": eps, "conferencias": conferencias,
             "falhas_3_dias": falhas, "gastos_7_dias": gasto, "pedidos_do_publico": pedidos,
             "pilares": list(pilares.todos()),
+            "moldes_dos_virais": _seguro(_moldes),
             "propostas_recentes": [{k: p[k] for k in ("papel", "tipo", "titulo", "status")} for p in propostas(limite=20)]}
+
+
+def _moldes() -> list[dict[str, Any]]:
+    from . import moldes
+    return moldes.para_o_contexto(6)
 
 
 def _referencias() -> str:
@@ -175,6 +184,8 @@ def montar_prompt(papel: str, ctx: dict[str, Any], busca_web: bool) -> str:
         "incentivo a compra, inscreva-se no meio; nada é publicado sem aprovação do Julio. Proponha só o que os "
         "números ou as regras abaixo justificam; se faltam dados (canal novo, sem vídeo público), diga isso e "
         "proponha o que destrava os dados.\n"
+        "Em \"moldes_dos_virais\" está a estrutura de roteiro dos vídeos que estouraram em outros canais: use o "
+        "MOLDE (nunca o conteúdo) para propor temas, e cite de qual vídeo veio.\n"
         f"{web}\n"
         "REGRAS E METAS DO ESTÚDIO:\n" + _referencias() + "\n\n"
         "RETRATO ATUAL DO PAINEL (JSON):\n" + json.dumps(ctx, ensure_ascii=False, default=str)[:30000] + "\n\n"
@@ -183,7 +194,7 @@ def montar_prompt(papel: str, ctx: dict[str, Any], busca_web: bool) -> str:
         ' "propostas": [{"tipo": "acao|ajuste|tema|novo_pilar", "titulo": "curto", "detalhe": "o que fazer, '
         'passo a passo", "motivo": "o número ou a regra que justifica", "prioridade": "alta|media|baixa", '
         '"fonte": "url (opcional)", "pilar": {"nome": "só para novo_pilar, ex.: Sátira > Novelas", '
-        '"descricao": "orientação para o roteirista"}, "tema": "só para tema: E se …?"}]}\n'
+        '"descricao": "orientação para o roteirista", "termos": ["2 ou 3 buscas que o público digitaria no YouTube"]}, "tema": "só para tema: E se …?"}]}\n'
         "No máximo 5 propostas, da mais importante para a menos.")
 
 
@@ -424,8 +435,15 @@ def criar_proposta(papel: str, autor: str, p: dict[str, Any], relatorio_id: int 
 async def rodar(papeis: tuple[str, ...] = ("qualidade", "estudio"), autor: str = "gemini") -> dict[str, Any]:
     """Uma rodada dos gerentes (Gemini). Devolve os relatórios gravados."""
     aj = ajustes()
+    saida: dict[str, Any] = {}
+    if "estudio" in papeis and aj.get("moldes", True):
+        try:                                     # até 2 virais novos viram molde (centavos de Gemini)
+            from . import moldes
+            m = await moldes.quebrar_varios(2)
+            saida["moldes_novos"] = m["com_estrutura"]
+        except Exception:
+            pass
     ctx = contexto()
-    saida = {}
     for papel in papeis:
         prompt = montar_prompt(papel, ctx, aj["busca_web"])
         imagens: list[bytes] = []
@@ -436,6 +454,12 @@ async def rodar(papeis: tuple[str, ...] = ("qualidade", "estudio"), autor: str =
         resposta, fontes = (await _gemini(prompt, aj["busca_web"], imagens) if imagens
                             else await _gemini(prompt, aj["busca_web"]))
         saida[papel] = _gravar(papel, autor, resposta.get("resumo", ""), resposta.get("propostas") or [], fontes)
+        for pid in saida[papel]["propostas"]:    # pilar novo já chega com a nota do YouTube
+            if _proposta(pid).get("tipo") == "novo_pilar":
+                try:
+                    await asyncio.to_thread(validar_proposta, pid)
+                except Exception:
+                    pass
         for mp4 in vistos:                       # cada render é visto uma vez só
             marcar_visto(mp4)
         if imagens:
@@ -460,6 +484,31 @@ def propostas(status: str = "", limite: int = 100) -> list[dict[str, Any]]:
     for l in linhas:
         l["dados"] = json.loads(l["dados"] or "{}")
     return linhas
+
+
+def _proposta(pid: int) -> dict[str, Any]:
+    garantir()
+    with banco.conectar() as con:
+        p = con.execute("SELECT * FROM consultoria_proposta WHERE id=?", (pid,)).fetchone()
+    if not p:
+        raise ErroEstudio(404, "PROPOSTA_NAO_EXISTE", f"Proposta {pid} não existe.", "Atualize a lista.")
+    p = dict(p)
+    p["dados"] = json.loads(p["dados"] or "{}")
+    return p
+
+
+def validar_proposta(pid: int) -> dict[str, Any]:
+    """Pilar novo: busca no YouTube e grava a nota (demanda, abertura, curto) dentro da proposta."""
+    from . import nicho
+    p = _proposta(pid)
+    pilar = p["dados"].get("pilar") or {}
+    if p["tipo"] != "novo_pilar" or not pilar.get("nome"):
+        raise ErroEstudio(400, "NAO_E_PILAR", "Só proposta de pilar novo é validada.", "Escolha uma de 'Pilar novo'.")
+    v = nicho.validar(pilar["nome"], pilar.get("descricao", ""), pilar.get("termos"))
+    dados = {**p["dados"], "validacao": v}
+    with banco.conectar() as con:
+        con.execute("UPDATE consultoria_proposta SET dados=? WHERE id=?", (json.dumps(dados, ensure_ascii=False), pid))
+    return {"id": pid, "validacao": v}
 
 
 def relatorios(limite: int = 6) -> list[dict[str, Any]]:

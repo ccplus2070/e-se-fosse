@@ -1274,6 +1274,31 @@ def enviar_relatorio_agente(r: RelatorioDoAgente) -> dict[str, Any]:
     return {"ok": True, **consultoria._gravar(r.papel, "grok", r.resumo, r.propostas, r.fontes)}
 
 
+@rota.post("/consultoria/validar/{pid}", response_model=Resposta, operation_id="agente_validar_pilar",
+           responses=ERROS, summary="Validar no YouTube uma proposta de pilar novo (demanda, abertura, curto)")
+async def validar_pilar_agente(pid: int) -> dict[str, Any]:
+    import asyncio
+    from .servicos import consultoria
+    return {"ok": True, **await asyncio.to_thread(consultoria.validar_proposta, pid)}
+
+
+@rota.get("/radar/moldes", response_model=Resposta, operation_id="agente_moldes", responses=ERROS,
+          summary="Moldes dos virais: estrutura do roteiro dos outliers do radar (gancho, degraus, virada)")
+def ver_moldes() -> dict[str, Any]:
+    from .servicos import moldes
+    return {"ok": True, "moldes": moldes.listar(12), "faltam_quebrar": len(moldes.candidatos())}
+
+
+@rota.post("/radar/moldes", status_code=202, response_model=Resposta, operation_id="agente_quebrar_moldes",
+           responses=ERROS, summary="Quebrar o roteiro de até 3 outliers novos do radar (Gemini, centavos)")
+async def quebrar_moldes_agente() -> dict[str, Any]:
+    from .servicos import moldes, tarefas
+    if not moldes.candidatos():
+        raise ErroEstudio(400, "SEM_OUTLIER_NOVO", "Nenhum outlier novo para quebrar.",
+                          "Rode POST /api/agente/radar/coletar antes.")
+    return {"ok": True, "tarefa": tarefas.rodar("moldes", "Moldes dos virais", lambda: moldes.quebrar_varios())}
+
+
 @rota.get("/pilares", response_model=Resposta, operation_id="agente_pilares", responses=ERROS,
           summary="Pilares disponíveis (fixos, sátiras e os novos aprovados)")
 def ver_pilares() -> dict[str, Any]:
