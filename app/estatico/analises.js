@@ -13,6 +13,7 @@ const NOME_VAR = {
 };
 
 let ABA = 'youtube';   // submenu de Análises: youtube | tiktok
+const ALTURA_CABECA = '96px';   // as duas abas com o mesmo cabeçalho: trocar de aba não mexe no resto
 
 function htmlAbas(ic) {
   return `<div class="abas secao" role="tablist" style="margin-bottom:16px">
@@ -24,8 +25,9 @@ function htmlAbas(ic) {
 async function telaTiktok(ctx) {
   const { ic, tela } = ctx;
   tela.innerHTML = `
-    <header class="cabeca">
-      <div><h1>Análises · TikTok</h1><p>Envio dos Shorts como rascunho e os números de cada vídeo publicado no TikTok.</p></div>
+    <header class="cabeca" style="min-height:${ALTURA_CABECA}">
+      <div><h1>Análises · TikTok</h1><p>Envio dos Shorts como rascunho para o app e os números de cada vídeo publicado: views, curtidas, comentários e compartilhamentos, comparados com o normal do perfil.</p></div>
+      <div class="acoes"><button class="btn primario" data-an="tt-atualizar">${ic('girar', 'p')}Atualizar números</button></div>
     </header>
     ${htmlAbas(ic)}
     <section class="cartao secao" id="an-tiktok"><p class="carregando">Lendo…</p></section>
@@ -35,6 +37,7 @@ async function telaTiktok(ctx) {
     if (!el) return;
     try {
       if (el.dataset.an === 'aba') { ABA = el.dataset.aba; await telaAnalises(ctx); }
+      else if (el.dataset.an === 'tt-atualizar') { el.disabled = true; try { await secaoTiktok(ctx); await secaoTiktokNumeros(ctx); } finally { el.disabled = false; } }
       else if (el.dataset.an.startsWith('tt-')) await acaoTiktok(ctx, el);
     } catch (e) { ctx.avisar(e.message, 'erro'); }
   };
@@ -52,7 +55,7 @@ export async function telaAnalises(ctx) {
   const recentes = eps.filter((e) => e.status !== 'rascunho').slice(0, 8);
 
   tela.innerHTML = `
-    <header class="cabeca">
+    <header class="cabeca" style="min-height:${ALTURA_CABECA}">
       <div><h1>Análises · YouTube</h1><p>O que decide um Short: <b>continuaram assistindo</b> (meta 80%), o segundo em que as pessoas saem, e o tema. Compare sempre com o normal do próprio canal.</p></div>
       <div class="acoes"><button class="btn primario" data-an="sincronizar">${ic('girar', 'p')}Coletar do YouTube</button></div>
     </header>
