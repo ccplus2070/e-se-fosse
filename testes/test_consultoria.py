@@ -15,7 +15,7 @@ def cliente():
 
 
 def _falso_gemini(resposta):
-    async def falso(prompt, busca_web):
+    async def falso(prompt, busca_web, imagens=None):
         assert "Gerente" in prompt and "RETRATO ATUAL DO PAINEL" in prompt
         return resposta, [{"titulo": "Guia de Shorts", "url": "https://exemplo.test/guia"}]
     return falso
@@ -94,3 +94,32 @@ def test_proxima_rodada_e_ajustes(cliente):
     r = cliente.post("/api/consultoria/ajustes", json={"ligada": False, "intervalo_horas": 2, "busca_web": False}).json()
     assert r["ajustes"]["ligada"] is False and r["ajustes"]["intervalo_horas"] == 12
     assert consultoria.proxima_rodada() is None
+
+
+def test_cortes_mantem_os_essenciais():
+    linha = [{"tipo": "quadro0", "inicio": 0, "fim": 0.9}] + [
+        {"tipo": "cena", "cena": i + 1, "inicio": 0.9 + 8 * i, "fim": 0.9 + 8 * (i + 1)} for i in range(8)] + [
+        {"tipo": "final", "inicio": 64.9, "fim": 68.1}]
+    m = consultoria.momentos_de_corte(linha, {"video": {"parados": [{"inicio": 30.0, "duracao": 1.2}]}}, degrau_s=21.0)
+    motivos = " | ".join(x[1] for x in m)
+    assert len(m) <= consultoria.MAX_CORTES
+    for essencial in ("1º quadro", "fim: pedido", "último quadro", "degrau"):
+        assert essencial in motivos, essencial
+    assert [t for t, _ in m] == sorted(t for t, _ in m)
+
+
+def test_folha_de_cortes_e_visto_uma_vez(tmp_path):
+    import subprocess
+    from app import config
+    from app.servicos import montagem
+    pasta = config.EPISODIOS / "ep001-teste" / "saida"
+    pasta.mkdir(parents=True)
+    mp4 = pasta / "short.mp4"
+    subprocess.run([montagem.ffmpeg(), "-loglevel", "error", "-f", "lavfi", "-i", "testsrc=size=360x640:rate=10",
+                    "-t", "6", "-pix_fmt", "yuv420p", str(mp4)], check=True)
+    linha = [{"tipo": "quadro0", "inicio": 0, "fim": 0.9}, {"tipo": "cena", "cena": 1, "inicio": 0.9, "fim": 4.5},
+             {"tipo": "final", "inicio": 4.5, "fim": 6.0}]
+    folha = consultoria.folha_de_cortes(mp4, consultoria.momentos_de_corte(linha))
+    assert folha[:2] == b"\xff\xd8" and len(folha) < 400_000
+    consultoria.marcar_visto(mp4)
+    assert consultoria._assinatura(mp4)

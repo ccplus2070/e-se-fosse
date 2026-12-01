@@ -85,7 +85,16 @@ def test_sketch_nao_tem_serie():
     assert ep["formato"] == "sketch" and ep["serie"] == "" and ep["serie_numero"] == 0
 
 
-def test_pasta_sem_arquivo_fica_sem_data(tmp_path, monkeypatch):
-    (config.EPISODIOS / "ep02-vazio").mkdir(parents=True)
+def test_pasta_so_com_roteiro_nao_vira_card(tmp_path, monkeypatch):
+    # vídeos apagados para refazer: o roteiro fica, mas a Galeria não mostra card vazio
+    pasta = config.EPISODIOS / "ep02-vazio"
+    pasta.mkdir(parents=True)
+    (pasta / "roteiro.json").write_text('{"titulo": "E se?"}', "utf-8")
+    assert galeria.listar() == []
+
+
+def test_pasta_so_com_audio_fica_sem_data(tmp_path, monkeypatch):
+    (config.EPISODIOS / "ep03-so-voz" / "audio").mkdir(parents=True)
+    (config.EPISODIOS / "ep03-so-voz" / "audio" / "00-leo.wav").write_bytes(b"")
     [ep] = galeria.listar()
     assert ep["produzido_em"] is None

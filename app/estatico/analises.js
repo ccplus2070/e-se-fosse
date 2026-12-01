@@ -516,7 +516,11 @@ async function secaoTiktokNumeros(ctx) {
 
 
 // ---------------------------------------------------------------- gerentes do estúdio
-const TIPO_PROPOSTA = { acao: 'ação', ajuste: 'ajuste', tema: 'tema', novo_pilar: 'pilar novo' };
+const TIPO_PROPOSTA = { acao: 'Ação', ajuste: 'Ajuste', tema: 'Oportunidade', novo_pilar: 'Pilar novo' };
+const PAPEL_CURTO = { qualidade: 'Qualidade', estudio: 'Estúdio' };
+const STATUS_PROPOSTA = { pendente: 'Pendente', aprovada: 'A fazer', feita: 'Feita', recusada: 'Recusada' };
+// etiquetas do começo da linha: todas do mesmo tamanho, para a lista ficar alinhada
+const etiqueta = (texto, cor = '') => `<span class="tag ${cor}" style="display:inline-block;width:104px;text-align:center">${texto}</span>`;
 const COR_PRIORIDADE = { alta: 'vermelha', media: 'amarela', baixa: '' };
 const quandoBr = (iso) => (iso ? new Date(iso).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }) : '—');
 
@@ -535,18 +539,23 @@ async function telaGerentes(ctx) {
   };
   // Tudo alinhado à esquerda, um bloco embaixo do outro (preferência do Julio):
   // título, etiquetas e autor, detalhe, botões. Nada flutuando à direita.
+  // Tudo alinhado à esquerda (preferência do Julio): etiquetas de mesmo tamanho no
+  // começo (quem propôs, o que é, prioridade), depois título, detalhe e botões.
   const linhaProposta = (p, acoes) => `<div class="lista-item" style="display:block">
+      <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-bottom:6px">
+        ${etiqueta(esc(PAPEL_CURTO[p.papel] || p.papel), 'azul')}${etiqueta(esc(TIPO_PROPOSTA[p.tipo] || p.tipo), 'roxa')}${etiqueta(esc(p.prioridade), COR_PRIORIDADE[p.prioridade] || '')}
+        <span class="dica">${esc(p.autor)}</span></div>
       <strong style="display:block">${esc(p.titulo)}</strong>
-      <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin:6px 0">
-        <span class="tag ${COR_PRIORIDADE[p.prioridade] || ''}">${esc(p.prioridade)}</span>
-        <span class="tag roxa">${esc(TIPO_PROPOSTA[p.tipo] || p.tipo)}</span>
-        <span class="dica">${esc(c.papeis[p.papel] || p.papel)} · ${esc(p.autor)}</span></div>
       ${p.motivo ? `<span class="dica" style="display:block">Por quê: ${esc(p.motivo)}</span>` : ''}
       ${p.detalhe ? `<span style="display:block;white-space:pre-line;margin-top:4px">${esc(p.detalhe)}</span>` : ''}
       ${p.dados.pilar ? `<span class="dica" style="display:block">Pilar: <b>${esc(p.dados.pilar.nome)}</b> — ${esc(p.dados.pilar.descricao || '')}</span>` : ''}
       ${p.dados.tema ? `<span class="dica" style="display:block">Tema: <b>${esc(p.dados.tema)}</b></span>` : ''}
       ${p.dados.fonte ? `<a class="dica" style="display:block" href="${esc(p.dados.fonte)}" target="_blank" rel="noopener">fonte</a>` : ''}
       <div style="margin-top:10px">${acoes}</div></div>`;
+  // lista compacta de todas as melhorias (uma linha cada, etiquetas alinhadas)
+  const linhaCompacta = (p) => `<div class="lista-item" style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
+      ${etiqueta(esc(PAPEL_CURTO[p.papel] || p.papel), 'azul')}${etiqueta(esc(TIPO_PROPOSTA[p.tipo] || p.tipo), 'roxa')}${etiqueta(esc(STATUS_PROPOSTA[p.status] || p.status), p.status === 'feita' ? 'verde' : p.status === 'recusada' ? '' : 'laranja')}
+      <span>${esc(p.titulo)}</span></div>`;
   const botoesDecidir = (p) => `<div style="display:flex;gap:6px;justify-content:flex-start"><button class="btn p primario" data-gr="aprovar" data-id="${p.id}">Aprovar</button>
       <button class="btn p" data-gr="recusar" data-id="${p.id}">Recusar</button></div>`;
   tela.innerHTML = `
@@ -566,6 +575,10 @@ async function telaGerentes(ctx) {
       ${c.a_fazer.length ? `<div class="lista">${c.a_fazer.map((p) => linhaProposta(p,
         `<button class="btn p" data-gr="feita" data-id="${p.id}">${ic('check', 'p')}Feita</button>`)).join('')}</div>`
         : '<p class="dica">Nada aprovado esperando.</p>'}
+    </section>
+    <section class="cartao secao"><div class="cartao-topo"><div><h2>Todas as melhorias</h2>
+      <p>Propostas e ações dos gerentes e do Grok, das mais novas para as mais antigas.</p></div></div>
+      ${c.todas.length ? `<div class="lista">${c.todas.map(linhaCompacta).join('')}</div>` : '<p class="dica">Nenhuma proposta ainda.</p>'}
     </section>
     <section class="cartao secao"><div class="cartao-topo"><div><h2>Rodada automática</h2>
       <p>Última: ${quandoBr(c.ultima_rodada)} · próxima: ${aj.ligada ? quandoBr(c.proxima_rodada) : 'desligada'}. Usa a chave do Gemini (centavos por rodada).</p></div></div>

@@ -87,7 +87,8 @@ def garantir() -> None:
 def ajustes() -> dict[str, Any]:
     c = config.carregar().get("consultoria") or {}
     return {"ligada": c.get("ligada", True), "intervalo_horas": int(c.get("intervalo_horas") or INTERVALO_PADRAO_H),
-            "busca_web": c.get("busca_web", True), "modelo": c.get("modelo") or ""}
+            "busca_web": c.get("busca_web", True), "ver_cortes": c.get("ver_cortes", True),
+            "modelo": c.get("modelo") or ""}
 
 
 # --------------------------------------------------------------------------- #
@@ -198,7 +199,164 @@ def _modelo() -> str:
     return ajustes()["modelo"] or roteirista.MODELO_PADRAO["gemini"]
 
 
-async def _gemini(prompt: str, busca_web: bool) -> tuple[dict[str, Any], list[dict[str, str]]]:
+# --------------------------------------------------------------------------- #
+# Folha de cortes: o Gerente de Qualidade "vê" o vídeo sem gastar com o vídeo inteiro
+# --------------------------------------------------------------------------- #
+
+MAX_CORTES = 12
+MAX_VIDEOS_POR_RODADA = 3
+LARGURA_CORTE = 270            # quadro pequeno (9:16 -> 270x480)
+
+_ESQUEMA_VISTOS = """
+CREATE TABLE IF NOT EXISTS consultoria_visto (
+    video      TEXT PRIMARY KEY,   -- caminho do short.mp4
+    assinatura TEXT NOT NULL,      -- tamanho + data do arquivo: render novo = assinatura nova
+    visto_em   TEXT NOT NULL
+);
+"""
+
+
+def _assinatura(mp4: Path) -> str:
+    st = mp4.stat()
+    return f"{st.st_size}-{int(st.st_mtime)}"
+
+
+def momentos_de_corte(linha: list[dict[str, Any]], conferencia: dict[str, Any] | None = None,
+                      degrau_s: float | None = None) -> list[tuple[float, str]]:
+    """Os segundos que importam, com o motivo: 1º quadro, cenas, degrau, tela parada e o fim."""
+    if not linha:
+        return []
+    fim = float(linha[-1]["fim"])
+    pontos: list[tuple[float, str]] = [(0.2, "1º quadro (capa no feed)")]
+    for b in linha:
+        if b.get("tipo") == "cena":
+            ini, f = float(b["inicio"]), float(b["fim"])
+            pontos.append((ini + 0.35, f"cena {b.get('cena', '')}: começo"))
+            if f - ini > 6:
+                pontos.append(((ini + f) / 2, f"cena {b.get('cena', '')}: meio"))
+        elif b.get("tipo") == "final":
+            pontos.append((float(b["inicio"]) + 1.2, "fim: pedido de comentário"))
+    if degrau_s is not None:
+        pontos.append((float(degrau_s) + 1.0, "degrau da retenção (gente saindo)"))
+    for p in ((conferencia or {}).get("video") or {}).get("parados", [])[:2]:
+        pontos.append((float(p["inicio"]) + 0.3, "tela parada (conferência)"))
+    pontos.append((max(0.0, fim - 0.5), "último quadro (emenda do loop)"))
+    vistos, saida = set(), []
+    for t, motivo in sorted(pontos, key=lambda x: x[0]):
+        t = round(min(max(0.0, t), max(0.0, fim - 0.05)), 1)
+        if any(abs(t - v) < 0.6 for v in vistos):
+            continue
+        vistos.add(t)
+        saida.append((t, motivo))
+    if len(saida) > MAX_CORTES:
+        # os essenciais nunca saem (capa, fim, loop, degrau, tela parada, começo de cena);
+        # o que sobra de vaga vai para os "meios" de cena, espaçados
+        def essencial(motivo: str) -> bool:
+            return not motivo.endswith(": meio")
+        essenciais = [s for s in saida if essencial(s[1])]
+        meios = [s for s in saida if not essencial(s[1])]
+        vagas = max(0, MAX_CORTES - len(essenciais))
+        if vagas and meios:
+            passo = len(meios) / vagas
+            meios = [meios[int(i * passo)] for i in range(min(vagas, len(meios)))]
+        else:
+            meios = []
+        saida = sorted(essenciais + meios)
+        if len(saida) > MAX_CORTES:                  # muitas cenas: fica com as pontas e espaça o meio
+            fixos = [s for s in saida if "quadro" in s[1] or "fim" in s[1] or "degrau" in s[1]]
+            outros = [s for s in saida if s not in fixos]
+            vagas = max(0, MAX_CORTES - len(fixos))
+            passo = len(outros) / vagas if vagas else 1
+            saida = sorted(fixos + [outros[int(i * passo)] for i in range(min(vagas, len(outros)))])
+    return saida
+
+
+def folha_de_cortes(mp4: Path, momentos: list[tuple[float, str]]) -> bytes:
+    """Uma única imagem JPEG com os quadros pequenos e a legenda de cada um."""
+    import io
+    import subprocess
+    from PIL import Image, ImageDraw
+    from . import montagem
+    quadros = []
+    for t, motivo in momentos:
+        r = subprocess.run([montagem.ffmpeg(), "-hide_banner", "-loglevel", "error", "-ss", f"{t:.2f}", "-i", str(mp4),
+                            "-frames:v", "1", "-vf", f"scale={LARGURA_CORTE}:-2", "-f", "image2pipe", "-vcodec", "png", "-"],
+                           capture_output=True, timeout=60)
+        if r.returncode == 0 and r.stdout:
+            quadros.append((Image.open(io.BytesIO(r.stdout)).convert("RGB"), f"{t:.1f}s · {motivo}"))
+    if not quadros:
+        raise ErroEstudio(500, "CORTES_FALHARAM", f"Não consegui tirar quadros de {mp4.name}.", "Confira o ffmpeg.")
+    w, h = quadros[0][0].size
+    colunas = 4
+    linhas = (len(quadros) + colunas - 1) // colunas
+    faixa = 34
+    folha = Image.new("RGB", (colunas * w, linhas * (h + faixa)), (20, 20, 20))
+    d = ImageDraw.Draw(folha)
+    from .montagem import _fonte
+    fonte = _fonte(14, negrito=True)
+    for i, (img, rotulo) in enumerate(quadros):
+        x, y = (i % colunas) * w, (i // colunas) * (h + faixa)
+        folha.paste(img, (x, y + faixa))
+        d.text((x + 6, y + 8), rotulo[:38], font=fonte, fill=(255, 212, 59))
+    saida = io.BytesIO()
+    folha.save(saida, "JPEG", quality=70, optimize=True)
+    return saida.getvalue()
+
+
+def videos_para_ver() -> list[dict[str, Any]]:
+    """Renders que ainda não foram vistos (ou mudaram), com aviso da conferência primeiro. No máximo 3."""
+    from . import analises, conferencia_video
+    with banco.conectar() as con:
+        con.executescript(_ESQUEMA_VISTOS)
+        vistos = {r["video"]: r["assinatura"] for r in con.execute("SELECT * FROM consultoria_visto").fetchall()}
+        eps = banco.dics(con.execute("SELECT id, titulo FROM episodio ORDER BY alterado_em DESC LIMIT 15").fetchall())
+    candidatos = []
+    for ep in eps:
+        for pasta in sorted(config.EPISODIOS.glob(f"ep{ep['id']:03d}-*")):
+            mp4 = pasta / "saida" / "short.mp4"
+            if not mp4.exists() or vistos.get(str(mp4)) == _assinatura(mp4):
+                continue
+            laudo = conferencia_video.ler(pasta / "saida") or {}
+            linha = analises._linha_do_episodio(ep["id"])
+            candidatos.append({"episodio_id": ep["id"], "titulo": ep["titulo"], "mp4": mp4, "linha": linha,
+                               "conferencia": laudo, "avisos": laudo.get("avisos", 0)})
+            break
+    candidatos.sort(key=lambda c: -c["avisos"])       # quem a conferência marcou vem primeiro
+    return candidatos[:MAX_VIDEOS_POR_RODADA]
+
+
+def marcar_visto(mp4: Path) -> None:
+    with banco.conectar() as con:
+        con.executescript(_ESQUEMA_VISTOS)
+        con.execute("INSERT INTO consultoria_visto (video, assinatura, visto_em) VALUES (?,?,?) "
+                    "ON CONFLICT(video) DO UPDATE SET assinatura=excluded.assinatura, visto_em=excluded.visto_em",
+                    (str(mp4), _assinatura(mp4), datetime.now().isoformat(timespec="seconds")))
+
+
+def _cortes_da_rodada() -> tuple[list[bytes], str, list[Path]]:
+    """Folhas dos vídeos novos + o texto que explica cada uma para o Gerente de Qualidade."""
+    imagens, textos, vistos = [], [], []
+    for c in videos_para_ver():
+        if not c["linha"]:
+            continue
+        try:
+            folha = folha_de_cortes(c["mp4"], momentos_de_corte(c["linha"], c["conferencia"]))
+        except Exception:
+            continue
+        imagens.append(folha)
+        vistos.append(c["mp4"])
+        textos.append(f"Imagem {len(imagens)}: episódio {c['episodio_id']} \"{c['titulo']}\" "
+                      f"(cada quadro tem o segundo e o motivo escrito em cima).")
+    if not imagens:
+        return [], "", []
+    return imagens, ("FOLHAS DE CORTES (quadros-chave dos vídeos novos, em vez do vídeo inteiro):\n" + "\n".join(textos)
+                     + "\nOlhe os quadros e aponte o que os números não pegam: legenda ilegível ou em cima do rosto, "
+                       "personagem cortado ou deformado, cena confusa, 1º quadro sem rosto grande ou sem título, "
+                       "fim sem o pedido de comentário. Cite a imagem e o segundo.\n"), vistos
+
+
+async def _gemini(prompt: str, busca_web: bool, imagens: list[bytes] | None = None
+                  ) -> tuple[dict[str, Any], list[dict[str, str]]]:
     chave = config.segredo("gemini")
     if not chave:
         raise ErroEstudio(409, "CONSULTORIA_SEM_CHAVE", "Falta a chave do Gemini.", "Ajustes › Chaves.")
@@ -207,7 +365,10 @@ async def _gemini(prompt: str, busca_web: bool) -> tuple[dict[str, Any], list[di
     cliente = genai.Client(api_key=chave)
     cfg = types.GenerateContentConfig(temperature=0.6, max_output_tokens=4096,
                                       tools=[types.Tool(google_search=types.GoogleSearch())] if busca_web else None)
-    r = await asyncio.to_thread(cliente.models.generate_content, model=_modelo(), contents=prompt, config=cfg)
+    conteudo: Any = prompt
+    if imagens:
+        conteudo = [prompt, *[types.Part.from_bytes(data=img, mime_type="image/jpeg") for img in imagens]]
+    r = await asyncio.to_thread(cliente.models.generate_content, model=_modelo(), contents=conteudo, config=cfg)
     fontes: list[dict[str, str]] = []
     try:
         meta = r.candidates[0].grounding_metadata
@@ -266,8 +427,19 @@ async def rodar(papeis: tuple[str, ...] = ("qualidade", "estudio"), autor: str =
     ctx = contexto()
     saida = {}
     for papel in papeis:
-        resposta, fontes = await _gemini(montar_prompt(papel, ctx, aj["busca_web"]), aj["busca_web"])
+        prompt = montar_prompt(papel, ctx, aj["busca_web"])
+        imagens: list[bytes] = []
+        vistos: list[Path] = []
+        if papel == "qualidade" and aj.get("ver_cortes", True):
+            imagens, texto_cortes, vistos = await asyncio.to_thread(_cortes_da_rodada)
+            prompt += "\n" + texto_cortes
+        resposta, fontes = (await _gemini(prompt, aj["busca_web"], imagens) if imagens
+                            else await _gemini(prompt, aj["busca_web"]))
         saida[papel] = _gravar(papel, autor, resposta.get("resumo", ""), resposta.get("propostas") or [], fontes)
+        for mp4 in vistos:                       # cada render é visto uma vez só
+            marcar_visto(mp4)
+        if imagens:
+            saida[papel]["videos_vistos"] = len(vistos)
     eventos.publicar("consultoria.rodou", "Gerentes analisaram o painel: propostas novas para você decidir.", "info")
     return saida
 
@@ -319,6 +491,7 @@ def proxima_rodada() -> str | None:
 def painel() -> dict[str, Any]:
     return {"ajustes": ajustes(), "ultima_rodada": ultima_rodada(), "proxima_rodada": proxima_rodada(),
             "relatorios": relatorios(), "pendentes": propostas("pendente"), "a_fazer": propostas("aprovada"),
+            "todas": propostas(limite=40),
             "papeis": {k: v["nome"] for k, v in PAPEIS.items()}}
 
 

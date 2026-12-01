@@ -132,6 +132,10 @@ def listar() -> list[dict[str, Any]]:
             arquivos.append(item)
 
         audios = sorted((pasta / "audio").glob("*.wav")) if (pasta / "audio").exists() else []
+        if not arquivos and not audios:
+            # Só o roteiro ficou (vídeos apagados para refazer): não é card da Galeria.
+            # O roteiro continua na pasta e aparece em Ideias › Roteiros prontos.
+            continue
         # data do vídeo (ou, sem vídeo, do arquivo mais novo): é por ela que a galeria ordena
         videos = [a["alterado"] for a in arquivos if a["tipo"] == "video"]
         todos = videos or [a["alterado"] for a in arquivos]
