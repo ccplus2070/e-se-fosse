@@ -22,6 +22,7 @@ function htmlAbas(ic) {
     <button role="tab" data-an="aba" data-aba="youtube" aria-selected="${ABA === 'youtube'}">${ic('youtube', 'p')}YouTube</button>
     <button role="tab" data-an="aba" data-aba="tiktok" aria-selected="${ABA === 'tiktok'}">${ic('play', 'p')}TikTok</button>
     <button role="tab" data-an="aba" data-aba="instagram" aria-selected="${ABA === 'instagram'}">${ic('imagem', 'p')}Instagram</button>
+    <button role="tab" data-an="aba" data-aba="gerentes" aria-selected="${ABA === 'gerentes'}">${ic('pessoas', 'p')}Gerentes</button>
   </div>`;
 }
 
@@ -103,6 +104,7 @@ export async function telaAnalises(ctx) {
   const { api, esc, ic, alerta, vazio, tela } = ctx;
   if (ABA === 'tiktok') return telaTiktok(ctx);
   if (ABA === 'instagram') return telaInstagram(ctx);
+  if (ABA === 'gerentes') return telaGerentes(ctx);
   const [a, eps, pub] = await Promise.all([api('/analises'), api('/episodios').catch(() => []),
     api('/publico/pedidos').catch(() => null)]);
   const c = a.canal;
@@ -372,13 +374,15 @@ function secaoPedidos(ctx, pub) {
       <div class="acoes"><button class="btn" data-an="pub-coletar">${ic('girar', 'p')}Ler comentários</button></div></div>
     ${aviso}
     ${ideias.length ? `<div class="lista">${ideias.map((g, i) => `
-      <div class="lista-item" style="flex-wrap:wrap">
-        <div class="corpo"><strong>${esc(g.ideia)}</strong>
+      <div class="lista-item" style="display:block">
+        <strong style="display:block">${esc(g.ideia)}</strong>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin:6px 0">
+          <span class="tag ${g.peso >= 20 ? 'verde' : ''}">peso ${g.peso}</span>
           <span class="dica">${g.pedidos} pedido(s) · ${g.curtidas} curtida(s) · mais curtido: ${esc(g.autor_principal)}</span></div>
-        <span class="tag ${g.peso >= 20 ? 'verde' : ''}">peso ${g.peso}</span>
-        <button class="btn p primario" data-an="pub-abrir" data-i="${i}">${ic('varinha', 'p')}Virar episódio</button>
-        <button class="btn-icone" data-an="pub-descartar" data-i="${i}" title="Descartar" aria-label="Descartar">${ic('x')}</button>
-        <div id="pub-form-${i}" style="flex-basis:100%" hidden></div>
+        <div style="display:flex;gap:6px;margin-top:8px">
+          <button class="btn p primario" data-an="pub-abrir" data-i="${i}">${ic('varinha', 'p')}Virar episódio</button>
+          <button class="btn p" data-an="pub-descartar" data-i="${i}">Descartar</button></div>
+        <div id="pub-form-${i}" hidden></div>
       </div>`).join('')}</div>` : '<p class="dica">Nenhum pedido novo. Quando os vídeos tiverem comentários com "e se…", eles aparecem aqui.</p>'}
     ${pub.votos.length ? `<div style="margin-top:14px"><p class="sobre">Votos do fim dos episódios</p>${pub.votos.map((e) => `
       <div class="lista-item"><div class="corpo"><strong>${esc(e.titulo || `Episódio ${e.episodio_id}`)}</strong>
@@ -508,4 +512,104 @@ async function secaoTiktokNumeros(ctx) {
           <td class="num">${v.engajamento_pct == null ? '—' : `${v.engajamento_pct}%`}</td></tr>`).join('')}</tbody></table></div>`
         : vazio('filme', 'Nenhum vídeo público ainda', 'Os rascunhos não contam: os números aparecem quando o vídeo for publicado no app.')}
     </section>`;
+}
+
+
+// ---------------------------------------------------------------- gerentes do estúdio
+const TIPO_PROPOSTA = { acao: 'Ação', ajuste: 'Ajuste', tema: 'Oportunidade', novo_pilar: 'Pilar novo' };
+const PAPEL_CURTO = { qualidade: 'Qualidade', estudio: 'Estúdio' };
+const STATUS_PROPOSTA = { pendente: 'Pendente', aprovada: 'A fazer', feita: 'Feita', recusada: 'Recusada' };
+// etiquetas do começo da linha: todas do mesmo tamanho, para a lista ficar alinhada
+const etiqueta = (texto, cor = '') => `<span class="tag ${cor}" style="display:inline-block;width:104px;text-align:center">${texto}</span>`;
+const COR_PRIORIDADE = { alta: 'vermelha', media: 'amarela', baixa: '' };
+const quandoBr = (iso) => (iso ? new Date(iso).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }) : '—');
+
+async function telaGerentes(ctx) {
+  const { api, esc, ic, vazio, tela } = ctx;
+  const c = await api('/consultoria');
+  const aj = c.ajustes;
+  const porPapel = (papel) => c.relatorios.find((r) => r.papel === papel);
+  const cartaoRelatorio = (papel, nome) => {
+    const r = porPapel(papel);
+    const fontes = r && r.fontes.length
+      ? `<p class="dica">Fontes: ${r.fontes.map((f) => `<a href="${esc(f.url)}" target="_blank" rel="noopener">${esc(f.titulo)}</a>`).join(' · ')}</p>` : '';
+    return `<section class="cartao"><div class="cartao-topo"><div><h2>${esc(nome)}</h2>
+      <p>${r ? `${esc(r.autor)} · ${quandoBr(r.criado_em)}` : 'Ainda não analisou.'}</p></div></div>
+      ${r ? `<p>${esc(r.resumo)}</p>${fontes}` : '<p class="dica">Clique em "Analisar agora" ou espere a próxima rodada.</p>'}</section>`;
+  };
+  // Tudo alinhado à esquerda, um bloco embaixo do outro (preferência do Julio):
+  // título, etiquetas e autor, detalhe, botões. Nada flutuando à direita.
+  // Tudo alinhado à esquerda (preferência do Julio): etiquetas de mesmo tamanho no
+  // começo (quem propôs, o que é, prioridade), depois título, detalhe e botões.
+  const linhaProposta = (p, acoes) => `<div class="lista-item" style="display:block">
+      <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-bottom:6px">
+        ${etiqueta(esc(PAPEL_CURTO[p.papel] || p.papel), 'azul')}${etiqueta(esc(TIPO_PROPOSTA[p.tipo] || p.tipo), 'roxa')}${etiqueta(esc(p.prioridade), COR_PRIORIDADE[p.prioridade] || '')}
+        <span class="dica">${esc(p.autor)}</span></div>
+      <strong style="display:block">${esc(p.titulo)}</strong>
+      ${p.motivo ? `<span class="dica" style="display:block">Por quê: ${esc(p.motivo)}</span>` : ''}
+      ${p.detalhe ? `<span style="display:block;white-space:pre-line;margin-top:4px">${esc(p.detalhe)}</span>` : ''}
+      ${p.dados.pilar ? `<span class="dica" style="display:block">Pilar: <b>${esc(p.dados.pilar.nome)}</b> — ${esc(p.dados.pilar.descricao || '')}</span>` : ''}
+      ${p.dados.tema ? `<span class="dica" style="display:block">Tema: <b>${esc(p.dados.tema)}</b></span>` : ''}
+      ${p.dados.fonte ? `<a class="dica" style="display:block" href="${esc(p.dados.fonte)}" target="_blank" rel="noopener">fonte</a>` : ''}
+      <div style="margin-top:10px">${acoes}</div></div>`;
+  // lista compacta de todas as melhorias (uma linha cada, etiquetas alinhadas)
+  const linhaCompacta = (p) => `<div class="lista-item" style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
+      ${etiqueta(esc(PAPEL_CURTO[p.papel] || p.papel), 'azul')}${etiqueta(esc(TIPO_PROPOSTA[p.tipo] || p.tipo), 'roxa')}${etiqueta(esc(STATUS_PROPOSTA[p.status] || p.status), p.status === 'feita' ? 'verde' : p.status === 'recusada' ? '' : 'laranja')}
+      <span>${esc(p.titulo)}</span></div>`;
+  const botoesDecidir = (p) => `<div style="display:flex;gap:6px;justify-content:flex-start"><button class="btn p primario" data-gr="aprovar" data-id="${p.id}">Aprovar</button>
+      <button class="btn p" data-gr="recusar" data-id="${p.id}">Recusar</button></div>`;
+  tela.innerHTML = `
+    <header class="cabeca" style="min-height:${ALTURA_CABECA}">
+      <div><h1>Análises · Gerentes</h1><p>O Gerente de Qualidade e o Gerente de Estúdio leem o painel a cada ${aj.intervalo_horas} h e propõem ações. Nada muda sem a sua aprovação. O Grok também pode assumir esses papéis e propor por aqui.</p></div>
+      <div class="acoes"><button class="btn primario" data-gr="rodar">${ic('varinha', 'p')}Analisar agora</button></div>
+    </header>
+    ${htmlAbas(ic)}
+    <section class="grade grade-2 secao">${cartaoRelatorio('qualidade', c.papeis.qualidade)}${cartaoRelatorio('estudio', c.papeis.estudio)}</section>
+    <section class="cartao secao"><div class="cartao-topo"><div><h2>Propostas para você decidir</h2>
+      <p><span class="tag ${c.pendentes.length ? 'laranja' : 'verde'}">${c.pendentes.length} pendente(s)</span>
+      Pilar novo aprovado entra na lista de pilares; tema aprovado vira episódio; ação aprovada vai para "a fazer".</p></div></div>
+      ${c.pendentes.length ? `<div class="lista">${c.pendentes.map((p) => linhaProposta(p, botoesDecidir(p))).join('')}</div>`
+        : vazio('check', 'Nenhuma proposta pendente', 'As próximas chegam na próxima rodada dos gerentes.')}
+    </section>
+    <section class="cartao secao"><div class="cartao-topo"><div><h2>Aprovadas, a fazer</h2></div></div>
+      ${c.a_fazer.length ? `<div class="lista">${c.a_fazer.map((p) => linhaProposta(p,
+        `<button class="btn p" data-gr="feita" data-id="${p.id}">${ic('check', 'p')}Feita</button>`)).join('')}</div>`
+        : '<p class="dica">Nada aprovado esperando.</p>'}
+    </section>
+    <section class="cartao secao"><div class="cartao-topo"><div><h2>Todas as melhorias</h2>
+      <p>Propostas e ações dos gerentes e do Grok, das mais novas para as mais antigas.</p></div></div>
+      ${c.todas.length ? `<div class="lista">${c.todas.map(linhaCompacta).join('')}</div>` : '<p class="dica">Nenhuma proposta ainda.</p>'}
+    </section>
+    <section class="cartao secao"><div class="cartao-topo"><div><h2>Rodada automática</h2>
+      <p>Última: ${quandoBr(c.ultima_rodada)} · próxima: ${aj.ligada ? quandoBr(c.proxima_rodada) : 'desligada'}. Usa a chave do Gemini (centavos por rodada).</p></div></div>
+      <div style="display:flex;gap:14px;flex-wrap:wrap;align-items:flex-end">
+        <label><span class="dica">Rodar sozinho</span><select id="gr-ligada"><option value="1" ${aj.ligada ? 'selected' : ''}>Sim</option><option value="0" ${aj.ligada ? '' : 'selected'}>Não</option></select></label>
+        <label><span class="dica">A cada (horas)</span><input id="gr-horas" type="number" min="12" max="168" value="${aj.intervalo_horas}" style="width:100px"></label>
+        <label><span class="dica">Pesquisar na internet</span><select id="gr-web"><option value="1" ${aj.busca_web ? 'selected' : ''}>Sim</option><option value="0" ${aj.busca_web ? '' : 'selected'}>Não</option></select></label>
+        <button class="btn" data-gr="ajustes">Salvar</button></div>
+    </section>`;
+  tela.onclick = async (ev) => {
+    const aba = ev.target.closest('[data-an="aba"]');
+    if (aba) { ABA = aba.dataset.aba; await telaAnalises(ctx); return; }
+    const el = ev.target.closest('[data-gr]');
+    if (!el) return;
+    try {
+      el.disabled = true;
+      const g = el.dataset.gr;
+      if (g === 'rodar') {
+        ctx.avisar('Os gerentes estão lendo o painel (leva uns segundos)…', '');
+        await api('/consultoria/rodar', { metodo: 'POST' });
+      } else if (g === 'ajustes') {
+        await api('/consultoria/ajustes', { metodo: 'POST', corpo: {
+          ligada: document.getElementById('gr-ligada').value === '1',
+          intervalo_horas: Number(document.getElementById('gr-horas').value) || 48,
+          busca_web: document.getElementById('gr-web').value === '1' } });
+      } else {
+        const r = await api(`/consultoria/propostas/${el.dataset.id}/${g}`, { metodo: 'POST', corpo: { nota: '' } });
+        if (r.pilar) ctx.avisar(`Pilar novo: ${r.pilar.nome}. Já aparece em "Criar episódio".`, 'bom');
+        if (r.episodio) ctx.avisar(`Episódio criado: ${r.episodio.titulo}`, 'bom');
+      }
+      await telaGerentes(ctx);
+    } catch (e) { ctx.avisar(e.message, 'erro'); el.disabled = false; }
+  };
 }

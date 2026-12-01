@@ -230,3 +230,23 @@ exato (sha256): se você produzir de novo, peça de novo. Sem isso, nada vai ao 
 
 `docs/PROMPT-AGENTES.md`, seção 2. A conformidade (`conferir`) confere as que dá para
 conferir por máquina; as marcadas `manual` precisam de olho humano.
+
+## Gerentes do estúdio (consultoria)
+
+O Grok pode **assumir o papel** de Gerente de Qualidade ou de Gerente de Estúdio:
+
+1. `GET /api/agente/consultoria/papeis`: o foco de cada papel, os tipos de proposta
+   (`acao`, `ajuste`, `tema`, `novo_pilar`) e as regras e metas do canal.
+2. `GET /api/agente/consultoria/contexto`: o retrato do painel, com as métricas do YouTube e
+   do TikTok, a conferência dos vídeos, os episódios recentes, as falhas, os gastos, os
+   pedidos do público e os pilares.
+3. `POST /api/agente/consultoria/relatorios`, com `{papel, resumo, propostas[], fontes[]}`:
+   o relatório completo como gerente. `POST /api/agente/consultoria/propostas` cria uma
+   proposta solta.
+4. `GET /api/agente/consultoria`: relatórios, pendentes e aprovadas (a fazer).
+   `POST /api/agente/consultoria/rodar` pede uma rodada do Gemini (no máximo 1 a cada 6 h).
+
+Outras leituras: `GET /api/agente/pilares` e `GET /api/agente/tiktok/estatisticas`.
+
+**Toda proposta nasce pendente. Aprovar, recusar ou marcar como feita é só no painel, pelo Julio**
+(Análises › Gerentes). Nenhuma proposta pode mudar as regras do canal (seção 2) nem publicar.
