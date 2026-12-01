@@ -20,6 +20,15 @@ Papéis de cada pedido (request.state.papel):
   "agente"  trouxe o token do agente, ou chamou /api/agente/* ;
   "painel"  sem token, com o estúdio sem token configurado (uso local).
 
+Endereços públicos (servidor 24 h, pelo túnel da Cloudflare):
+  ESTUDIO_HOST_AGENTE   nome público do Grok (ex.: estudio-grok.roterizacao.cloud).
+                        Por ele só abrem /grok* e /api/agente/*; o resto é 404.
+                        Exige ESTUDIO_TOKEN. Em GET, aceita também ?chave=<ESTUDIO_TOKEN_LEITURA>
+                        (só leitura), porque o Grok do navegador não manda cabeçalho.
+  ESTUDIO_HOST_PAINEL   nome público do painel do Julio (ex.: estudio.roterizacao.cloud),
+                        atrás do Cloudflare Access: o login é conferido pela assinatura
+                        (app/acesso_cloudflare.py). Quem passa vira "painel".
+
 Limite honesto: o Grok Bot roda comandos no PC do Julio. A separação dos
 tokens é regra de conduta + trilha de auditoria (docs/GROKBOT.md), não uma
 barreira absoluta.
@@ -59,11 +68,28 @@ def modo_lan() -> bool:
     return _env("ESTUDIO_LAN") == "1"
 
 
+def token_leitura() -> str:
+    return _env("ESTUDIO_TOKEN_LEITURA")
+
+
+def host_agente() -> str:
+    return _env("ESTUDIO_HOST_AGENTE").lower()
+
+
+def host_painel() -> str:
+    return _env("ESTUDIO_HOST_PAINEL").lower()
+
+
 def hosts_permitidos() -> set[str]:
     hosts = set(HOSTS_LOCAIS)
     if modo_lan():
         hosts |= {h.strip().lower() for h in _env("ESTUDIO_HOSTS").split(",") if h.strip()}
+    hosts |= {h for h in (host_agente(), host_painel()) if h}
     return hosts
+
+
+# O que o Grok pode abrir pelo endereço público dele.
+_ROTAS_DO_AGENTE = re.compile(r"^/(grok(\.md)?(/.*)?|api/agente(/.*)?)$")
 
 
 def conferir_inicio() -> None:
@@ -73,6 +99,19 @@ def conferir_inicio() -> None:
             "ESTUDIO_LAN=1 abre o painel para a rede, e sem ESTUDIO_TOKEN qualquer aparelho "
             "da rede poderia apagar episódios. Defina ESTUDIO_TOKEN (e ESTUDIO_TOKEN_HUMANO "
             "para as aprovações) ou tire ESTUDIO_LAN.")
+    if host_agente() and not token_agente():
+        raise ConfiguracaoInsegura(
+            "ESTUDIO_HOST_AGENTE põe a API do agente na internet: defina ESTUDIO_TOKEN.")
+    if token_leitura() and token_leitura() in (token_agente(), token_humano()):
+        raise ConfiguracaoInsegura("ESTUDIO_TOKEN_LEITURA tem de ser diferente dos outros tokens.")
+    if host_painel():
+        from .acesso_cloudflare import configurado
+        if not configurado():
+            raise ConfiguracaoInsegura(
+                "ESTUDIO_HOST_PAINEL põe o painel na internet: defina ESTUDIO_CF_EQUIPE, ESTUDIO_CF_AUD "
+                "e ESTUDIO_EMAILS_ACESSO (login do Cloudflare Access).")
+        if host_painel() == host_agente():
+            raise ConfiguracaoInsegura("O painel e o Grok precisam de endereços diferentes.")
     if token_humano() and token_humano() == token_agente():
         raise ConfiguracaoInsegura(
             "ESTUDIO_TOKEN_HUMANO não pode ser igual a ESTUDIO_TOKEN: o humano aprova o que "
@@ -110,6 +149,30 @@ async def middleware(pedido, seguir):
     metodo = pedido.method.upper()
     api = caminho.startswith("/api") or caminho == "/openapi.json"
     agente_rota = caminho.startswith("/api/agente")
+
+    # Endereço público do Grok: só o manual e a API do agente, nada do painel.
+    if host_agente() and nome == host_agente():
+        if not _ROTAS_DO_AGENTE.match(caminho):
+            return resposta(404, "NAO_EXISTE_AQUI", "Por este endereço só abrem /grok e /api/agente.",
+                            "Leia o manual em /grok.")
+        if agente_rota and metodo in LEITURA and token_leitura() and confere(
+                pedido.query_params.get("chave"), token_leitura()):
+            pedido.state.papel = "agente"
+            return await seguir(pedido)
+        if agente_rota and pedido.query_params.get("chave") and metodo not in LEITURA:
+            return resposta(403, "CHAVE_SO_LEITURA", "A chave na URL só vale para leitura (GET).",
+                            "Para agir, mande o token no cabeçalho X-Estudio-Token.")
+
+    # Endereço público do painel: só com o login do Cloudflare Access conferido.
+    if host_painel() and nome == host_painel():
+        from .acesso_cloudflare import email_do_login
+        jwt_cf = pedido.headers.get("cf-access-jwt-assertion") or pedido.cookies.get("CF_Authorization")
+        if not email_do_login(jwt_cf):
+            return resposta(403, "LOGIN_NECESSARIO", "Este endereço exige o login do Julio (Cloudflare Access).",
+                            "Abra o painel pelo endereço público e entre com o e-mail autorizado.")
+        pedido.state.papel = "painel"
+        return await seguir(pedido)
+
     humano = confere(pedido.headers.get("x-estudio-aprovacao"), token_humano())
     agente = confere(pedido.headers.get("x-estudio-token"), token_agente())
     pedido.state.papel = "humano" if humano else ("agente" if agente or agente_rota else "painel")

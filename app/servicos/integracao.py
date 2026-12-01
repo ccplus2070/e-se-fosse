@@ -40,10 +40,17 @@ def documento(nome: str) -> tuple[str, str]:
     return titulo, texto
 
 
-def prompt_do_grok() -> str:
-    """O prompt oficial (docs/PROMPT-GROK.md), em texto puro para copiar."""
+LOCAL = "http://127.0.0.1:8810"
+
+
+def prompt_do_grok(base: str = LOCAL) -> str:
+    """O prompt oficial (docs/PROMPT-GROK.md), com o endereço por onde o Grok chegou."""
     arq = RAIZ / "docs" / "PROMPT-GROK.md"
-    return arq.read_text("utf-8").strip() if arq.exists() else ""
+    texto = arq.read_text("utf-8").strip() if arq.exists() else ""
+    if base != LOCAL:
+        texto = texto.replace(LOCAL, base).replace(
+            "O painel roda neste PC em " + base, "O estúdio responde em " + base)
+    return texto
 
 
 def novidades(limite: int = 6) -> list[dict[str, Any]]:
@@ -173,6 +180,14 @@ def openapi_do_agente(esquema: dict[str, Any]) -> dict[str, Any]:
 # Situação das conexões
 # --------------------------------------------------------------------------- #
 
+def _pc() -> dict[str, Any]:
+    try:
+        from . import pc_noturno
+        return pc_noturno.estado()
+    except Exception:
+        return {"ativo": False}
+
+
 def estado() -> dict[str, Any]:
     from .. import config
     yt_upload = (config.DADOS / "youtube-token.json").exists()
@@ -193,6 +208,7 @@ def estado() -> dict[str, Any]:
                     "canal": "@taesefosse"},
         "tiktok": {**tt, "canal": "@ta.esefosse"},
         "instagram": {"conectado": False, "canal": "@taesefosse", "situacao": "integração ainda não ligada"},
+        "pc_noturno": _pc(),
         "grok": {"token_exigido": bool(os.environ.get("ESTUDIO_TOKEN")), "manual": "/grok",
                  "openapi": "/api/agente/openapi.json"},
     }
@@ -231,13 +247,13 @@ def versao(esquema: dict[str, Any]) -> dict[str, Any]:
             "como_usar": "Guarde 'versao'. Se mudar, releia /grok (ou /grok.md) antes de continuar."}
 
 
-def manual_texto(esquema: dict[str, Any]) -> str:
+def manual_texto(esquema: dict[str, Any], base: str = LOCAL) -> str:
     """O manual inteiro em Markdown simples: o jeito mais fácil de um agente ler."""
     v = versao(esquema)
     partes = [f"# Manual do Grok · Tá, E Se Fosse! (versão {v['versao']}, atualizado em {v['atualizado_em']})", "",
-              "## Suas instruções", "", prompt_do_grok(), "",
+              "## Suas instruções", "", prompt_do_grok(base), "",
               "## Como se manter atualizado", "",
-              "- No começo de cada sessão e uma vez por dia: GET http://127.0.0.1:8810/grok/versao.",
+              "- No começo de cada sessão e uma vez por dia: GET " + base + "/grok/versao.",
               "- Se o campo 'versao' mudou desde a última vez, releia este manual inteiro antes de continuar.", "",
               "## Novidades recentes", ""]
     for n in novidades(5):
@@ -245,7 +261,7 @@ def manual_texto(esquema: dict[str, Any]) -> str:
         partes += [f"- {i}" for i in n["itens"]]
         partes.append("")
     partes += ["## Documentos completos", ""]
-    partes += [f"- {t}: http://127.0.0.1:8810/grok/doc/{n} — {d}" for n, (_, t, d) in DOCUMENTOS.items()]
+    partes += [f"- {t}: {base}/grok/doc/{n} — {d}" for n, (_, t, d) in DOCUMENTOS.items()]
     partes += ["", f"## Biblioteca da API ({v['rotas']} rotas; esquema em /api/agente/openapi.json)", ""]
     for g in biblioteca(esquema):
         partes.append(f"### {g['grupo']}")
@@ -254,7 +270,7 @@ def manual_texto(esquema: dict[str, Any]) -> str:
     return "\n".join(partes)
 
 
-def pagina_manual(esquema: dict[str, Any]) -> str:
+def pagina_manual(esquema: dict[str, Any], base: str = LOCAL) -> str:
     docs = "".join(f"<li><a href='/grok/doc/{n}'><b>{html.escape(t)}</b></a> — {html.escape(d)}</li>"
                    for n, (_, t, d) in DOCUMENTOS.items())
     bib = biblioteca(esquema)
@@ -270,12 +286,12 @@ def pagina_manual(esquema: dict[str, Any]) -> str:
         f"<p class='dica'>Versão <code>{v['versao']}</code> · atualizado em {html.escape(v['atualizado_em'])}. "
         "Confira <a href='/grok/versao'>/grok/versao</a> no começo de cada sessão e uma vez por dia: se a versão mudou, "
         "releia esta página. Versão em texto: <a href='/grok.md'>/grok.md</a>.</p>"
-        "<h2>Suas instruções</h2><pre><code>" + html.escape(prompt_do_grok()) + "</code></pre>"
+        "<h2>Suas instruções</h2><pre><code>" + html.escape(prompt_do_grok(base)) + "</code></pre>"
         "<h2>Novidades recentes</h2>" + "".join(
             f"<h3>{html.escape(n['data'])} · {html.escape(n['titulo'])}</h3><ul>"
             + "".join(f"<li>{_inline(i)}</li>" for i in n["itens"]) + "</ul>" for n in novidades(3)) +
         "<p class='dica'>Tudo o que o agente precisa para trabalhar no painel: instruções e a biblioteca da API. "
-        "O painel responde em <code>http://127.0.0.1:8810</code> (só neste PC). Toda rota do agente começa com "
+        f"O estúdio responde em <code>{html.escape(base)}</code>. Toda rota do agente começa com "
         "<code>/api/agente</code>; com <code>ESTUDIO_TOKEN</code> ligado, mande o cabeçalho <code>X-Estudio-Token</code>.</p>"
         "<h2>Comece por aqui</h2><ol>"
         "<li>Siga o <a href='/grok/doc/prompt'>Prompt do Grok</a> e veja as <a href='/grok/doc/novidades'>Novidades</a>.</li>"

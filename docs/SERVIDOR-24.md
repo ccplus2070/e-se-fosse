@@ -1,0 +1,36 @@
+# Estúdio 24 h no servidor (.24) e PC da noite
+
+## Como fica
+- **Servidor .24 (Docker, ligado sempre):** painel, estatísticas, roteiros (Gemini na nuvem), gerentes, radar,
+  comentários, TikTok e agenda.
+- **PC do Julio (Docker Desktop, à noite):** só o ComfyUI, com a placa de vídeo, acessado pelo Tailscale.
+  Com `ESTUDIO_ESPERAR_PC=1`, desenho e produção ficam na fila até o ComfyUI responder.
+  O laço confere a cada minuto e solta a fila sozinho.
+- **Internet, pelo túnel `servidor-24` da Cloudflare:**
+  - endereço do **Grok**: abre só `/grok*` e `/api/agente/*`, com token;
+  - endereço do **painel**: atrás do Cloudflare Access, com o login do Julio. O estúdio confere a assinatura
+    do JWT; não basta o cabeçalho.
+
+## Variáveis no servidor (no `.env` de lá, nunca no Git)
+| Variável | Para quê |
+|---|---|
+| `ESTUDIO_ESPERAR_PC=1` | desenho e vídeo esperam o PC |
+| `ESTUDIO_COMFYUI_URL=http://<IP Tailscale do PC>:8188` | ComfyUI do PC |
+| `ESTUDIO_TOKEN` | token do Grok (cabeçalho `X-Estudio-Token`) |
+| `ESTUDIO_TOKEN_LEITURA` | chave só de leitura, aceita em `?chave=` (GET) |
+| `ESTUDIO_TOKEN_HUMANO` | aprovações (opcional com o Access) |
+| `ESTUDIO_HOST_AGENTE` | ex.: `estudio-grok.roterizacao.cloud` |
+| `ESTUDIO_HOST_PAINEL` | ex.: `estudio.roterizacao.cloud` |
+| `ESTUDIO_CF_EQUIPE`, `ESTUDIO_CF_AUD`, `ESTUDIO_EMAILS_ACESSO` | conferência do login do Access |
+| `ESTUDIO_SEM_ROTINAS=1` | **enquanto for teste em paralelo**: sem gerentes automáticos |
+
+O estúdio **recusa subir** se faltar token para o endereço do Grok ou o Access para o endereço do painel.
+
+## Ordem da migração (sem desligar nada antes da hora)
+1. Subir a cópia no .24 em modo de teste (`ESTUDIO_SEM_ROTINAS=1`), com os dados copiados do PC.
+2. Ligar os dois endereços na Cloudflare e criar a aplicação do Access para o painel.
+3. Testar à noite com o PC ligado: um desenho e um vídeo de ponta a ponta.
+4. Só com o ok do Julio:
+   - mudar os retornos de login (TikTok e YouTube) para o endereço novo;
+   - tirar `ESTUDIO_SEM_ROTINAS`;
+   - parar o painel do Windows (o ComfyUI continua).
