@@ -29,7 +29,7 @@ param(
     [int]$Episodio = 0, [switch]$Fresco, [switch]$Coletar, [int]$Temas = 0, [string]$Chave = '',
     [string]$Tipo = '', [string]$Personagem = '', [string]$Busca = '',
     [ValidateSet('recentes', 'antigos', 'titulo', 'duracao')][string]$Ordem = 'recentes',
-    [switch]$Vetorizar, [string]$Pecas = '',
+    [switch]$Vetorizar, [string]$Pecas = '', [switch]$Rodar, [switch]$Quebrar,
     [Parameter(ValueFromRemainingArguments = $true)][string[]]$Resto = @()
 )
 $ErrorActionPreference = 'Stop'
@@ -88,9 +88,9 @@ function Open-Tunel {
 }
 
 # ------------------------------------------------------------------ HTTP
-function Invoke-Estudio([string]$metodo, [string]$caminho, $corpo = $null, [string]$chaveIdem = '') {
+function Invoke-Estudio([string]$metodo, [string]$caminho, $corpo = $null, [string]$chaveIdem = '', [int]$prazo = 30) {
     $c = New-Object System.Net.Http.HttpClient
-    $c.Timeout = [TimeSpan]::FromSeconds(30)
+    $c.Timeout = [TimeSpan]::FromSeconds($prazo)
     $msg = New-Object System.Net.Http.HttpRequestMessage ([System.Net.Http.HttpMethod]::new($metodo)), "$BASE$caminho"
     $tok = Get-Token
     if ($tok) { [void]$msg.Headers.TryAddWithoutValidation('X-Estudio-Token', $tok) }
@@ -141,7 +141,10 @@ switch ($Comando) {
         Write-Output '  episodio, criar, roteiro, conferir, checkpoints, aprovar, reprovar, desenhar, desenhos, produzir,'
         Write-Output '  laudo, galeria, baixar, arquivar, restaurar, agenda, agendar, pedir-publicacao, publicacao,'
         Write-Output '  enviar, cancelar-pedido, gastos, metricas, registrar-metricas, ajustes, ajustar, radar,'
-        Write-Output '  banco, vetor, arte, biblioteca, versao, ligar, desligar. Detalhes: docs/GROKBOT.md'
+        Write-Output '  banco, vetor, arte, biblioteca, versao, ligar, desligar.'
+        Write-Output 'Análises e gerentes: manual, analises, conferencia, gerentes [-Rodar], papeis, contexto,'
+        Write-Output '  relatorio <papel> -Arquivo r.json, propor <papel> -Arquivo p.json, validar <id>,'
+        Write-Output '  moldes [-Quebrar], pedidos [-Coletar], tiktok, pilares. Detalhes: docs/GROKBOT.md'
         exit 0
     }
     'ligar' {
@@ -286,6 +289,109 @@ switch ($Comando) {
         Saida (Invoke-Estudio GET '/api/agente/vetor/arte') {
             param($d) foreach ($p in $d.personagens) { "$($p.slug): $($p.cabecas) cabeças · braços $($p.bracos)/2 · roupa $(if ($p.roupa) { 'sim' } else { 'não' }) · pernas $(if ($p.pernas) { 'sim' } else { 'não' })$(if ($p.boneco_completo) { ' · BONECO PRONTO' })$(if (@($p.falta).Count) { ' · falta: ' + ($p.falta -join ', ') })" }
         }
+    }
+    # -------------------------------------------------------------- análises e gerentes
+    'manual' {
+        if ($Json) { Write-Output (@{ manual = "$BASE/grok"; openapi = "$BASE/api/agente/openapi.json" } | ConvertTo-Json -Compress); exit 0 }
+        Sair 0 "Manual do Grok (instruções + biblioteca da API): $BASE/grok`nOpenAPI do agente: $BASE/api/agente/openapi.json"
+    }
+    'analises' {
+        Saida (Invoke-Estudio GET '/api/agente/analises') {
+            param($d) $c = $d.canal
+            # a API manda fração (0.8) ou porcentagem (80): mostra sempre em %
+            function Pct($x) { if ($null -eq $x) { '—' } elseif ([double]$x -le 1.5) { "$([math]::Round([double]$x * 100))%" } else { "$([math]::Round([double]$x))%" } }
+            "Canal: $($c.videos) vídeo(s) · normal $(if ($null -ne $c.normal_views) { "$($c.normal_views) views" } else { 'ainda sem dados' }) · continuaram $(Pct $c.mediana_continuaram) (meta $(Pct $c.meta_continuaram))"
+            foreach ($a in @($d.alertas)) { "  [$($a.nivel)] $($a.titulo): $($a.texto)" }
+            foreach ($v in @($d.videos) | Select-Object -First 15) { "  #$($v.episodio_id) $($v.titulo) · $($v.views) views · continuaram $(Pct $v.continuaram_pct)$(if ($v.multiplicador) { " · $($v.multiplicador)x o normal" })" }
+        }
+    }
+    'conferencia' {
+        Exigir $A1 'conferencia <id do episódio>'
+        Saida (Invoke-Estudio GET "/api/agente/episodios/$A1/conferencia") {
+            param($d) $l = $d.conferencia
+            if (-not $l) { "Episódio $A1 ainda não tem conferência (renderize primeiro)."; return }
+            "Conferência do episódio ${A1}: $(if ($l.aprovado) { 'aprovado' } else { "$($l.avisos) aviso(s)" })"
+            foreach ($i in @($l.itens)) { "  [$($i.status)] $($i.nome)$(if ($null -ne $i.valor) { ': ' + $i.valor })" }
+        }
+    }
+    'gerentes' {
+        if ($Rodar) {
+            Saida (Invoke-Estudio POST '/api/agente/consultoria/rodar' @{} '' 300) {
+                param($d) foreach ($p in @('qualidade', 'estudio')) { if ($d.$p) { "${p}: relatório $($d.$p.relatorio_id) · $(@($d.$p.propostas).Count) proposta(s)" } }
+            }
+        }
+        Saida (Invoke-Estudio GET '/api/agente/consultoria') {
+            param($d)
+            "Gerentes: última rodada $(if ($d.ultima_rodada) { $d.ultima_rodada } else { 'nunca' }) · próxima $($d.proxima_rodada)"
+            foreach ($r in @($d.relatorios) | Select-Object -First 2) { "  [$($r.papel) · $($r.autor)] $($r.resumo)" }
+            "Pendentes (o Julio decide no painel): $(@($d.pendentes).Count)"
+            foreach ($p in @($d.pendentes)) { "  #$($p.id) [$($p.papel)] [$($p.tipo)] [$($p.prioridade)] $($p.titulo)$(if ($p.dados.validacao) { " · nota $($p.dados.validacao.nota) ($($p.dados.validacao.veredito))" })" }
+            "A fazer: $(@($d.a_fazer).Count)"
+            foreach ($p in @($d.a_fazer)) { "  #$($p.id) [$($p.tipo)] $($p.titulo)" }
+        }
+    }
+    'papeis' {
+        Saida (Invoke-Estudio GET '/api/agente/consultoria/papeis') {
+            param($d) foreach ($p in $d.papeis.PSObject.Properties) { "$($p.Name): $($p.Value.nome) — $($p.Value.foco)" }
+            "Tipos: $($d.tipos -join ', ') · prioridades: $($d.prioridades -join ', ')"
+            $d.como_usar
+        }
+    }
+    'contexto' {
+        Saida (Invoke-Estudio GET '/api/agente/consultoria/contexto' $null '' 60) {
+            param($d) $c = $d.contexto
+            "Retrato de $($c.gerado_em) (use -Json para ler tudo):"
+            "  episódios recentes: $(@($c.episodios_recentes).Count) · conferências: $(@($c.conferencias).Count) · falhas em 3 dias: $(@($c.falhas_3_dias).Count)"
+            "  pilares: $($c.pilares -join ', ')"
+            "  moldes dos virais: $(@($c.moldes_dos_virais).Count) · propostas recentes: $(@($c.propostas_recentes).Count)"
+        }
+    }
+    'relatorio' {
+        Exigir $A1 'relatorio <qualidade|estudio> -Arquivo relatorio.json   ({resumo, propostas[], fontes[]})'
+        Exigir $Arquivo 'relatorio <qualidade|estudio> -Arquivo relatorio.json'
+        $corpo = Ler-Json $Arquivo
+        $corpo | Add-Member -Force -NotePropertyName papel -NotePropertyValue $A1
+        Saida (Invoke-Estudio POST '/api/agente/consultoria/relatorios' $corpo) { param($d) "Relatório $($d.relatorio_id) entregue · propostas pendentes: $(@($d.propostas) -join ', ') (o Julio decide no painel)" }
+    }
+    'propor' {
+        Exigir $A1 'propor <qualidade|estudio> -Arquivo proposta.json   ({tipo, titulo, detalhe, motivo, prioridade, tema|pilar})'
+        Exigir $Arquivo 'propor <qualidade|estudio> -Arquivo proposta.json'
+        $corpo = Ler-Json $Arquivo
+        $corpo | Add-Member -Force -NotePropertyName papel -NotePropertyValue $A1
+        Saida (Invoke-Estudio POST '/api/agente/consultoria/propostas' $corpo) { param($d) "Proposta #$($d.proposta.id) ($($d.proposta.tipo)) criada, pendente: $($d.proposta.titulo)" }
+    }
+    'validar' {
+        Exigir $A1 'validar <id da proposta de pilar novo>'
+        Saida (Invoke-Estudio POST "/api/agente/consultoria/validar/$A1" @{} '' 180) {
+            param($d) $v = $d.validacao; $n = $v.numeros
+            "Pilar $($v.pilar): nota $($v.nota) — $($v.veredito)"
+            "  demanda $($v.demanda) · abertura $($v.abertura) · curto $($v.curto)"
+            "  $($n.videos) vídeos · mediana $($n.mediana_views) views · $($n.canais) canais · 3 maiores com $($n.tres_maiores_pct)% · buscas: $($v.termos -join ' | ')"
+        }
+    }
+    'moldes' {
+        if ($Quebrar) { Saida (Invoke-Estudio POST '/api/agente/radar/moldes' @{}) { param($d) "Quebrando até 3 virais (tarefa $($d.tarefa.chave)). Veja depois: .\estudio.ps1 moldes" } }
+        Saida (Invoke-Estudio GET '/api/agente/radar/moldes') {
+            param($d) "Moldes: $(@($d.moldes).Count) · outliers ainda por quebrar: $($d.faltam_quebrar)"
+            foreach ($m in @($d.moldes)) { "  $($m.titulo) ($($m.outlier)x) — molde: $($m.molde)$(if ($m.exemplo_tema) { ' · ex.: ' + $m.exemplo_tema })" }
+        }
+    }
+    'pedidos' {
+        if ($Coletar) { Saida (Invoke-Estudio POST '/api/agente/publico/coletar' @{} '' 120) { param($d) "Comentários lidos. Veja: .\estudio.ps1 pedidos" } }
+        Saida (Invoke-Estudio GET '/api/agente/publico/pedidos') {
+            param($d) "Ideias do público: $(@($d.ideias).Count) · votos: $(@($d.votos).Count) · bloqueados: $($d.bloqueados)"
+            foreach ($i in @($d.ideias) | Select-Object -First 15) { "  $($i.ideia) · $($i.pedidos) pedido(s) · $($i.curtidas) curtida(s)" }
+        }
+    }
+    'tiktok' {
+        Saida (Invoke-Estudio GET '/api/agente/tiktok/estatisticas' $null '' 60) {
+            param($d) $p = $d.perfil
+            "TikTok $(if ($d.estado.conectado) { 'conectado' } else { 'DESCONECTADO' }): $($p.display_name) · $($p.follower_count) seguidores · $($p.video_count) vídeos · $($p.likes_count) curtidas · normal $($d.normal_views) views"
+            foreach ($v in @($d.videos) | Select-Object -First 10) { "  $($v.title) · $($v.view_count) views$(if ($v.multiplicador) { " · $($v.multiplicador)x" })" }
+        }
+    }
+    'pilares' {
+        Saida (Invoke-Estudio GET '/api/agente/pilares') { param($d) "Pilares: $($d.todos -join ', ')"; foreach ($e in @($d.extras)) { "  novo: $($e.nome) — $($e.descricao)" } }
     }
     default { Sair 4 "Comando desconhecido: $Comando. Veja: .\estudio.ps1 ajuda" }
 }

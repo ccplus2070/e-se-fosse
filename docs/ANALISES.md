@@ -62,6 +62,12 @@ sem hashtag (as hashtags vão só nas tags) e um checklist. O upload manda
 `selfDeclaredMadeForKids=false` e `containsSyntheticMedia=false` (desenho 2D
 não parece real). Agendar sempre; nunca apagar e repostar.
 
+**Resolução mínima: 1080p.** O final sai em 1080x1920 (Short) ou 1920x1080 (longo). O
+rascunho é 720x1280 e é gravado no mesmo `short.mp4`. Por isso, pedir publicação, enviar ao
+YouTube (pelo painel, pela API ou pelo `publicar.py`) e mandar ao TikTok são recusados com
+`VIDEO_ABAIXO_1080P` quando o vídeo tem menos de 1080 no lado menor. A conferência
+automática mostra o item "Resolução para publicar", e o laudo do agente explica o motivo.
+
 ## 5. Portal de análises (menu Estúdio › Análises)
 
 `servicos/analises.py`. Tabelas próprias, criadas na primeira chamada:

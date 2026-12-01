@@ -827,6 +827,13 @@ def laudo(eid: int) -> dict[str, Any]:
     motivos = []
     if not videos.get("short"):
         motivos.append("falta o short.mp4")
+    else:
+        from .servicos import publicacao as _pub
+        res = _pub.resolucao(pasta / "saida" / "short.mp4")
+        if res:
+            videos["short"]["resolucao"] = f"{res[0]}x{res[1]}"
+            if min(res) < _pub.RESOLUCAO_MINIMA:
+                motivos.append(f"short em {res[0]}x{res[1]} (rascunho): produza o final em 1080p")
     if conf_roteiro and not conf_roteiro["ok"]:
         motivos.append(f"roteiro reprovado nas regras {conf_roteiro['reprovadas']}")
     if conf_pacote and not conf_pacote["ok"]:

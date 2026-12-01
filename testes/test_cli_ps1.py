@@ -112,3 +112,37 @@ def test_banco_e_vetor_pelo_cli(servidor):
 def test_fora_do_ar_sai_com_2():
     r = cli(f"http://127.0.0.1:{_porta_livre()}", "resumo")
     assert r.returncode == 2
+
+
+def test_gerentes_pelo_cli(servidor, tmp_path):
+    """O Grok trabalha como gerente pelo CLI: lê papéis e contexto, entrega relatório e propostas."""
+    assert "Manual do Grok" in texto(cli(servidor, "manual"))
+    r = cli(servidor, "papeis")
+    assert r.returncode == 0 and "Gerente de Qualidade" in texto(r)
+    assert cli(servidor, "contexto").returncode == 0
+    rel = tmp_path / "relatorio.json"
+    rel.write_text(json.dumps({"resumo": "Canal novo, sem vídeo público ainda.", "propostas": [
+        {"tipo": "novo_pilar", "titulo": "Testar sátira de novela",
+         "pilar": {"nome": "Sátira > Novelas", "descricao": "Exagere clichês.", "termos": ["novela exagerada"]}}]},
+        ensure_ascii=False), "utf-8")
+    r = cli(servidor, "relatorio", "estudio", "-Arquivo", str(rel))
+    assert r.returncode == 0 and "Relatório" in texto(r), r.stderr.decode("utf-8", "replace")
+    prop = tmp_path / "proposta.json"
+    prop.write_text(json.dumps({"tipo": "acao", "titulo": "Fechar mais no rosto"}), "utf-8")
+    assert cli(servidor, "propor", "qualidade", "-Arquivo", str(prop)).returncode == 0
+    g = json.loads(texto(cli(servidor, "gerentes", "-Json")))
+    pilar = next(p for p in g["pendentes"] if p["tipo"] == "novo_pilar")
+    assert {p["autor"] for p in g["pendentes"]} == {"grok"}
+    r = cli(servidor, "validar", str(pilar["id"]))
+    assert r.returncode == 0 and "nota" in texto(r)
+    acao = next(p for p in g["pendentes"] if p["tipo"] == "acao")
+    assert cli(servidor, "validar", str(acao["id"])).returncode == 1     # só pilar novo
+    assert cli(servidor, "relatorio", "estudio").returncode == 4         # sem -Arquivo
+
+
+def test_leituras_novas_pelo_cli(servidor):
+    for comando in ("analises", "moldes", "pedidos", "pilares"):
+        r = cli(servidor, comando)
+        assert r.returncode == 0, (comando, r.stderr.decode("utf-8", "replace"))
+    assert "Escola" in texto(cli(servidor, "pilares"))
+    assert "ainda não tem conferência" in texto(cli(servidor, "conferencia", "999"))

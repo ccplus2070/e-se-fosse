@@ -59,7 +59,7 @@ Códigos de saída: **0** ok · **1** erro da API (veja `mensagem` e `como_resol
 | `checkpoints <id>` · `aprovar <id> <etapa> [-Nota]` · `reprovar <id> <etapa> -Nota "..."` | aprovações |
 | `desenhar <id> [-Final] [-Refazer] [-Cenas 2,3]` · `desenhos <id>` | Desenhista e laudo |
 | `produzir <id> [-Final] [-Longo]` | rascunho ou final |
-| `laudo <id>` | tudo para recomendar a publicação |
+| `laudo <id>` | tudo para recomendar a publicação (inclui a resolução: rascunho 720p não publica, produza `-Final`) |
 | `galeria [-Ordem recentes\|antigos\|titulo\|duracao]` · `baixar <url> [-Para pasta]` · `arquivar <pasta>` · `restaurar <pasta>` | galeria, com data/hora de cada vídeo |
 | `agenda [-Dias 7]` · `agendar <id> "2026-12-02 08:00"` | fila de 7 dias |
 | `pedir-publicacao <id> [-Formato short] [-Privacidade public] [-Quando "..."]` | pedido |
@@ -72,6 +72,13 @@ Códigos de saída: **0** ok · **1** erro da API (veja `mensagem` e `como_resol
 | `arte` · `arte <slug> -Vetorizar [-Pecas cabecas,bracos,roupa]` | peças da arte do canal por personagem; vetorizar só o que falta |
 | `biblioteca` | cenários, objetos, efeitos, expressões e movimentos que já existem: **consulte antes de escrever roteiro** |
 | `versao` · `ligar` · `desligar` | utilidades |
+| `manual` | link do Manual do Grok (`/grok`) e do OpenAPI do agente |
+| `analises` · `conferencia <id>` | portal de análises (normal do canal, alertas, vídeos) e conferência do render |
+| `gerentes [-Rodar]` · `papeis` · `contexto [-Json]` | gerentes: relatórios e pendentes; pedir rodada do Gemini (1 a cada 6 h); o que cada papel olha; retrato do painel |
+| `relatorio <qualidade\|estudio> -Arquivo r.json` · `propor <papel> -Arquivo p.json` | entregar relatório como gerente (`{resumo, propostas[], fontes[]}`) ou uma proposta solta: nascem **pendentes** |
+| `validar <id>` | nota de um pilar novo no YouTube (demanda, abertura, curto); não aprova |
+| `moldes [-Quebrar]` | moldes dos virais do radar; `-Quebrar` quebra até 3 outliers novos |
+| `pedidos [-Coletar]` · `tiktok` · `pilares` | pedidos do público, números do TikTok, pilares disponíveis |
 
 Fluxo completo de um episódio:
 `criar` → `roteiro -Escrever` → `conferir` → `aprovar <id> roteiro` → `desenhar` →
@@ -262,6 +269,12 @@ metas e o que cada número quer dizer estão em `docs/ANALISES.md`.
 ## Gerentes do estúdio (consultoria)
 
 O Grok pode **assumir o papel** de Gerente de Qualidade ou de Gerente de Estúdio:
+
+**Pelo CLI (mais simples):** `.\estudio.ps1 papeis` → `.\estudio.ps1 contexto -Json > ctx.json` →
+`.\estudio.ps1 moldes` → escreva `r.json` com `{resumo, propostas[]}` →
+`.\estudio.ps1 relatorio estudio -Arquivo r.json` → `.\estudio.ps1 validar <id>` para cada pilar novo.
+
+**Pela API:**
 
 1. `GET /api/agente/consultoria/papeis`: o foco de cada papel, os tipos de proposta
    (`acao`, `ajuste`, `tema`, `novo_pilar`) e as regras e metas do canal.

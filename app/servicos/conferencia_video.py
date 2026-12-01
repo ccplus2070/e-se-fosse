@@ -202,6 +202,16 @@ def conferir(linha: list[dict[str, Any]], mp4: Path | None = None, mix: Path | N
         try:
             v = medir_video(mp4)
             resultado["video"] = v
+            try:
+                from .montagem import descricao_video
+                d = descricao_video(mp4)
+                if d:
+                    lado = min(d["largura"], d["altura"])
+                    itens.append(_item("resolucao", "Resolução para publicar", lado >= 1080,
+                                       f"{d['largura']}x{d['altura']}", "≥ 1080p (1080x1920)",
+                                       "É o rascunho (720p): produza o final antes de pedir publicação."))
+            except Exception:
+                pass
             itens.append(_item("parado", "Tela parada (vídeo pronto)", v["parado_s"] <= MAX_PARADO_S,
                                v["parado_s"], f"≤ {MAX_PARADO_S} s no total",
                                "Trechos: " + ", ".join(f"{p['inicio']}s" for p in v["parados"][:5])))
