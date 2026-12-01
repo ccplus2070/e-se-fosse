@@ -582,3 +582,11 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
   .medidor { grid-template-columns: 80px minmax(0, 1fr) 64px; }
   .pilula-producao span { max-width: 120px; }
 }
+
+/* Ajustes: cartões da mesma grade com a mesma altura (botão no pé) e abas de um cartão
+   só com a mesma largura. O desenho dos cartões continua o mesmo. */
+.aj-grade { align-items: stretch; }
+.aj-cartao { display: flex; flex-direction: column; height: 100%; }
+.aj-cartao .aj-pe { margin-top: auto; padding-top: 12px; }
+.aj-unico { max-width: 860px; }
+#aj-pc { max-width: none; }

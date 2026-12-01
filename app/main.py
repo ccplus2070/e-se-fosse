@@ -64,6 +64,17 @@ async def _gerentes() -> None:
 
 
 @app.on_event("startup")
+async def _pc_da_noite() -> None:
+    """Servidor 24 h: confere a cada minuto se o PC (ComfyUI) está na rede para desenho e vídeo."""
+    import asyncio
+    import os
+    from .servicos import pc_noturno
+    if not pc_noturno.ativo() or "PYTEST_CURRENT_TEST" in os.environ:
+        return
+    asyncio.get_running_loop().create_task(pc_noturno.laco())
+
+
+@app.on_event("startup")
 def _iniciar() -> None:
     from .servicos import registro
     seguranca.conferir_inicio()      # ESTUDIO_LAN sem token: não sobe
@@ -725,11 +736,20 @@ def pagina_inicial():
     return HTMLResponse(html, headers={"cache-control": "no-store"})
 
 
+def _base(request: Request) -> str:
+    """Endereço por onde o pedido chegou: o público (https, pelo túnel) ou o local."""
+    from . import seguranca
+    nome = seguranca.nome_do_host(request.headers.get("host", ""))
+    if nome and nome in {seguranca.host_agente(), seguranca.host_painel()}:
+        return f"https://{nome}"
+    return "http://127.0.0.1:8810"
+
+
 @app.get("/grok", include_in_schema=False)
-def manual_do_grok():
+def manual_do_grok(request: Request):
     """Manual do Grok num link: instruções completas e a biblioteca da API do agente."""
     from .servicos import integracao
-    return HTMLResponse(integracao.pagina_manual(app.openapi()), headers={"cache-control": "no-store"})
+    return HTMLResponse(integracao.pagina_manual(app.openapi(), _base(request)), headers={"cache-control": "no-store"})
 
 
 @app.get("/grok/versao", include_in_schema=False)
@@ -740,10 +760,10 @@ def versao_do_manual() -> dict:
 
 
 @app.get("/grok.md", include_in_schema=False)
-def manual_em_texto():
+def manual_em_texto(request: Request):
     from fastapi.responses import PlainTextResponse
     from .servicos import integracao
-    return PlainTextResponse(integracao.manual_texto(app.openapi()), media_type="text/markdown; charset=utf-8",
+    return PlainTextResponse(integracao.manual_texto(app.openapi(), _base(request)), media_type="text/markdown; charset=utf-8",
                              headers={"cache-control": "no-store"})
 
 

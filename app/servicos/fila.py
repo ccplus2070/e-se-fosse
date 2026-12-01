@@ -318,7 +318,19 @@ class Fila:
             return
         if not self._espera:
             return
-        t, tarefa = self._espera.pop(0)
+        from . import pc_noturno
+        pronto = next((i for i, (tr, _) in enumerate(self._espera)
+                       if not pc_noturno.precisa_esperar(tr.tipo)), None)
+        if pronto is None:
+            # Tudo o que sobrou precisa do PC (desenho/vídeo): espera ele ligar.
+            # O laço do pc_noturno chama _puxar de novo quando o ComfyUI responder.
+            for tr, _ in self._espera:
+                if not getattr(tr, "_avisou_pc", False):
+                    tr._avisou_pc = True
+                    registro.anotar(f"“{tr.titulo}” espera o PC da noite ligar.", "info", f"#{tr.id}")
+                    self._evento(tr, "trabalho.esperando_pc", f"“{tr.titulo}” espera o PC da noite ligar.")
+            return
+        t, tarefa = self._espera.pop(pronto)
 
         async def _envolver():
             await self.rodar(t, tarefa)

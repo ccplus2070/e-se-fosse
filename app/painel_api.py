@@ -1095,3 +1095,19 @@ def consultoria_ajustes(a: AjustesConsultoria) -> dict:
 def pilares_lista() -> dict:
     from .servicos import pilares
     return {"todos": list(pilares.todos()), "extras": pilares.extras()}
+
+
+# --------------------------------------------------------------------------- #
+# Docker do PC (ComfyUI): está na rede agora?
+# --------------------------------------------------------------------------- #
+
+@rota.get("/pc")
+async def estado_do_pc() -> dict:
+    """No servidor 24 h vem do laço do pc_noturno (a cada minuto); no PC, testa o ComfyUI na hora."""
+    from .servicos import comfyui, pc_noturno
+    e = pc_noturno.estado()
+    if not e["ativo"] or e["online"] is None:
+        no_ar = await asyncio.to_thread(comfyui.no_ar)
+        pc_noturno.marcar(no_ar)
+        e = {**pc_noturno.estado(), "online": no_ar}
+    return e

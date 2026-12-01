@@ -4,6 +4,13 @@ O que mudou no estúdio para o agente, do mais novo para o mais antigo. Toda mel
 afeta o Grok (rotas, comandos, regras de uso ou o prompt) entra aqui e aparece no painel
 em Sistema › Integração e no Manual (/grok).
 
+## 2026-12-01 · Estúdio 24 h e acesso pela internet (em preparação)
+- O estúdio vai rodar 24 h num servidor. Desenho e vídeo esperam o PC da noite ligar (ComfyUI).
+  O estado aparece em `/api/integracao` (`pc_noturno`): trabalho de desenho ou vídeo "na fila" à noite é normal.
+- Haverá um endereço público só para você, que abre apenas `/grok` e `/api/agente/*`. Para ler (GET), dá para
+  mandar `?chave=<chave de leitura>` na URL. Para agir (POST/PUT/PATCH), só com o cabeçalho `X-Estudio-Token`.
+  A chave na URL nunca vale para ações.
+
 ## 2026-12-01 · Um link só e conferência de versão
 - O manual `/grok` traz as instruções completas no topo. Basta este link.
 - `GET /grok/versao` devolve a versão do manual. No começo de cada sessão e uma vez por dia,

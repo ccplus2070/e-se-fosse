@@ -325,7 +325,40 @@ const MENU = [
 ];
 const NOMES_ROTA = Object.fromEntries(MENU.flatMap(([, itens]) => itens.map(([r, n]) => [r, n])));
 
-const GLOBAL = { ativos: 0, trabalho: null, conectado: null, rota: '' };
+const GLOBAL = { ativos: 0, trabalho: null, conectado: null, rota: '', pc: null };
+
+// Docker do PC (ComfyUI): online ou não. Aparece no menu, ao lado de Ajustes, e no topo de Ajustes.
+function etiquetaPC(pequena = true) {
+  const pc = GLOBAL.pc;
+  if (!pc) return '';
+  const on = !!pc.online;
+  const texto = on ? 'PC online' : 'PC offline';
+  const dica = on ? 'Docker do PC (ComfyUI) respondendo' : 'Docker do PC (ComfyUI) sem resposta';
+  return `<span class="tag ${on ? 'verde' : 'vermelha'}" title="${dica}" style="${pequena ? 'margin-left:auto;font-size:11px;padding:1px 8px' : 'display:inline-block;width:110px;text-align:center'}">${texto}</span>`;
+}
+
+async function checarPC() {
+  const d = await api('/pc').catch(() => null);
+  if (!d) return;
+  const antes = GLOBAL.pc && GLOBAL.pc.online;
+  GLOBAL.pc = d;
+  if (antes !== d.online) {
+    montarMenu();
+    const faixa = document.getElementById('aj-pc');
+    if (faixa) faixa.outerHTML = faixaPC();
+  }
+}
+
+function faixaPC() {
+  const pc = GLOBAL.pc;
+  if (!pc) return '<div id="aj-pc"></div>';
+  const quando = pc.ultima_checagem ? new Date(pc.ultima_checagem).toLocaleTimeString('pt-BR') : '—';
+  return `<section class="cartao" id="aj-pc" style="margin-bottom:16px">
+    <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">${etiquetaPC(false)}
+      <b>Docker do PC (ComfyUI)</b><span class="dica">${esc(pc.comfyui || '')} · conferido às ${quando}</span></div>
+    <p class="dica" style="margin:6px 0 0">${esc(pc.explicacao || '')}${pc.ativo && !pc.online ? ' Desenho e vídeo ficam na fila até o PC ligar.' : ''}</p>
+  </section>`;
+}
 
 function montarMenu() {
   $('#menu').innerHTML = MENU.map(([grupo, itens]) => `
@@ -334,6 +367,7 @@ function montarMenu() {
       <a class="menu-item" href="#/${rota}"${rota === GLOBAL.rota ? ' aria-current="page"' : ''}>
         ${ic(icone)}<span>${nome}</span>
         ${rota === 'monitor' && GLOBAL.ativos ? '<span class="vivo" title="Produzindo agora"></span>' : ''}
+        ${rota === 'ajustes' ? etiquetaPC() : ''}
       </a>`).join('')}`).join('');
   $('#migalha').innerHTML = `Estúdio <span aria-hidden="true">/</span> <b>${esc(NOMES_ROTA[GLOBAL.rota] || '')}</b>`;
 }
@@ -341,6 +375,9 @@ function montarMenu() {
 let relogiosTela = [];
 function relogio(fn, ms) { relogiosTela.push(setInterval(fn, ms)); }
 function pararRelogios() { relogiosTela.forEach(clearInterval); relogiosTela = []; }
+
+checarPC();
+setInterval(checarPC, 60000);
 
 async function batimento() {
   const srv = $('#servidor');
@@ -2158,7 +2195,9 @@ async function telaAjustes() {
       ${[['provedores', 'Provedores', 'pulso'], ['canal', 'Canal e agenda', 'calendario'], ['chaves', 'Chaves', 'engrenagem'], ['producao', 'Produção', 'claquete'], ['diagnostico', 'Diagnóstico', 'info']]
         .map(([k, n, i]) => `<button role="tab" data-aba-aj="${k}" aria-selected="${AJUSTES.aba === k}">${ic(i, 'p')}${n}</button>`).join('')}
     </div>
+    ${faixaPC()}
     <div id="aj-corpo"><p class="carregando">Testando o que está funcionando…</p></div>`;
+  checarPC();
   $('.abas', tela).onclick = (e) => {
     const b = e.target.closest('[data-aba-aj]');
     if (!b) return;
@@ -2184,7 +2223,7 @@ function desenharAjustes() {
     const grupo = (chave, g, extra = '') => {
       const atual = g.itens.find((i) => i.id === g.escolhido);
       const reserva = g.itens.find((i) => i.id === 'reserva');
-      return `<section class="cartao">
+      return `<section class="cartao aj-cartao">
         <div class="cartao-topo"><div><h2>${esc(g.titulo)}</h2><p>${g.itens.filter((i) => i.usavel).length} opção(ões) disponível(eis)</p></div>
           ${atual && !atual.usavel ? '<span class="tag vermelha">o escolhido não está disponível</span>' : ''}</div>
         <div class="lista">${g.itens.filter((i) => i.id !== 'reserva').map((i) => `
@@ -2194,7 +2233,7 @@ function desenharAjustes() {
           </label>`).join('')}</div>
         ${reserva ? `<p class="dica">Reserva automática: ${esc(reserva.detalhe)}</p>` : ''}
         ${extra}
-        <div style="margin-top:12px">${salvarAj(chave)}</div>
+        <div class="aj-pe">${salvarAj(chave)}</div>
       </section>`;
     };
     const extraRoteiro = `
@@ -2206,7 +2245,7 @@ function desenharAjustes() {
       </div>`;
     corpo.innerHTML = `
       ${diag.problemas ? alerta('erro', 'alerta', `<b>${diag.problemas} provedor(es) escolhido(s) não está(ão) disponível(eis).</b> O estúdio usa a reserva automática enquanto isso.`) : ''}
-      <div class="grade grade-3" style="align-items:start">
+      <div class="grade grade-3 aj-grade">
         ${grupo('roteiro', diag.grupos.roteiro, extraRoteiro)}
         ${grupo('voz', diag.grupos.voz)}
         ${grupo('imagem', diag.grupos.imagem)}
@@ -2217,7 +2256,7 @@ function desenharAjustes() {
   if (AJUSTES.aba === 'canal') {
     const c = cfg.canal;
     const dias = [['seg', 'Seg'], ['ter', 'Ter'], ['qua', 'Qua'], ['qui', 'Qui'], ['sex', 'Sex'], ['sab', 'Sáb'], ['dom', 'Dom']];
-    corpo.innerHTML = `<section class="cartao" style="max-width:720px">
+    corpo.innerHTML = `<section class="cartao aj-unico">
       <h2 style="margin-bottom:14px">Canal e agenda</h2>
       <div class="linha-campos">
         <div class="campo"><label for="c-nome">Nome do canal</label><input id="c-nome" value="${esc(c.nome)}"></div>
@@ -2248,7 +2287,7 @@ function desenharAjustes() {
       <div class="corpo" style="min-width:220px"><strong>${rotulo} ${seg[nome] ? '<span class="estado ok" style="margin-left:6px">guardada</span>' : '<span class="estado falta" style="margin-left:6px">não configurada</span>'}</strong><span class="dica" style="white-space:normal">${dica}</span></div>
       <div class="acoes" style="flex:1;min-width:240px;flex-wrap:nowrap"><input id="k-${nome}" type="password" placeholder="${seg[nome] ? '•••••••• (trocar)' : 'colar a chave'}" autocomplete="off">
       <button class="btn p" data-acao="guardar-chave" data-nome="${nome}">Guardar</button></div></div>`;
-    corpo.innerHTML = `<section class="cartao" style="max-width:860px">
+    corpo.innerHTML = `<section class="cartao aj-unico">
       <div class="cartao-topo"><div><h2>Chaves de API</h2><p>Ficam no cofre do Windows (serviço <code>e-se-fosse</code>), nunca em arquivo. Depois de formatar o PC, é preciso guardar de novo.</p></div></div>
       <div class="lista">
         ${chave('gemini', 'Google Gemini', 'Faz desenhos e roteiros. Precisa de cobrança ativa no AI Studio.')}
@@ -2262,7 +2301,7 @@ function desenharAjustes() {
   }
 
   if (AJUSTES.aba === 'producao') {
-    corpo.innerHTML = `<section class="cartao" style="max-width:760px">
+    corpo.innerHTML = `<section class="cartao aj-unico">
       <h2 style="margin-bottom:14px">Produção</h2>
       <div style="margin-bottom:16px">${interruptor('p-fala', 'Voltar ao modo antigo: um desenho novo a cada fala', cfg.imagem.voltar_desenho_por_fala === true)}
         <p class="dica" style="margin:6px 0 0">Desligado (recomendado, regra 18): o Desenhista faz 1 desenho por personagem por cena, juntando a transformação do roteiro com a ação mais forte; as outras ações viram movimento. Ligado, cada fala ganha um desenho próprio: o personagem “pisca” entre falas e o custo de arte multiplica.</p></div>
@@ -2295,9 +2334,9 @@ function desenharAjustes() {
   }
 
   // ---------------------------------------------------------------- diagnóstico
-  const lista = (g) => `<section class="cartao"><h2 style="margin-bottom:10px">${esc(g.titulo)}</h2>
+  const lista = (g) => `<section class="cartao aj-cartao"><h2 style="margin-bottom:10px">${esc(g.titulo)}</h2>
     <div class="lista">${g.itens.map((i) => `<div class="lista-item"><div class="corpo"><strong>${esc(i.nome)}</strong><span class="dica" style="white-space:normal">${esc(i.detalhe)}</span></div>${SELO[i.estado] || ''}</div>`).join('')}</div></section>`;
-  corpo.innerHTML = `<div class="grade grade-2" style="align-items:start">${lista(diag.grupos.producao)}${diag.grupos.custos ? lista(diag.grupos.custos) : ''}${lista(diag.grupos.youtube)}</div>`;
+  corpo.innerHTML = `<div class="grade grade-2 aj-grade">${lista(diag.grupos.producao)}${diag.grupos.custos ? lista(diag.grupos.custos) : ''}${lista(diag.grupos.youtube)}</div>`;
 }
 
 ACOES['salvar-ajuste'] = async (b) => {
