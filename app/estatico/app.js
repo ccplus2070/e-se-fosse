@@ -1035,7 +1035,7 @@ async function carregarAprovacoes(eid) {
               ? `${esc(c.estado)} por ${esc(c.por || '?')}${c.nota ? ` · “${esc(c.nota)}”` : ''}`
               : esc(c.motivo || (c.quem_pode === 'julio' ? 'só o Julio aprova' : 'você ou o Grok Bot'))}</span></div>
           <span class="tag ${COR_CP[c.estado] || ''}">${esc(c.estado)}</span>
-          ${c.etapa === 'roteiro' && c.estado === 'reprovado' ? `<button class="btn p primario" data-acao="escrever-roteiro">${ic('girar', 'p')}Refazer roteiro</button>` : ''}
+          ${c.etapa === 'roteiro' && c.estado === 'reprovado' ? botaoRefazer() : ''}
           ${c.estado !== 'aprovado' ? `<button class="btn p" data-acao="cp-decidir" data-etapa="${c.etapa}" data-aprovar="1" ${c.estado === 'bloqueado' ? 'disabled' : ''}>${ic('check', 'p')}Aprovar</button>` : ''}
           <button class="btn p fantasma" data-acao="cp-decidir" data-etapa="${c.etapa}" data-aprovar="0">Reprovar</button>
         </div>`).join('')}</div>`;
@@ -1114,13 +1114,40 @@ ACOES['escrever-roteiro'] = async (b) => {
     pedido = await pedirToken('Refazer roteiro', `O que mudar? Vai para a IA (vazio = usa o motivo da reprovação). O roteiro atual e as correções de direção serão trocados.${pronto ? ' O vídeo pronto só muda quando você produzir de novo.' : ''}`, { senha: false, permitirVazio: true });
     if (pedido === null) return;
   }
-  const r = await ocupado(b, () => api(`/episodios/${GAVETA.id}/roteiro`, { metodo: 'POST', corpo: { pedido } }), 'a IA está escrevendo…');
+  const eid = GAVETA.id;
+  const r = await ocupado(b, () => api(`/episodios/${eid}/roteiro`, { metodo: 'POST', corpo: { pedido } }), 'mandando para a IA…');
   if (!r) return;
-  avisar(r.novos_personagens?.length ? `Roteiro pronto, com personagem novo: ${r.novos_personagens.join(', ')}.` : 'Roteiro pronto. Revise a direção.', 'bom');
-  GAVETA.dados = await api(`/episodios/${GAVETA.id}`);
-  GAVETA.aba = 'direcao';
-  desenharGavetaEpisodio();
+  avisar('A IA está escrevendo o roteiro. Pode sair desta tela: aviso quando terminar.', 'bom');
+  vigiarRoteiro(eid);
+  if (GAVETA.tipo === 'episodio' && GAVETA.id === eid) {
+    GAVETA.dados = await api(`/episodios/${eid}`);
+    desenharGavetaEpisodio();
+  }
 };
+
+function botaoRefazer(cls = 'btn p primario') {
+  const rodando = GAVETA.dados?.roteiro_tarefa?.estado === 'rodando';
+  if (rodando) { vigiarRoteiro(GAVETA.id); return `<button class="${cls}" disabled>${ic('girar', 'p')}A IA está escrevendo…</button>`; }
+  return `<button class="${cls}" data-acao="escrever-roteiro">${ic('girar', 'p')}Refazer roteiro</button>`;
+}
+
+// Acompanha a escrita do roteiro em segundo plano, mesmo com a gaveta fechada ou em outra tela.
+const VIGIAS_ROTEIRO = new Set();
+function vigiarRoteiro(eid) {
+  if (VIGIAS_ROTEIRO.has(eid)) return;
+  VIGIAS_ROTEIRO.add(eid);
+  const relogio = setInterval(async () => {
+    let d;
+    try { d = await api(`/episodios/${eid}`); } catch { return; }
+    const t = d.roteiro_tarefa || {};
+    if (t.estado === 'rodando') return;
+    clearInterval(relogio);
+    VIGIAS_ROTEIRO.delete(eid);
+    if (t.estado === 'pronto') avisar(`Roteiro pronto: “${d.titulo}”. Revise a direção.`, 'bom');
+    else if (t.estado === 'falhou') avisar(`O roteiro de “${d.titulo}” falhou: ${t.erro || 'erro'}`, 'erro');
+    if (GAVETA.tipo === 'episodio' && GAVETA.id === eid) { GAVETA.dados = d; desenharGavetaEpisodio(); }
+  }, 4000);
+}
 
 // ------------------------------------------------------------------ roteiro
 async function abaRoteiro(corpo, d) {
@@ -1134,7 +1161,7 @@ async function abaRoteiro(corpo, d) {
       <div><h2>${esc(r.titulo)}</h2>${r.titulo_feed ? `<p>No feed: “${esc(r.titulo_feed)}”</p>` : ''}</div>
       <div class="acoes">
         <span class="tag ${d.roteiro_origem === 'revisado' ? 'amarela' : 'verde'}">${d.roteiro_origem === 'revisado' ? 'aguardando produção' : 'usado no vídeo'}</span>
-        <button class="btn p" data-acao="escrever-roteiro">${ic('girar', 'p')}Refazer roteiro</button>
+        ${botaoRefazer('btn p')}
       </div>
     </div>
     ${htmlDebate(d.debate_roteiro)}

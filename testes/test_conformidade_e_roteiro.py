@@ -239,9 +239,14 @@ def test_painel_mostra_erro_do_roteiro_e_registra_sem_detalhe_do_provedor(client
     monkeypatch.setattr(roteirista, "escrever", falhar)
     eid = _novo(cliente)
     resposta = cliente.post(f"/api/episodios/{eid}/roteiro")
-    assert resposta.status_code == 502
-    assert resposta.json()["erro"]["codigo"] == "ROTEIRO_REPROVADO"
-    assert "detalhe interno" not in resposta.text
+    assert resposta.status_code == 202                       # roda em segundo plano
+    for _ in range(50):
+        t = cliente.get(f"/api/episodios/{eid}").json()["roteiro_tarefa"]
+        if t["estado"] != "rodando":
+            break
+        time.sleep(0.1)
+    assert t["estado"] == "falhou"
+    assert "detalhe interno" not in str(t)
     eventos = cliente.get("/api/agente/eventos?tipos=episodio.roteiro_falhou").json()["eventos"]
     assert eventos[-1]["episodio_id"] == eid
     assert eventos[-1]["dados"]["codigo"] == "ROTEIRO_REPROVADO"
