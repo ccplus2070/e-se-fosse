@@ -438,6 +438,13 @@ class PedidoRoteiro(BaseModel):
     pedido: str = ""
 
 
+@app.get("/api/episodios/{eid}/mesa")
+def mesa_das_ias(eid: int) -> dict:
+    """A conversa das IAs sobre o roteiro e a direção (gravada a cada fala: serve ao vivo)."""
+    from .servicos import debate_roteiro
+    return debate_roteiro.ler(eid) or {"mensagens": [], "ao_vivo": False}
+
+
 @app.post("/api/episodios/{eid}/roteiro", status_code=202)
 async def escrever_roteiro(eid: int, corpo: PedidoRoteiro | None = None) -> dict:
     """Escreve (ou refaz) o roteiro EM SEGUNDO PLANO: pode sair da tela que continua.

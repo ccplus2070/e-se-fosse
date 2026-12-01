@@ -19,7 +19,7 @@ def test_revisor_e_a_outra_ia(monkeypatch):
 
 
 def test_debate_reescreve_quando_nota_baixa(monkeypatch):
-    monkeypatch.setattr(roteirista.config, "carregar", lambda: {"roteiro": {"provedor": "gemini", "revisor": "auto"}})
+    monkeypatch.setattr(roteirista.config, "carregar", lambda: {"roteiro": {"provedor": "gemini", "revisor": "auto", "mesa_direcao": False}})
     monkeypatch.setattr(dr, "revisores_para", lambda prov: ["api"])
     notas = iter([4, 8])
 
@@ -38,7 +38,7 @@ def test_debate_reescreve_quando_nota_baixa(monkeypatch):
     assert r["titulo"] == "v2"
     d = r["_debate"]
     assert d["autor"] == "Gemini" and d["revisor"] == "Claude" and d["nota_final"] == 8
-    assert [m["quem"] for m in d["mensagens"]] == ["Gemini", "Claude", "Gemini", "Claude", "Estúdio"]
+    assert [m["quem"] for m in d["mensagens"]] == ["Gemini", "Claude", "Gemini", "Claude", "Estúdio", "Estúdio"]
 
 
 def test_revisor_fora_do_ar_nao_trava(monkeypatch):

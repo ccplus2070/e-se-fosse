@@ -227,6 +227,8 @@ async def escrever_roteiro(eid: int, pedido: str = "") -> dict[str, Any]:
     pedido = (pedido or pedido_de_correcao(eid)).strip()[:500]
     tema, _aviso = producao.limpar_tema(ep["tema"] or ep["titulo"])
     personagens = producao._elenco()
+    from . import debate_roteiro as _dr
+    _dr.EPISODIO.set(eid)                       # a conversa das IAs aparece ao vivo no painel
     try:
         roteiro = await roteirista.escrever(tema, personagens, pilar=ep["pilar"] or "Escola", cenas=5,
                                             tipo="short", anteriores=producao._anteriores(eid, tema),

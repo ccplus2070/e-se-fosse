@@ -617,3 +617,21 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
 .banner-producao .bp-aviso { margin: 0 0 6px; }
 .banner-producao .bp-link { display: inline-block; margin-top: 6px; font-size: 12.5px; }
 @media (max-width: 640px) { .banner-producao { right: 10px; bottom: 10px; } }
+
+/* Mesa das IAs: conversa ao vivo num painel lateral */
+.mesa-ias {
+  position: fixed; top: 0; right: 0; bottom: 0; z-index: 70; width: 430px; max-width: 100vw;
+  background: var(--superficie); border-left: 1px solid var(--borda); box-shadow: var(--sombra-1);
+  display: flex; flex-direction: column; text-align: left;
+}
+.mesa-ias .mesa-topo { display: flex; align-items: flex-start; gap: 10px; padding: 14px 16px 8px; }
+.mesa-ias .mesa-topo > div { display: flex; flex-direction: column; flex: 1; }
+.mesa-ias .mesa-quem { display: flex; gap: 6px; flex-wrap: wrap; padding: 0 16px 10px; border-bottom: 1px solid var(--borda); }
+.mesa-ias .mesa-corpo { flex: 1; overflow-y: auto; padding: 8px 16px 20px; }
+.mesa-ias .mesa-fase { margin: 14px 0 6px; font-size: 11px; text-transform: uppercase; letter-spacing: .05em; color: var(--texto-2); border-bottom: 1px dashed var(--borda); }
+.mesa-ias .mesa-msg { display: flex; gap: 10px; align-items: flex-start; margin: 10px 0; }
+.mesa-ias .mesa-bolha { flex: 1; min-width: 0; }
+.mesa-ias .mesa-bolha ul { margin: 4px 0 0 18px; padding: 0; }
+.mesa-ias .mesa-msg.sistema .mesa-bolha { background: var(--fundo, rgba(0,0,0,.03)); border-radius: 10px; padding: 6px 10px; font-size: 12.5px; }
+.banner-producao .bp-pe { display: flex; gap: 10px; align-items: center; margin-top: 6px; }
+@media (max-width: 640px) { .mesa-ias { width: 100vw; } }
