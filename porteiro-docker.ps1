@@ -1,4 +1,4 @@
-<#
+﻿<#
 Porteiro do Docker do PC: liga o ComfyUI e o ouvido só quando o estúdio (.24) precisa,
 e desliga depois de um tempo sem trabalho. Assim a placa de vídeo e ~12 GB de RAM ficam
 livres quando nada está sendo produzido.
