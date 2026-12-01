@@ -68,7 +68,19 @@ function Get-Token {
 function Test-Estudio {
     $c = New-Object System.Net.Http.HttpClient
     $c.Timeout = [TimeSpan]::FromSeconds(3)
-    try { return $c.GetAsync("$BASE/api/estado").Result.IsSuccessStatusCode } catch { return $false } finally { $c.Dispose() }
+    # /saude não tem dado nenhum e não pede token; servidor antigo sem /saude: 401/403 também é "no ar"
+    try {
+        $r = $null
+        try { $r = $c.GetAsync("$BASE/saude").Result } catch { $r = $null }
+        if ($null -eq $r) { return $false }
+        $s = [int]$r.StatusCode
+        if ($s -eq 404) {
+            try { $r = $c.GetAsync("$BASE/api/estado").Result } catch { $r = $null }
+            if ($null -eq $r) { return $false }
+            $s = [int]$r.StatusCode
+        }
+        return ($s -lt 400 -or $s -eq 401 -or $s -eq 403)
+    } finally { $c.Dispose() }
 }
 
 function Open-Tunel {

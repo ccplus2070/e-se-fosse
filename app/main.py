@@ -33,10 +33,13 @@ async def _atividade_do_agente(pedido, seguir):
     inicio = _t.perf_counter()
     resposta = await seguir(pedido)
     caminho = pedido.url.path
-    if caminho.startswith("/api/agente") or (caminho.startswith("/api/")
+    from .servicos import atividade_agente
+    # No servidor o painel do Julio também usa o token (rede): tela aberta no navegador fora de
+    # /api/agente é o Julio, não o Grok, e não entra no console.
+    do_navegador = atividade_agente.origem_do(pedido.headers.get("user-agent", "")) == "navegador"
+    if caminho.startswith("/api/agente") or (caminho.startswith("/api/") and not do_navegador
                                              and getattr(pedido.state, "papel", "") == "agente"):
         try:
-            from .servicos import atividade_agente
             rota = getattr(pedido.scope.get("route"), "path", "") or ""
             atividade_agente.registrar(
                 pedido.method, caminho, resposta.status_code, int((_t.perf_counter() - inicio) * 1000),
@@ -737,12 +740,21 @@ def pagina_inicial():
 
 
 def _base(request: Request) -> str:
-    """Endereço por onde o pedido chegou: o público (https, pelo túnel) ou o local."""
+    """Endereço por onde o pedido chegou: o público (https, pelo túnel), o da rede (Tailscale) ou o local."""
     from . import seguranca
-    nome = seguranca.nome_do_host(request.headers.get("host", ""))
+    host = (request.headers.get("host") or "").strip()
+    nome = seguranca.nome_do_host(host)
     if nome and nome in {seguranca.host_agente(), seguranca.host_painel()}:
         return f"https://{nome}"
+    if nome and nome not in seguranca.HOSTS_LOCAIS and nome in seguranca.hosts_permitidos():
+        return f"http://{host}"
     return "http://127.0.0.1:8810"
+
+
+@app.get("/saude", include_in_schema=False)
+def saude() -> dict:
+    """Para o Docker e o estudio.ps1 saberem se o estúdio está no ar. Sem nenhum dado."""
+    return {"ok": True}
 
 
 @app.get("/grok", include_in_schema=False)
@@ -795,6 +807,31 @@ def integracao_estado() -> dict:
                     "manual": "/grok", "openapi": "/api/agente/openapi.json"},
             "prompt": integracao.prompt_do_grok(), "novidades": integracao.novidades(),
             "versao": integracao.versao(app.openapi())}
+
+
+def _so_painel(request: Request) -> None:
+    """Credenciais do Grok: só o Julio (painel). O agente nunca vê nem troca."""
+    if getattr(request.state, "papel", "") == "agente":
+        raise ErroEstudio(403, "CREDENCIAL_SO_JULIO", "Só o Julio vê e troca as credenciais do Grok.",
+                          "Peça ao Julio, no painel (Integração).")
+
+
+@app.get("/api/integracao/credenciais", include_in_schema=False)
+def ver_credenciais(request: Request, mostrar: bool = False) -> dict:
+    _so_painel(request)
+    from .servicos import credenciais_agente
+    return credenciais_agente.estado(mostrar)
+
+
+@app.post("/api/integracao/credenciais/{campo}/gerar", include_in_schema=False)
+def gerar_credencial(campo: str, request: Request) -> dict:
+    _so_painel(request)
+    from .servicos import credenciais_agente, eventos
+    if campo not in credenciais_agente.CAMPOS:
+        raise HTTPException(404, "Use token ou leitura.")
+    r = credenciais_agente.gerar(campo)
+    eventos.publicar("grok.credencial", f"Credencial do Grok gerada de novo ({campo}); a antiga parou de valer.", "aviso")
+    return {"ok": True, **r}
 
 
 @app.get("/api/integracao/console", include_in_schema=False)

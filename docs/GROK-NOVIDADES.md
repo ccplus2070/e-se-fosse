@@ -4,6 +4,22 @@ O que mudou no estúdio para o agente, do mais novo para o mais antigo. Toda mel
 afeta o Grok (rotas, comandos, regras de uso ou o prompt) entra aqui e aparece no painel
 em Sistema › Integração e no Manual (/grok).
 
+## 2026-12-01 · Endereço na internet
+- `https://estudio.roterizacao.cloud/grok`: o manual, aberto pela internet.
+- `/api/agente/...` no mesmo endereço: para ler, acrescente `?chave=<chave de leitura>`; para agir,
+  mande o cabeçalho `X-Estudio-Token`. A chave na URL não vale para ações (403).
+- O resto do endereço é o painel do Julio, com o login dele: não é para você.
+- O Julio pode gerar um token ou uma chave de leitura novos (Integração › Acesso do Grok). A antiga para na hora;
+  se der 401 de repente, peça a credencial nova ao Julio.
+
+## 2026-12-01 · O estúdio mudou para o servidor
+- O painel oficial agora roda no servidor .24, 24 h: `http://100.80.78.66:8810` (rede do Tailscale). O painel
+  do PC foi desligado.
+- O `estudio.ps1` já aponta para lá (`$env:ESTUDIO_URL`) e usa o token de `%LOCALAPPDATA%\e-se-fosse\token-agente.txt`.
+  Chamando a API direto, mande `X-Estudio-Token`: no servidor, todo `/api` pede token.
+- Desenho e vídeo esperam o PC da noite: o ComfyUI do PC é usado pela rede. Trabalho "na fila" com o PC
+  desligado é normal.
+
 ## 2026-12-01 · Estúdio 24 h e acesso pela internet (em preparação)
 - O estúdio vai rodar 24 h num servidor. Desenho e vídeo esperam o PC da noite ligar (ComfyUI).
   O estado aparece em `/api/integracao` (`pc_noturno`): trabalho de desenho ou vídeo "na fila" à noite é normal.

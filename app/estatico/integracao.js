@@ -43,6 +43,8 @@ export async function telaIntegracao(ctx) {
       ${linha(sim(!e.grok.token_exigido, e.grok.token_exigido ? 'pede token' : 'sem token'), e.grok.token_exigido ? 'O agente precisa mandar o cabeçalho X-Estudio-Token.' : 'O painel aceita o agente sem token (só neste PC).')}
     </section>
 
+    <section class="cartao secao" id="credenciais-grok">${htmlCredenciais(null, esc, ic)}</section>
+
     <section class="cartao secao">
       <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
         <h2 style="margin:0">Console do Grok</h2><span id="cg-estado"></span></div>
@@ -108,7 +110,31 @@ export async function telaIntegracao(ctx) {
 
   await iniciarConsole(api, esc);
 
+  const cartaoCred = async (mostrar) => {
+    const c = await api(`/integracao/credenciais?mostrar=${mostrar ? 1 : 0}`);
+    document.getElementById('credenciais-grok').innerHTML = htmlCredenciais(c, esc, ic, mostrar);
+  };
+
   tela.onclick = async (ev) => {
+    const cr = ev.target.closest('[data-cred]');
+    if (cr) {
+      try {
+        const acao = cr.dataset.cred;
+        if (acao === 'mostrar') await cartaoCred(true);
+        else if (acao === 'ocultar') await cartaoCred(false);
+        else if (acao === 'gerar-leitura' || acao === 'gerar-token') {
+          const campo = acao === 'gerar-token' ? 'token' : 'leitura';
+          const aviso = campo === 'token'
+            ? 'Gerar um TOKEN novo para o Grok? O atual para de funcionar na hora: atualize o token-agente.txt do PC e o que o Grok usa.'
+            : 'Gerar uma CHAVE DE LEITURA nova? Links com a chave antiga param de funcionar na hora.';
+          if (!window.confirm(aviso)) return;
+          await api(`/integracao/credenciais/${campo}/gerar`, { metodo: 'POST' });
+          ctx.avisar(campo === 'token' ? 'Token novo gerado. Copie e atualize o Grok.' : 'Chave de leitura nova gerada.', 'bom');
+          await cartaoCred(true);
+        }
+      } catch (e) { ctx.avisar(e.message, 'erro'); }
+      return;
+    }
     const cg = ev.target.closest('[data-cg]');
     if (cg) { await acaoConsole(cg.dataset.cg, api, esc); return; }
     const per = ev.target.closest('[data-periodo]');
@@ -244,4 +270,30 @@ async function acaoConsole(acao, api, esc) {
     botaoAntigas(esc);
     caixa.scrollTop = caixa.scrollHeight - altura;           // mantém a posição de leitura
   }
+}
+
+
+// ----------------------------------------------------------------- credenciais do Grok (só o Julio)
+function htmlCredenciais(c, esc, ic, mostrar = false) {
+  const titulo = `<h2>Acesso do Grok</h2>
+    <p class="dica">Endereço, chave de leitura e token que o Grok usa. Só você vê e troca isto: o Grok não tem acesso a esta parte.</p>`;
+  if (!c) {
+    return `${titulo}<div style="margin-top:8px"><button class="btn p" data-cred="mostrar">${ic('externo', 'p')}Mostrar credenciais</button></div>`;
+  }
+  const copiar = (v, rotulo = 'Copiar') => v ? `<button class="btn p" data-copiar="${esc(v)}">${ic('copiar', 'p')}${rotulo}</button>` : '';
+  const linha = (rotulo, conteudo, extra = '') => `<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:8px 0">
+      <span class="tag roxa" style="display:inline-block;width:150px;text-align:center">${rotulo}</span>${conteudo}${extra}</div>`;
+  const origem = (x) => x.definido ? `<span class="dica">${x.origem === 'painel' ? `gerado no painel${x.gerado_em ? ' em ' + new Date(x.gerado_em).toLocaleString('pt-BR') : ''}` : 'do .env do servidor'}</span>` : '<span class="dica">não definido</span>';
+  return `${titulo}
+    ${linha('manual (internet)', c.endereco ? `<code>${esc(c.manual)}</code>` : '<span class="dica">sem endereço público configurado</span>', copiar(c.endereco ? c.manual : ''))}
+    ${linha('manual (Tailscale)', `<code>${esc(c.rede_tailscale)}</code>`, copiar(c.rede_tailscale))}
+    ${linha('chave de leitura', `<code>${esc(c.leitura.valor || '—')}</code>`, `${mostrar ? copiar(c.leitura.valor) : ''}${origem(c.leitura)}`)}
+    ${c.exemplo_leitura && mostrar ? linha('exemplo de leitura', `<code style="word-break:break-all">${esc(c.exemplo_leitura)}</code>`, copiar(c.exemplo_leitura)) : ''}
+    ${linha('token (ações)', `<code>${esc(c.token.valor || '—')}</code>`, `${mostrar ? copiar(c.token.valor) : ''}${origem(c.token)}`)}
+    <p class="dica" style="margin:6px 0">Para ler, o Grok põe <code>?chave=</code> na URL. Para agir, manda o token no cabeçalho <code>X-Estudio-Token</code>. No PC, o token fica em <code>%LOCALAPPDATA%\\e-se-fosse\\token-agente.txt</code>.</p>
+    <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:10px">
+      ${mostrar ? `<button class="btn p" data-cred="ocultar">Ocultar</button>` : `<button class="btn p" data-cred="mostrar">Mostrar</button>`}
+      <button class="btn p" data-cred="gerar-leitura">Gerar nova chave de leitura</button>
+      <button class="btn p" data-cred="gerar-token">Gerar novo token do Grok</button>
+    </div>`;
 }

@@ -28,6 +28,9 @@ Endereços públicos (servidor 24 h, pelo túnel da Cloudflare):
   ESTUDIO_HOST_PAINEL   nome público do painel do Julio (ex.: estudio.roterizacao.cloud),
                         atrás do Cloudflare Access: o login é conferido pela assinatura
                         (app/acesso_cloudflare.py). Quem passa vira "painel".
+                        Pode ser o MESMO nome do Grok: aí /grok e /api/agente seguem as
+                        regras do Grok (no Access, esses caminhos ficam em "Bypass") e o
+                        resto pede o login.
 
 Limite honesto: o Grok Bot roda comandos no PC do Julio. A separação dos
 tokens é regra de conduta + trilha de auditoria (docs/GROKBOT.md), não uma
@@ -56,8 +59,17 @@ def _env(nome: str) -> str:
     return (os.environ.get(nome) or "").strip()
 
 
+def _credencial(campo: str, variavel: str) -> str:
+    """Token gerado pelo painel (segredos/tokens-agente.json) ou, sem ele, o do .env."""
+    try:
+        from .servicos import credenciais_agente
+        return credenciais_agente.valor(campo)
+    except Exception:
+        return _env(variavel)
+
+
 def token_agente() -> str:
-    return _env("ESTUDIO_TOKEN")
+    return _credencial("token", "ESTUDIO_TOKEN")
 
 
 def token_humano() -> str:
@@ -69,7 +81,7 @@ def modo_lan() -> bool:
 
 
 def token_leitura() -> str:
-    return _env("ESTUDIO_TOKEN_LEITURA")
+    return _credencial("leitura", "ESTUDIO_TOKEN_LEITURA")
 
 
 def host_agente() -> str:
@@ -110,8 +122,6 @@ def conferir_inicio() -> None:
             raise ConfiguracaoInsegura(
                 "ESTUDIO_HOST_PAINEL põe o painel na internet: defina ESTUDIO_CF_EQUIPE, ESTUDIO_CF_AUD "
                 "e ESTUDIO_EMAILS_ACESSO (login do Cloudflare Access).")
-        if host_painel() == host_agente():
-            raise ConfiguracaoInsegura("O painel e o Grok precisam de endereços diferentes.")
     if token_humano() and token_humano() == token_agente():
         raise ConfiguracaoInsegura(
             "ESTUDIO_TOKEN_HUMANO não pode ser igual a ESTUDIO_TOKEN: o humano aprova o que "
@@ -150,9 +160,12 @@ async def middleware(pedido, seguir):
     api = caminho.startswith("/api") or caminho == "/openapi.json"
     agente_rota = caminho.startswith("/api/agente")
 
-    # Endereço público do Grok: só o manual e a API do agente, nada do painel.
-    if host_agente() and nome == host_agente():
-        if not _ROTAS_DO_AGENTE.match(caminho):
+    # Endereço público do Grok: só o manual e a API do agente. Se o painel usa o MESMO
+    # endereço (estudio.roterizacao.cloud), o caminho decide: /grok e /api/agente são do
+    # Grok (token); o resto é do painel (login do Access).
+    rota_do_grok = bool(_ROTAS_DO_AGENTE.match(caminho))
+    if host_agente() and nome == host_agente() and (rota_do_grok or nome != host_painel()):
+        if not rota_do_grok:
             return resposta(404, "NAO_EXISTE_AQUI", "Por este endereço só abrem /grok e /api/agente.",
                             "Leia o manual em /grok.")
         if agente_rota and metodo in LEITURA and token_leitura() and confere(
@@ -164,7 +177,7 @@ async def middleware(pedido, seguir):
                             "Para agir, mande o token no cabeçalho X-Estudio-Token.")
 
     # Endereço público do painel: só com o login do Cloudflare Access conferido.
-    if host_painel() and nome == host_painel():
+    if host_painel() and nome == host_painel() and not (rota_do_grok and nome == host_agente()):
         from .acesso_cloudflare import email_do_login
         jwt_cf = pedido.headers.get("cf-access-jwt-assertion") or pedido.cookies.get("CF_Authorization")
         if not email_do_login(jwt_cf):
