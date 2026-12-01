@@ -60,7 +60,7 @@ PISTAS_SEXO = {
 }
 
 PISTAS_IDADE = {
-    "crianca": ["criança", "crianca", "menino", "menina", "bebê", "bebe", "aluno pequeno"],
+    "crianca": ["criança", "crianca", "menino", "menina", "garoto", "garota", "guri", "guria", "bebê", "bebe", "aluno pequeno"],
     "idoso": ["velho", "idoso", "vovó", "vovo", "vovô", "senhor", "senhora", "aposentado", "rabugento"],
     "adulto": ["professor", "professora", "pai", "mãe", "mae", "tia", "tio", "fiscal",
                "policial", "dono", "chefe", "vizinho", "motorista"],
@@ -133,14 +133,23 @@ def _normalizar(texto: str) -> str:
 
 
 def _achou(texto: str, pistas: list[str]) -> bool:
+    """Pedaço de palavra vale (pistas como "hiperativ" e "pregui" são começos de palavra)."""
     alvo = _normalizar(texto)
     return any(_normalizar(p) in alvo for p in pistas)
+
+
+def _achou_palavra(texto: str, pistas: list[str]) -> bool:
+    """Palavra inteira (com plural): "tia" não pode casar dentro de "simpatia"."""
+    alvo = _normalizar(texto)
+    return any(re.search(rf"(?<![a-z]){re.escape(_normalizar(p))}s?(?![a-z])", alvo) for p in pistas)
 
 
 def escolher_perfil(personagem: dict[str, Any]) -> PerfilVoz:
     """Decide o perfil de voz a partir do que já está escrito sobre o personagem."""
     texto = " ".join(str(personagem.get(c, "")) for c in
                      ("nome", "papel", "descricao", "prompt_arte", "bordoes"))
+    # Sexo e idade saem da ficha, não dos bordões: "Epa, crianças!" não diz a idade de quem fala.
+    texto_ficha = " ".join(str(personagem.get(c, "")) for c in ("nome", "papel", "descricao", "prompt_arte"))
 
     # A espécie sai do papel e da descrição, nunca do nome: gente pode se chamar
     # Tucano, Gata ou Pombo sem ser bicho.
@@ -148,7 +157,7 @@ def escolher_perfil(personagem: dict[str, Any]) -> PerfilVoz:
                              ("papel", "descricao", "prompt_arte"))
     especie = "humano"
     for nome_especie, pistas in ESPECIES.items():
-        if _achou(texto_especie, pistas):
+        if _achou_palavra(texto_especie, pistas):
             especie = nome_especie
             break
 
@@ -157,7 +166,7 @@ def escolher_perfil(personagem: dict[str, Any]) -> PerfilVoz:
     if sexo not in ("masculino", "feminino", "neutro"):
         sexo = "neutro"
         for nome_sexo, pistas in PISTAS_SEXO.items():
-            if _achou(texto, pistas):
+            if _achou_palavra(texto_ficha, pistas):
                 sexo = nome_sexo
                 break
 
@@ -165,7 +174,7 @@ def escolher_perfil(personagem: dict[str, Any]) -> PerfilVoz:
     if idade not in ("crianca", "jovem", "adulto", "idoso"):
         idade = "jovem"
         for nome_idade, pistas in PISTAS_IDADE.items():
-            if _achou(texto, pistas):
+            if _achou_palavra(texto_ficha, pistas):
                 idade = nome_idade
                 break
 
