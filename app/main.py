@@ -438,12 +438,18 @@ class PedidoRoteiro(BaseModel):
     pedido: str = ""
 
 
-@app.post("/api/episodios/{eid}/roteiro")
+@app.post("/api/episodios/{eid}/roteiro", status_code=202)
 async def escrever_roteiro(eid: int, corpo: PedidoRoteiro | None = None) -> dict:
-    """Escreve (ou refaz) o roteiro agora, sem produzir. Sem pedido, usa o motivo da última reprovação."""
-    from .servicos import episodios
+    """Escreve (ou refaz) o roteiro EM SEGUNDO PLANO: pode sair da tela que continua.
+
+    Sem pedido, usa o motivo da última reprovação. O painel acompanha por
+    `roteiro_tarefa` no detalhe do episódio."""
+    from .servicos import episodios, tarefas
     _episodio_ou_404(eid)
-    return await episodios.escrever_roteiro(eid, pedido=(corpo.pedido if corpo else ""))
+    pedido = corpo.pedido if corpo else ""
+    return {"ok": True, "tarefa": tarefas.rodar(f"roteiro-{eid}", f"Roteiro do episódio {eid}",
+                                                lambda: episodios.escrever_roteiro(eid, pedido=pedido),
+                                                episodio_id=eid)}
 
 
 class PedidoDesenho(BaseModel):

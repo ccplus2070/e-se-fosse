@@ -263,6 +263,7 @@ def detalhe_episodio(eid: int) -> dict:
         "roteiro": roteiro or None,
         "roteiro_origem": "revisado" if revisado else ("produzido" if produzido else ""),
         "debate_roteiro": _debate(eid),
+        "roteiro_tarefa": {k: v for k, v in tarefas.estado(f"roteiro-{eid}").items() if k != "resultado"},
         "pasta": pasta.name if pasta else None,
         "arquivos": _arquivos_saida(pasta),
         "publicacao": publicacao,

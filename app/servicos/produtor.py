@@ -903,7 +903,7 @@ def render_formato(roteiro: dict, linha: list[dict], personagens: dict[str, dict
             encenada = bool(acoes or objetos_cena) or acao in ("atravessa", "caminha")
             bloco["_tomadas"] = camera.tomadas_da_cena(
                 cena, bloco["inicio"], bloco["fim"], bloco["falas"], encenada,
-                len(no_ar_nomes(cena)), bloco.get("reacoes"))
+                len(no_ar_nomes(cena)), bloco.get("reacoes"), vertical=f.vertical)
         tomada, _ = camera.tomada_em(bloco["_tomadas"], t)
         plano = tomada.plano
         zoom, pan, enquadramento = plano.em(tomada.p(t))
@@ -935,8 +935,15 @@ def render_formato(roteiro: dict, linha: list[dict], personagens: dict[str, dict
                      if (p["nome"] if isinstance(p, dict) else p) == tomada.foco]
             if not no_ar:
                 no_ar = [p for p in cena.get("personagens", [])]
+        if f.vertical and len(no_ar) > camera.MAX_NO_QUADRO_VERTICAL:
+            # Short: quem fala (ou quem reage) e os mais próximos; a 4ª pessoa ficaria minúscula
+            nomes_ar = [p["nome"] if isinstance(p, dict) else p for p in no_ar]
+            chave = (falando_agora or {}).get("personagem")
+            centro = nomes_ar.index(chave) if chave in nomes_ar else 0
+            ini = max(0, min(centro - 1, len(no_ar) - camera.MAX_NO_QUADRO_VERTICAL))
+            no_ar = no_ar[ini:ini + camera.MAX_NO_QUADRO_VERTICAL]
         if len(no_ar) > 2:
-            enquadramento *= 0.80
+            enquadramento *= 0.88 if f.vertical else 0.80
         falando = next((fa for fa in bloco["falas"] if fa["inicio"] <= t < fa["fim"]), None)
         atores = []
         for i, p in enumerate(no_ar):
@@ -951,7 +958,7 @@ def render_formato(roteiro: dict, linha: list[dict], personagens: dict[str, dict
 
             acao_dirigida, p_acao = encenacao.acao_do_ator(acoes, nome, dentro)
             acao_base = "parado" if acoes else acao
-            pos = camera.posicao_ator(i, len(no_ar), acao_base, dentro)
+            pos = camera.posicao_ator(i, len(no_ar), acao_base, dentro, vertical=f.vertical)
             dx, dy = encenacao.deslocamento(acoes, nome, dentro)
             pos["x_rel"] += dx
             pos["y_rel"] += dy
