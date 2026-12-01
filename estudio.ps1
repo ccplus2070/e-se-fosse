@@ -95,6 +95,10 @@ function Invoke-Estudio([string]$metodo, [string]$caminho, $corpo = $null, [stri
     $tok = Get-Token
     if ($tok) { [void]$msg.Headers.TryAddWithoutValidation('X-Estudio-Token', $tok) }
     if ($chaveIdem) { [void]$msg.Headers.TryAddWithoutValidation('Idempotency-Key', $chaveIdem) }
+    # quem chama e o que está fazendo: aparece em Integração › Atividade do Grok
+    [void]$msg.Headers.TryAddWithoutValidation('User-Agent', 'estudio.ps1')
+    if ($env:ESTUDIO_AGENTE) { [void]$msg.Headers.TryAddWithoutValidation('X-Estudio-Agente', [uri]::EscapeDataString($env:ESTUDIO_AGENTE)) }
+    if ($env:ESTUDIO_TAREFA) { [void]$msg.Headers.TryAddWithoutValidation('X-Estudio-Tarefa', [uri]::EscapeDataString($env:ESTUDIO_TAREFA)) }
     if ($null -ne $corpo) {
         $texto = $corpo | ConvertTo-Json -Depth 30 -Compress
         $msg.Content = New-Object System.Net.Http.ByteArrayContent (, [Text.Encoding]::UTF8.GetBytes($texto))

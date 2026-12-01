@@ -25,6 +25,28 @@ app = FastAPI(title="Estúdio E Se Fosse", docs_url="/api/docs")
 app.middleware("http")(seguranca.middleware)
 
 
+# Atividade do agente (registrado depois = roda por fora): toda chamada do Grok
+# à API, inclusive as negadas pela segurança, vai para o menu Integração.
+@app.middleware("http")
+async def _atividade_do_agente(pedido, seguir):
+    import time as _t
+    inicio = _t.perf_counter()
+    resposta = await seguir(pedido)
+    caminho = pedido.url.path
+    if caminho.startswith("/api/agente") or (caminho.startswith("/api/")
+                                             and getattr(pedido.state, "papel", "") == "agente"):
+        try:
+            from .servicos import atividade_agente
+            rota = getattr(pedido.scope.get("route"), "path", "") or ""
+            atividade_agente.registrar(
+                pedido.method, caminho, resposta.status_code, int((_t.perf_counter() - inicio) * 1000),
+                rota=rota, user_agent=pedido.headers.get("user-agent", ""),
+                agente=pedido.headers.get("x-estudio-agente", ""), tarefa=pedido.headers.get("x-estudio-tarefa", ""))
+        except Exception:
+            pass                                   # registrar nunca derruba a chamada
+    return resposta
+
+
 @app.exception_handler(ErroEstudio)
 def _erro_estudio(_pedido, exc: ErroEstudio) -> JSONResponse:
     return JSONResponse(exc.corpo(), status_code=exc.status)
@@ -710,6 +732,21 @@ def manual_do_grok():
     return HTMLResponse(integracao.pagina_manual(app.openapi()), headers={"cache-control": "no-store"})
 
 
+@app.get("/grok/versao", include_in_schema=False)
+def versao_do_manual() -> dict:
+    """Para o Grok conferir de vez em quando se algo mudou (prompt, novidades ou rotas)."""
+    from .servicos import integracao
+    return integracao.versao(app.openapi())
+
+
+@app.get("/grok.md", include_in_schema=False)
+def manual_em_texto():
+    from fastapi.responses import PlainTextResponse
+    from .servicos import integracao
+    return PlainTextResponse(integracao.manual_texto(app.openapi()), media_type="text/markdown; charset=utf-8",
+                             headers={"cache-control": "no-store"})
+
+
 @app.get("/grok/doc/{nome}", include_in_schema=False)
 def documento_do_grok(nome: str):
     from .servicos import integracao
@@ -735,7 +772,15 @@ def integracao_estado() -> dict:
             "documentos": [{"nome": n, "titulo": t, "descricao": d, "url": f"/grok/doc/{n}"}
                            for n, (_, t, d) in integracao.DOCUMENTOS.items()],
             "api": {"rotas": sum(len(g["rotas"]) for g in bib), "grupos": len(bib),
-                    "manual": "/grok", "openapi": "/api/agente/openapi.json"}}
+                    "manual": "/grok", "openapi": "/api/agente/openapi.json"},
+            "prompt": integracao.prompt_do_grok(), "novidades": integracao.novidades(),
+            "versao": integracao.versao(app.openapi())}
+
+
+@app.get("/api/integracao/atividade", include_in_schema=False)
+def integracao_atividade(horas: int = 24) -> dict:
+    from .servicos import atividade_agente
+    return atividade_agente.resumo(horas)
 
 
 @app.get("/app.js")

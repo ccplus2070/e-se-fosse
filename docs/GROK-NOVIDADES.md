@@ -1,0 +1,36 @@
+# Novidades para o Grok
+
+O que mudou no estúdio para o agente, do mais novo para o mais antigo. Toda melhoria que
+afeta o Grok (rotas, comandos, regras de uso ou o prompt) entra aqui e aparece no painel
+em Sistema › Integração e no Manual (/grok).
+
+## 2026-12-01 · Um link só e conferência de versão
+- O manual `/grok` traz as instruções completas no topo. Basta este link.
+- `GET /grok/versao` devolve a versão do manual. No começo de cada sessão e uma vez por dia,
+  confira; se mudou, releia `/grok` (ou `/grok.md`, em texto).
+
+## 2026-12-01 · Atividade do Grok e identificação
+- Toda chamada à API do agente fica registrada e aparece no painel em Integração › Atividade do Grok.
+- Identifique-se com `X-Estudio-Agente: grok` e diga o que está fazendo com `X-Estudio-Tarefa`.
+  No `estudio.ps1`, use `$env:ESTUDIO_AGENTE` e `$env:ESTUDIO_TAREFA`.
+- O prompt oficial fica em Integração (botão Copiar) e no Manual, em "Prompt do Grok".
+
+## 2026-12-01 · CLI de gerentes e trava de 1080p
+- Comandos novos no `estudio.ps1`: `manual`, `analises`, `conferencia <id>`, `gerentes [-Rodar]`,
+  `papeis`, `contexto`, `relatorio <papel> -Arquivo`, `propor <papel> -Arquivo`, `validar <id>`,
+  `moldes [-Quebrar]`, `pedidos [-Coletar]`, `tiktok` e `pilares`.
+- Vídeo abaixo de 1080p (o rascunho em 720p) não vai para o YouTube nem para o TikTok
+  (`VIDEO_ABAIXO_1080P`). O `laudo` explica o motivo.
+
+## 2026-12-01 · Moldes dos virais e validação de pilar
+- `GET/POST /api/agente/radar/moldes`: a estrutura do roteiro dos outliers do radar. Use o molde,
+  nunca o conteúdo.
+- `POST /api/agente/consultoria/validar/{id}`: nota de um pilar novo no YouTube. Validar não aprova.
+- Proposta `novo_pilar` leva `pilar.termos`.
+
+## 2026-11-30 · Manual do Grok e menu Integração
+- Manual completo num link só: `/grok`. O OpenAPI do agente está em `/api/agente/openapi.json`.
+
+## 2026-11-30 · Gerentes do estúdio
+- O Grok pode assumir o Gerente de Qualidade ou o de Estúdio: `consultoria/papeis`, `contexto` e
+  `relatorios`. Toda proposta nasce pendente, e só o Julio aprova.

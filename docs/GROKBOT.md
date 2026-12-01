@@ -27,6 +27,14 @@ ssh -o BatchMode=yes usuario@notebook true    # tem que funcionar sem senha
 
 ## 2. Primeiro comando, sempre
 
+**Identifique-se.** Toda chamada fica registrada em Integração › Atividade do Grok.
+- No `estudio.ps1`, defina `$env:ESTUDIO_AGENTE = "grok"` e, a cada trabalho,
+  `$env:ESTUDIO_TAREFA = "o que está fazendo"`.
+- Chamando a API direto, mande os cabeçalhos `X-Estudio-Agente` e `X-Estudio-Tarefa`.
+
+O prompt oficial fica em `docs/PROMPT-GROK.md` e as mudanças em `docs/GROK-NOVIDADES.md`. Os
+dois aparecem em Integração e no `/grok`.
+
 ```powershell
 .\estudio.ps1 versao -Json     # confira "api_agente": "1"
 .\estudio.ps1 resumo -Json     # saúde, fila, 7 dias, gasto, alertas
