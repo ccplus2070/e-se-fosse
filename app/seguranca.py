@@ -59,8 +59,17 @@ def _env(nome: str) -> str:
     return (os.environ.get(nome) or "").strip()
 
 
+def _credencial(campo: str, variavel: str) -> str:
+    """Token gerado pelo painel (segredos/tokens-agente.json) ou, sem ele, o do .env."""
+    try:
+        from .servicos import credenciais_agente
+        return credenciais_agente.valor(campo)
+    except Exception:
+        return _env(variavel)
+
+
 def token_agente() -> str:
-    return _env("ESTUDIO_TOKEN")
+    return _credencial("token", "ESTUDIO_TOKEN")
 
 
 def token_humano() -> str:
@@ -72,7 +81,7 @@ def modo_lan() -> bool:
 
 
 def token_leitura() -> str:
-    return _env("ESTUDIO_TOKEN_LEITURA")
+    return _credencial("leitura", "ESTUDIO_TOKEN_LEITURA")
 
 
 def host_agente() -> str:

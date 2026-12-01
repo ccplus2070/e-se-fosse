@@ -66,3 +66,12 @@ def test_console_ao_vivo_e_historico(cliente):
     assert [l["status"] for l in so] == [403]
     busca = cliente.get(f"/api/integracao/console?desde={base}&busca=episodios").json()["linhas"]
     assert len(busca) == 1
+
+
+def test_tela_do_julio_no_navegador_nao_entra_no_console(cliente):
+    antes = atividade_agente.resumo(1)["total"]
+    nav = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0) Edge"}
+    cliente.get("/api/pilares", headers={**nav, "X-Estudio-Token": "qualquer"})
+    assert atividade_agente.resumo(1)["total"] == antes
+    cliente.get("/api/agente/pilares", headers=nav)                     # /api/agente sempre conta
+    assert atividade_agente.resumo(1)["total"] == antes + 1

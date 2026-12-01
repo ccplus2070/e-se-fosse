@@ -188,3 +188,36 @@ def test_um_endereco_so_para_grok_e_painel(monkeypatch, access, app_):
         assert c.get("/api/pilares").status_code == 403
         ok = c.get("/api/pilares", headers={"Cf-Access-Jwt-Assertion": _jwt(pem, "julio@exemplo.test")})
         assert ok.status_code == 200
+
+
+def test_credenciais_do_grok_so_o_julio_ve_e_troca(monkeypatch, app_, tmp_path):
+    from app import config
+    from app.servicos import credenciais_agente
+    monkeypatch.setattr(config, "SEGREDOS", tmp_path / "chaves.json")
+    monkeypatch.setenv("ESTUDIO_HOST_AGENTE", GROK)
+    monkeypatch.setenv("ESTUDIO_TOKEN", "token-do-env")
+    monkeypatch.setenv("ESTUDIO_TOKEN_LEITURA", "leitura-do-env")
+    monkeypatch.setenv("ESTUDIO_TOKEN_HUMANO", "humano-teste")
+    credenciais_agente._cache["mtime"] = None
+    with TestClient(app_, base_url="http://127.0.0.1:8810") as local, TestClient(app_, base_url=f"https://{GROK}") as grok:
+        # o Grok (token de agente) não vê nem troca
+        assert local.get("/api/integracao/credenciais", headers={"X-Estudio-Token": "token-do-env"}).status_code == 403
+        assert local.post("/api/integracao/credenciais/token/gerar",
+                          headers={"X-Estudio-Token": "token-do-env"}).status_code == 403
+        assert grok.get("/api/integracao/credenciais?chave=leitura-do-env").status_code == 404
+        # o Julio (token humano) vê mascarado e, pedindo, inteiro
+        jh = {"X-Estudio-Aprovacao": "humano-teste"}
+        c = local.get("/api/integracao/credenciais", headers=jh).json()
+        assert c["leitura"]["origem"] == ".env" and c["leitura"]["valor"] != "leitura-do-env"
+        assert local.get("/api/integracao/credenciais?mostrar=1", headers=jh).json()["leitura"]["valor"] == "leitura-do-env"
+        # gerar nova chave de leitura: vale na hora, a antiga para
+        nova = local.post("/api/integracao/credenciais/leitura/gerar", headers=jh).json()["valor"]
+        assert grok.get(f"/api/agente/pilares?chave={nova}").status_code == 200
+        assert grok.get("/api/agente/pilares?chave=leitura-do-env").status_code == 401
+        # o token do .env continua (foi guardado no arquivo junto)
+        assert grok.get("/api/agente/pilares", headers={"X-Estudio-Token": "token-do-env"}).status_code == 200
+        novo_token = local.post("/api/integracao/credenciais/token/gerar", headers=jh).json()["valor"]
+        assert grok.get("/api/agente/pilares", headers={"X-Estudio-Token": "token-do-env"}).status_code == 401
+        assert grok.get("/api/agente/pilares", headers={"X-Estudio-Token": novo_token}).status_code == 200
+        assert (tmp_path / "tokens-agente.json").exists()
+    credenciais_agente._cache["mtime"] = None

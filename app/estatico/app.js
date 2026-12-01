@@ -17,7 +17,7 @@ const esc = (t) => String(t ?? '').replace(/[&<>"']/g, (c) =>
 // uma vez e guardado neste navegador. O token humano (aprovações, apagar,
 // chaves) é pedido na hora e NUNCA guardado.
 const lerTokenSalvo = () => { try { return localStorage.getItem('estudio-token') || ''; } catch { return ''; } };
-const SO_JULIO = new Set(['APAGAR_SO_JULIO', 'SEGREDO_SO_JULIO', 'AJUSTE_SO_JULIO', 'APROVACAO_HUMANA']);
+const SO_JULIO = new Set(['APAGAR_SO_JULIO', 'SEGREDO_SO_JULIO', 'AJUSTE_SO_JULIO', 'APROVACAO_HUMANA', 'CREDENCIAL_SO_JULIO']);
 
 async function api(caminho, { metodo = 'GET', corpo, tokenHumano = '', tentativa = 0, cabecalhos = {} } = {}) {
   const headers = { ...cabecalhos };

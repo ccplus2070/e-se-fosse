@@ -9,6 +9,8 @@ em Sistema › Integração e no Manual (/grok).
 - `/api/agente/...` no mesmo endereço: para ler, acrescente `?chave=<chave de leitura>`; para agir,
   mande o cabeçalho `X-Estudio-Token`. A chave na URL não vale para ações (403).
 - O resto do endereço é o painel do Julio, com o login dele: não é para você.
+- O Julio pode gerar um token ou uma chave de leitura novos (Integração › Acesso do Grok). A antiga para na hora;
+  se der 401 de repente, peça a credencial nova ao Julio.
 
 ## 2026-12-01 · O estúdio mudou para o servidor
 - O painel oficial agora roda no servidor .24, 24 h: `http://100.80.78.66:8810` (rede do Tailscale). O painel
