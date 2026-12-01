@@ -18,6 +18,7 @@ from __future__ import annotations
 import itertools
 import json
 import math
+import re
 import shutil
 import subprocess
 import tempfile
@@ -670,3 +671,109 @@ def _mensagem(estourou: dict[str, bool], tempo: int, erros: Any, destino: Path) 
         return (f"o ffmpeg passou de {tempo}s e foi interrompido ao montar "
                 f"{destino.name}{_erro_do_ffmpeg(erros)}")
     return f"ffmpeg falhou ao montar o vídeo ({destino.name}){_erro_do_ffmpeg(erros)}"
+
+
+# --------------------------------------------------------------------------- #
+# O completo da novelinha (concatenação dos Shorts já prontos)
+# --------------------------------------------------------------------------- #
+
+def descricao_video(caminho: Path) -> dict[str, Any] | None:
+    """Tamanho, fps e duração pelo cabeçalho do ffmpeg (None se não der para ler).
+
+    A concatenação sem re-encode só vale quando todos os episódios têm os
+    mesmos parâmetros; é esta leitura que decide entre copiar e re-encodar.
+    """
+    try:
+        r = _rodar_ffmpeg([ffmpeg(), "-i", str(caminho)], tempo=TEMPO_MEDICAO,
+                          capture_output=True, text=True, errors="ignore")
+    except Exception:
+        return None
+    largura = altura = fps = duracao = None
+    for linha in (r.stderr or "").splitlines():
+        if "Video:" in linha and largura is None:
+            achado = re.search(r"(\d{2,5})x(\d{2,5})", linha)
+            if achado:
+                largura, altura = int(achado.group(1)), int(achado.group(2))
+            achado = re.search(r"([\d.]+)\s*fps", linha)
+            if achado:
+                fps = round(float(achado.group(1)))
+        if "Duration:" in linha and duracao is None:
+            bruto = linha.split("Duration:")[1].split(",")[0].strip()
+            try:
+                h, m, s = bruto.split(":")
+                duracao = round(int(h) * 3600 + int(m) * 60 + float(s), 2)
+            except ValueError:
+                pass
+    if not largura or not altura:
+        return None
+    return {"largura": largura, "altura": altura, "fps": fps, "duracao": duracao}
+
+
+def _linha_da_lista(caminho: Path) -> str:
+    """Uma linha do arquivo de concat: aspas simples com o escape do ffmpeg."""
+    return "file '" + str(caminho.resolve().as_posix()).replace("'", "'\\''") + "'"
+
+
+def montar_completo(videos: list[Path], destino: Path, tempo: int = TEMPO_FFMPEG) -> Path:
+    """Junta os Shorts da novelinha num vídeo só, na ordem dada.
+
+    Copia os streams quando todos os episódios têm o mesmo tamanho e fps — o
+    caso normal, mesma resolução de render. A duração de cada episódio é
+    diferente de propósito (1:00, 1:12…), então ela não entra na comparação:
+    só formato de imagem decide entre copiar e re-encodar. Misturou rascunho
+    com final (720x1280 com 1080x1920), re-encoda uma vez, ajustando tudo para
+    o tamanho do primeiro.
+
+    Falha vira RuntimeError e o parcial é apagado: a galeria não pode oferecer
+    um completo pela metade como se estivesse pronto.
+    """
+    videos = [Path(v) for v in videos]
+    if len(videos) < 2:
+        raise ValueError("um completo precisa de pelo menos dois episódios")
+    faltam = [v.name for v in videos if not v.exists()]
+    if faltam:
+        raise RuntimeError(f"falta o vídeo de {len(faltam)} episódio(s): {', '.join(faltam)}")
+
+    destino.parent.mkdir(parents=True, exist_ok=True)
+    descricoes = [descricao_video(v) for v in videos]
+    primeiro = next((d for d in descricoes if d), None)
+    # Compara só o formato (largura, altura, fps): a duração de cabeçalho muda
+    # de episódio para episódio e faria todo completo cair no re-encode.
+    formato = ((primeiro["largura"], primeiro["altura"], primeiro["fps"])
+               if primeiro else None)
+    copia = formato is not None and all(
+        d is not None and (d["largura"], d["altura"], d["fps"]) == formato
+        for d in descricoes)
+
+    lista = tempfile.NamedTemporaryFile("w", encoding="utf-8", suffix=".txt", delete=False)
+    try:
+        lista.write("\n".join(_linha_da_lista(v) for v in videos) + "\n")
+        lista.close()
+        cmd = [ffmpeg(), "-y", "-loglevel", "error", "-f", "concat", "-safe", "0",
+               "-i", lista.name]
+        if copia:
+            cmd += ["-c", "copy"]
+        else:
+            largura, altura = ((primeiro["largura"], primeiro["altura"]) if primeiro
+                               else (SHORT.largura, SHORT.altura))
+            fps = (primeiro or {}).get("fps") or FPS
+            cmd += ["-vf", (f"scale={largura}:{altura}:force_original_aspect_ratio=decrease,"
+                            f"pad={largura}:{altura}:(ow-iw)/2:(oh-ih)/2"),
+                    "-r", str(fps),
+                    "-c:v", "libx264", "-preset", "medium", "-crf", "20",
+                    "-pix_fmt", "yuv420p",
+                    "-c:a", "aac", "-b:a", "192k", "-ac", "2", "-ar", "44100"]
+        cmd += ["-movflags", "+faststart", str(destino)]
+        try:
+            r = _rodar_ffmpeg(cmd, tempo=tempo, capture_output=True, text=True, errors="ignore")
+        except Exception:
+            destino.unlink(missing_ok=True)
+            raise
+        if r.returncode != 0:
+            destino.unlink(missing_ok=True)
+            linhas = (r.stderr or "").strip().splitlines()
+            detalhe = f": {linhas[-1][:300]}" if linhas else ""
+            raise RuntimeError(f"ffmpeg falhou ao juntar a novelinha ({destino.name}){detalhe}")
+    finally:
+        Path(lista.name).unlink(missing_ok=True)
+    return destino

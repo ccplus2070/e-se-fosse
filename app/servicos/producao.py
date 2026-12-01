@@ -60,6 +60,71 @@ def _proximo_horario(longo: bool) -> datetime:
     return agenda.proximo_horario(longo)
 
 
+async def _completar_serie(episodio_id: int) -> None:
+    """Quando a série fecha, junta os Shorts num completo na pasta do último.
+
+    Roda depois de o episódio virar "pronto" — a série só está completa quando
+    todos estão. Reprocessar qualquer episódio da série refaz o completo, senão
+    ele guardaria o vídeo velho de um episódio refeito. Falhar aqui nunca
+    derruba a produção do episódio: vira aviso no registro.
+    """
+    from . import episodios, eventos, montagem, serie
+
+    with banco.conectar() as con:
+        atual = con.execute("SELECT * FROM episodio WHERE id = ?", (episodio_id,)).fetchone()
+        if atual is None or atual["formato"] != "novelinha" or not atual["serie"]:
+            return
+        irmaos = [dict(r) for r in con.execute(
+            "SELECT * FROM episodio WHERE formato = 'novelinha' AND serie = ?"
+            " ORDER BY serie_numero", (atual["serie"],)).fetchall()]
+    if any(linha["status"] != "pronto" for linha in irmaos):
+        return
+    ok, motivo = serie.pode_juntar(irmaos)
+    if not ok:
+        print(f"    completo: {motivo}")
+        return
+
+    pastas = [(linha, episodios.pasta_do_episodio(linha["id"])) for linha in irmaos]
+    videos = []
+    for linha, pasta in pastas:
+        alvo = (pasta / "saida" / "short.mp4") if pasta else None
+        if not alvo or not alvo.exists():
+            print(f"    completo: falta o short.mp4 do episódio {linha['serie_numero']}")
+            return
+        videos.append(alvo)
+
+    ultima = pastas[-1][1]
+    destino = ultima / "saida" / "completo.mp4"
+    try:
+        await asyncio.to_thread(montagem.montar_completo, videos, destino)
+    except Exception as erro:
+        eventos.publicar("serie.completa_falhou",
+                         f"Novelinha “{irmaos[0]['serie']}”: o completo falhou "
+                         f"({str(erro)[:120]}).", "aviso", episodio_id=episodio_id,
+                         dados={"serie": irmaos[0]["serie"], "erro": str(erro)[:300]})
+        print(f"    completo: falhou ({str(erro)[:120]})")
+        return
+
+    resumo = {
+        "serie": irmaos[0]["serie"],
+        "episodios": [{"id": linha["id"], "numero": linha["serie_numero"],
+                       "titulo": linha["titulo"]} for linha in irmaos],
+        "videos": [v.name for v in videos],
+        "duracao_s": round(sum((montagem.descricao_video(v) or {}).get("duracao") or 0
+                               for v in videos), 1),
+        "bytes": destino.stat().st_size if destino.exists() else 0,
+        "gerado_em": banco.agora(),
+    }
+    (destino.parent / "completo.json").write_text(
+        json.dumps(resumo, ensure_ascii=False, indent=2), "utf-8")
+    eventos.publicar("serie.completa",
+                     f"Novelinha “{resumo['serie']}”: completo com {len(irmaos)} "
+                     f"episódios ({resumo['duracao_s']}s).", "bom", episodio_id=episodio_id,
+                     dados={"serie": resumo["serie"], "duracao": resumo["duracao_s"],
+                            "pasta": ultima.name})
+    print(f"    completo: {resumo['duracao_s']}s em {ultima.name}")
+
+
 async def produzir_episodio(t: Trabalho, episodio_id: int, *,
                             rascunho: bool = True, longo: bool = False) -> dict[str, Any]:
     """Leva o episódio do tema até o vídeo pronto e agendado.
@@ -320,6 +385,14 @@ async def _produzir_episodio(t: Trabalho, episodio_id: int, *,
              json.dumps(usados, ensure_ascii=False),
              quando.isoformat(timespec="minutes"), ts, episodio_id))
     fila.terminar(t, "agenda", f"{quando:%d/%m às %H:%M}")
+
+    # ------------------------------------------------ completo da novelinha
+    # O completo é extra: um erro aqui (disco, json, ffmpeg) não pode invalidar
+    # um episódio que já ficou pronto.
+    try:
+        await _completar_serie(episodio_id)
+    except Exception as erro:
+        print(f"    completo: falhou ({str(erro)[:120]})")
 
     return {"pasta": pasta.name, "titulo": roteiro["titulo"],
             "duracao": feito["duracao"], "aviso": aviso,
