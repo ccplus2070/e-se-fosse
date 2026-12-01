@@ -133,10 +133,17 @@ def _roteiro() -> list[dict[str, Any]]:
         f"usa a sua assinatura · {claude}" if claude else "comando `claude` não está no PATH",
         id="cli", usavel=bool(claude)))
 
-    tem_g = config.tem_segredo("gemini")
+    gratis = config.tem_segredo("gemini_gratis")
+    tem_g = gratis or config.tem_segredo("gemini")
     itens.append(_item("Gemini", "ok" if tem_g else "falta",
-                       "mesma chave dos desenhos, já guardada" if tem_g else "sem chave",
+                       ("chave do plano grátis guardada" if gratis else "mesma chave dos desenhos, já guardada")
+                       if tem_g else "sem chave",
                        id="gemini", usavel=tem_g))
+
+    tem_d = config.tem_segredo("deepseek")
+    itens.append(_item("DeepSeek", "ok" if tem_d else "falta",
+                       "chave guardada · barato" if tem_d else "sem chave (opcional)",
+                       id="deepseek", usavel=tem_d))
 
     tem_a = config.tem_segredo("anthropic")
     itens.append(_item("Anthropic API", "ok" if tem_a else "falta",
