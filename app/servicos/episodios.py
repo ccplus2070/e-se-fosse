@@ -237,6 +237,10 @@ async def escrever_roteiro(eid: int, pedido: str = "") -> dict[str, Any]:
             codigo = "ROTEIRO_REPROVADO"
             mensagem = "As tentativas de roteiro foram reprovadas na conferência."
             dica = "Revise o tema e as regras do canal antes de tentar novamente."
+        elif "créditos" in str(erro):
+            codigo = "ROTEIRISTA_SEM_CREDITO"
+            mensagem = "Os créditos da IA do roteiro acabaram."
+            dica = "Recarregue o Gemini em ai.studio ou troque o roteirista para Claude em Ajustes › Roteiro."
         else:
             codigo = "ROTEIRISTA_INDISPONIVEL"
             mensagem = "O provedor de roteiro não retornou uma resposta utilizável."

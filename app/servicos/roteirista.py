@@ -363,9 +363,13 @@ async def _pelo_gemini(prompt: str, modelo: str) -> dict:
             config=types.GenerateContentConfig(
                 response_mime_type="application/json",
                 temperature=1.0,
-                max_output_tokens=8192))
+                max_output_tokens=32768))   # 8192 cortava o JSON: o modelo gasta parte "pensando"
     except Exception as erro:
-        raise ErroRoteiro(f"Gemini falhou: {str(erro)[:200]}") from erro
+        texto = str(erro)
+        if "RESOURCE_EXHAUSTED" in texto or "credits are depleted" in texto or " 402" in texto:
+            raise ErroRoteiro("Os créditos do Gemini acabaram (402). Recarregue em ai.studio, "
+                              "ou troque o roteirista para Claude em Ajustes › Roteiro.") from erro
+        raise ErroRoteiro(f"Gemini falhou: {texto[:200]}") from erro
     return _extrair_json(r.text or "")
 
 
@@ -712,7 +716,7 @@ async def escrever(tema: str, personagens: list[dict[str, Any]], *, pilar: str =
                    cenas: int = 5, tipo: str = "short",
                    anteriores: list[str] | None = None,
                    novelinha: dict[str, Any] | None = None,
-                   tentativas: int = 2, correcao: str = "") -> dict[str, Any]:
+                   tentativas: int = 3, correcao: str = "") -> dict[str, Any]:
     cfg = config.carregar()["roteiro"]
     prompt = montar_prompt(tema, personagens, pilar=pilar, cenas=cenas,
                            tipo=tipo, anteriores=anteriores, novelinha=novelinha)
