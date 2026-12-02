@@ -173,7 +173,7 @@ Object.entries(P.cenarios || {}).forEach(([id, c], i) => {
   Object.assign(sol.shadow.camera, { left: -7, right: 7, top: 7, bottom: -7, near: 1, far: 25 });
   sol.shadow.bias = -0.0008;
   cena.add(sol, sol.target);
-  CENARIOS[id] = { grupo, origem: grupo.position.clone(), ...limites, tipo };
+  CENARIOS[id] = { grupo, sol, origem: grupo.position.clone(), ...limites, tipo };
 });
 cena.fog = new THREE.Fog('#4a86c9', 10, 26);
 
@@ -202,6 +202,8 @@ function cenaEm(t) {
 function posicionar(t) {
   const c = cenaEm(t);
   const cen = CENARIOS[c?.cenario] || Object.values(CENARIOS)[0];
+  // só o sol do cenário na tela acende (cada cenário tem o seu; todos juntos estouravam a imagem)
+  for (const outro of Object.values(CENARIOS)) outro.sol.visible = outro === cen;
   for (const at of Object.values(ATORES)) {
     const p = c?.posicoes?.[at.id];
     at.raiz.visible = !!p;
@@ -238,8 +240,17 @@ function atuar(t) {
       if (ac.tipo === 'susto') { const s = Math.sin(k * Math.PI) * 0.12; sy += s; sx -= s * 0.4; }
       if (ac.tipo === 'tremida') x += Math.floor(t * 30) % 7 === 0 ? 0.06 : 0;
     }
+    // andar: desloca o ator dentro da cena (fica onde chegou) com um balanço de passo
+    let z = 0;
+    const cenaAgora = cenaEm(t);
+    for (const ac of (P.acoes || [])) {
+      if (ac.ator !== at.id || ac.tipo !== 'andar' || t < ac.ini || cenaEm(ac.ini) !== cenaAgora) continue;
+      const k = entre(t, ac.ini, ac.fim);
+      x += (ac.dx || 0) * suave(k); z += (ac.dz || 0) * suave(k);
+      if (k < 1) { y += Math.abs(Math.sin(t * 11)) * 0.05; sx *= 1 + Math.sin(t * 11) * 0.02; }
+    }
     at.pivo.scale.set(sx, sy, 1);
-    at.pivo.position.set(x, y, 0);
+    at.pivo.position.set(x, y, z);
     at.sombra.scale.set(1 - y * 0.8, 0.45 * (1 - y * 0.8), 1);
     // o recorte vira para a câmera só em parte: sobra perspectiva (profundidade)
     const dx = camera.position.x - at.raiz.position.x, dz = camera.position.z - at.raiz.position.z;

@@ -694,8 +694,13 @@ async function telaInicio() {
 const IDEIAS = { aba: 'ia', sugeridas: [] };
 try { IDEIAS.sugeridas = JSON.parse(sessionStorage.getItem('ideias') || '[]'); } catch { /* ok */ }
 
-async function criarEpisodio(tema, pilar, origem = '') {
-  const ep = await api('/episodios', { metodo: 'POST', corpo: { tema, pilar, origem } });
+// Estilo do vídeo: 2D clássico (como sempre) ou 2,5D (câmera 3D, render no PC). O roteiro é o mesmo.
+const ESTILOS = [['2d', '2D clássico'], ['2-5d', '2,5D · câmera 3D']];
+let ESTILO_NOVO = localStorage.getItem('estilo-novo') || '2d';
+const tagEstilo = (e) => e === '2-5d' ? '<span class="tag roxa" title="Câmera 3D: recortes do elenco num cenário 3D (render no PC)">2,5D</span>' : '';
+
+async function criarEpisodio(tema, pilar, origem = '', estilo = ESTILO_NOVO) {
+  const ep = await api('/episodios', { metodo: 'POST', corpo: { tema, pilar, origem, estilo } });
   avisar('Episódio criado. Agora escreva o roteiro.', 'bom');
   return ep;
 }
@@ -716,6 +721,11 @@ async function telaIdeias() {
           <span class="dica">Episódios</span>
           <select id="qtd-novelinha" style="width:auto">${[2, 3, 4, 5].map((n) => `<option value="${n}"${n === 5 ? ' selected' : ''}>${n}</option>`).join('')}</select>
         </label>
+      </div>
+      <div class="acoes" style="margin-bottom:10px;align-items:center">
+        <span class="dica">Estilo do vídeo</span>
+        ${segmentos('estilo-novo', ESTILOS, ESTILO_NOVO)}
+        <span class="dica" id="estilo-dica">${ESTILO_NOVO === '2-5d' ? 'Câmera 3D voando pelo cenário; renderiza no PC.' : 'O desenho de sempre.'}</span>
       </div>
       <div class="acoes" style="justify-content:space-between">
         <div class="campo"><label for="pilar-novo">Pilar</label><select id="pilar-novo">${opcoesPilar()}</select></div>
@@ -742,6 +752,10 @@ async function telaIdeias() {
     const b = $('#criar-tema-btn');
     if (b) b.innerHTML = `${ic('mais')}${v === 'novelinha' ? 'Criar novelinha' : 'Criar episódio'}`;
   });
+  ligarSegmentos(tela, 'estilo-novo', (v) => {
+    ESTILO_NOVO = v; localStorage.setItem('estilo-novo', v);
+    $('#estilo-dica').textContent = v === '2-5d' ? 'Câmera 3D voando pelo cenário; renderiza no PC.' : 'O desenho de sempre.';
+  });
   $('#tema-novo').addEventListener('keydown', (e) => { if (e.key === 'Enter') ACOES['criar-tema']($('[data-acao="criar-tema"]')); });
   ACOES['criar-tema'] = async (b) => {
     const tema = $('#tema-novo').value.trim();
@@ -750,7 +764,7 @@ async function telaIdeias() {
     if (formatoNovo === 'novelinha') {
       const episodios = Number($('#qtd-novelinha').value);
       const r = await ocupado(b, () => api('/novelinhas', { metodo: 'POST',
-        corpo: { tema, pilar: pilarNovo, episodios } }), 'planejando a série…');
+        corpo: { tema, pilar: pilarNovo, episodios, estilo: ESTILO_NOVO } }), 'planejando a série…');
       if (!r) return;
       $('#tema-novo').value = '';
       avisar(`Novelinha “${r.plano.serie}”: ${plural(r.episodios.length, 'episódio criado', 'episódios criados')}. Cada um termina na pergunta do próximo.`, 'bom');
@@ -998,7 +1012,7 @@ async function telaEpisodios(idAbrir) {
         <span style="min-width:0">
           <p class="ep-titulo">${esc(ep.titulo)}</p>
           <span class="ep-meta">
-            <span class="tag amarela">${esc(ep.pilar)}</span>
+            <span class="tag amarela">${esc(ep.pilar)}</span>${tagEstilo(ep.estilo)}
             ${ep.nota_ia != null ? `<span class="tag ${ep.nota_ia >= 7 ? 'verde' : (ep.nota_ia >= 5 ? 'amarela' : 'vermelha')}" title="Nota da discussão do roteiro (${esc(ep.debate_ia)})">IA ${ep.nota_ia}/10</span>` : ''}
             ${ep.nota_ia != null ? `<span class="tag" title="Quanto a reescrita mudou as falas da primeira versão">${ep.alteracao_ia ? `reescrito ${ep.alteracao_ia}%` : 'sem reescrita'}</span>` : ''}
             ${ep.publicar_em ? `<span>${ic('calendario', 'p')} ${quando(ep.publicar_em)}</span>` : ''}
@@ -1064,7 +1078,7 @@ function desenharGavetaEpisodio() {
   const d = GAVETA.dados;
   const [r, cor] = estadoEpisodio(d, d.trabalho && ['rodando', 'na_fila'].includes(d.trabalho.estado));
   abrirGaveta(`
-    ${topoGaveta(esc(d.titulo), `<span class="tag amarela">${esc(d.pilar)}</span><span class="tag ${cor}">${r}</span><span class="dica">#${d.id}${d.publicar_em ? ` · agendado para ${quando(d.publicar_em)}` : ''}</span>`)}
+    ${topoGaveta(esc(d.titulo), `<span class="tag amarela">${esc(d.pilar)}</span>${tagEstilo(d.estilo)}<span class="tag ${cor}">${r}</span><span class="dica">#${d.id}${d.publicar_em ? ` · agendado para ${quando(d.publicar_em)}` : ''}</span>`)}
     <div style="padding:16px 24px 0" id="ep-fluxo">${passosDoEpisodio(d)}</div>
     <div class="abas" role="tablist">${ABAS_EP.map(([k, n, i]) => `<button role="tab" data-aba-ep="${k}" aria-selected="${k === GAVETA.aba}">${ic(i, 'p')}${n}</button>`).join('')}</div>
     <div class="gaveta-corpo" id="ep-corpo"></div>`);
@@ -1480,6 +1494,11 @@ async function abaProducao(corpo, d) {
     ${vivo ? '' : `<section class="cartao" style="margin-bottom:16px">
       <h2 style="margin-bottom:6px">${d.arquivos.length ? 'Produzir de novo' : 'Produzir'}</h2>
       <p class="dica" style="margin:0 0 14px">${revisado ? 'Vai usar o roteiro e a direção que você revisou.' : d.roteiro && d.status !== 'rascunho' ? 'A IA escreve um roteiro novo para esta produção.' : 'A IA escreve o roteiro no meio da produção, sem revisão.'}</p>
+      <div class="acoes" style="margin-bottom:12px;align-items:center;justify-content:flex-start">
+        <span class="dica">Estilo do vídeo</span>
+        ${segmentos('prod-estilo', ESTILOS, d.estilo || '2d')}
+      </div>
+      <p class="dica" id="prod-estilo-dica" style="margin:-4px 0 12px">${(d.estilo || '2d') === '2-5d' ? 'Mesmo roteiro, vozes e som; o vídeo sai do motor 2,5D no PC (Short vertical, ~20 s de render por segundo de vídeo).' : 'O desenho de sempre: Desenhista, cenas e montagem.'}</p>
       <div class="pilha" style="gap:10px;margin-bottom:16px">
         ${interruptor('prod-rascunho', 'Rascunho (720p, bem mais rápido)', true)}
         ${interruptor('prod-longo', 'Vídeo longo (14 cenas, 5–6 min)', false, revisado ? 'disabled' : '')}
@@ -1491,9 +1510,24 @@ async function abaProducao(corpo, d) {
       : vazio('claquete', 'Nenhuma produção deste episódio ainda', 'A produção roda uma de cada vez, porque todas usam a mesma placa de vídeo.')}
     ${registroHtml}`;
 }
-ACOES['prod-iniciar'] = (b) => ocupado(b, () => produzirEpisodio(GAVETA.id, {
-  rascunho: $('#prod-rascunho').checked, longo: $('#prod-longo').checked && !$('#prod-longo').disabled,
-}), 'enviando…');
+ACOES['prod-iniciar'] = (b) => {
+  const estilo = $('[data-seg="prod-estilo"] [aria-pressed="true"]')?.dataset.valor || GAVETA.dados?.estilo || '2d';
+  return ocupado(b, () => produzirEpisodio(GAVETA.id, {
+    rascunho: $('#prod-rascunho').checked, longo: estilo !== '2-5d' && $('#prod-longo').checked && !$('#prod-longo').disabled,
+    estilo,
+  }), 'enviando…');
+};
+// troca de estilo no cartão Produzir (o motivo aparece embaixo; o longo é só no 2D por enquanto)
+document.addEventListener('click', (e) => {
+  const bt = e.target.closest('[data-seg="prod-estilo"] button');
+  if (!bt) return;
+  $$('[data-seg="prod-estilo"] button').forEach((x) => x.setAttribute('aria-pressed', String(x === bt)));
+  const v = bt.dataset.valor;
+  const dica = $('#prod-estilo-dica');
+  if (dica) dica.textContent = v === '2-5d' ? 'Mesmo roteiro, vozes e som; o vídeo sai do motor 2,5D no PC (Short vertical, ~20 s de render por segundo de vídeo).' : 'O desenho de sempre: Desenhista, cenas e montagem.';
+  const longo = $('#prod-longo');
+  if (longo && v === '2-5d') { longo.checked = false; }
+});
 
 // ------------------------------------------------------------------ publicar
 function midiaHtml(a, todos = []) {

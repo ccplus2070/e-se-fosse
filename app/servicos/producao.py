@@ -262,8 +262,25 @@ async def _montar_completo_da_serie(irmaos: list[dict[str, Any]],
     return str(resumo["serie"])
 
 
+# 2,5D: no lugar de "desenhos de cada cena / cenas / montagem" entram a câmera 3D e o render no PC
+ETAPAS_25D = [
+    ("tema", "Tema"),
+    ("roteiro", "Roteiro"),
+    ("personagens", "Personagens novos"),
+    ("arte", "Desenhos do elenco"),
+    ("cenarios", "Cenários, objetos e expressões"),
+    ("vozes", "Vozes"),
+    ("som", "Som e trilha"),
+    ("cenas", "Câmera 3D"),
+    ("montagem", "Render 2,5D (PC)"),
+    ("capas", "Capas"),
+    ("agenda", "Agendamento"),
+]
+
+
 async def produzir_episodio(t: Trabalho, episodio_id: int, *,
-                            rascunho: bool = True, longo: bool = False) -> dict[str, Any]:
+                            rascunho: bool = True, longo: bool = False,
+                            estilo: str = "2d") -> dict[str, Any]:
     """Leva o episódio do tema até o vídeo pronto e agendado.
 
     Segura a trava de trabalho pesado: se o `produzir.py` estiver rodando no
@@ -273,13 +290,14 @@ async def produzir_episodio(t: Trabalho, episodio_id: int, *,
     marca = imagem_ia.RENDER_FINAL.set(not rascunho)
     try:
         with trava.trabalho_pesado(f"episódio {episodio_id} (painel)"):
-            return await _produzir_episodio(t, episodio_id, rascunho=rascunho, longo=longo)
+            return await _produzir_episodio(t, episodio_id, rascunho=rascunho, longo=longo, estilo=estilo)
     finally:
         imagem_ia.RENDER_FINAL.reset(marca)
 
 
 async def _produzir_episodio(t: Trabalho, episodio_id: int, *,
-                             rascunho: bool = True, longo: bool = False) -> dict[str, Any]:
+                             rascunho: bool = True, longo: bool = False,
+                             estilo: str = "2d") -> dict[str, Any]:
     with banco.conectar() as con:
         linha = con.execute("SELECT * FROM episodio WHERE id = ?", (episodio_id,)).fetchone()
     if linha is None:
@@ -466,7 +484,9 @@ async def _produzir_episodio(t: Trabalho, episodio_id: int, *,
     def _andou(feitos: int, total: int, nome: str) -> None:
         fila.andar(t, "momentos", feitos / max(1, total), f"{nome} ({feitos}/{total})")
 
-    if por_fala:
+    if estilo == "2-5d":
+        pass                           # 2,5D: os personagens viram recortes no 3D, sem desenho por cena
+    elif por_fala:
         # Jeito antigo da v2, só com imagem.voltar_desenho_por_fala ligado.
         fila.comecar(t, "momentos", "modo antigo: um desenho por fala (quebra a regra 18)")
         sem_imagem = sum(1 for c in roteiro["cenas"] for f in c.get("falas", [])
@@ -512,14 +532,32 @@ async def _produzir_episodio(t: Trabalho, episodio_id: int, *,
     fila.comecar(t, "cenas", "")
     fila.comecar(t, "montagem", "")
 
+    passo_25d = {"camera": False}
+
+    async def _render(fracao: float, texto: str) -> None:
+        """Progresso do 2,5D no banner: câmera 3D pronta, depois o render quadro a quadro no PC."""
+        if not passo_25d["camera"]:
+            passo_25d["camera"] = True
+            fila.terminar(t, "vozes", "falas geradas")
+            fila.terminar(t, "som", "ambiente, trilha e efeitos")
+            fila.terminar(t, "cenas", texto)
+            return
+        fila.andar(t, "montagem", fracao, texto)
+
     feito = await produtor.produzir(roteiro, pasta, por_nome,
                                    rascunho=rascunho, momentos=False,
-                                   episodio_id=episodio_id, desenhar=False)
+                                   episodio_id=episodio_id, desenhar=False,
+                                   estilo=estilo, ao_andar=_render if estilo == "2-5d" else None)
 
     fila.terminar(t, "vozes", f"{feito['falas']} falas geradas")
     fila.terminar(t, "som", "ambiente, trilha e efeitos")
-    fila.terminar(t, "cenas", f"{len(roteiro['cenas'])} cenas")
-    fila.terminar(t, "montagem", f"{feito['duracao']}s · Short e longo")
+    if estilo == "2-5d":
+        fila.terminar(t, "cenas", f"{feito.get('tomadas', 0)} tomadas de câmera")
+        fila.terminar(t, "montagem", f"{feito['duracao']}s · render 2,5D no PC"
+                      + (f" em {feito['render_s']}s" if feito.get("render_s") else ""))
+    else:
+        fila.terminar(t, "cenas", f"{len(roteiro['cenas'])} cenas")
+        fila.terminar(t, "montagem", f"{feito['duracao']}s · Short e longo")
     fila.terminar(t, "capas", f"{len(feito.get('capas', []))} capas")
 
     # -------------------------------------------------------------- agenda

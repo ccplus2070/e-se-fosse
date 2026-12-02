@@ -1408,7 +1408,8 @@ async def produzir(roteiro: dict, pasta: Path, personagens: dict[str, dict],
                    formatos: tuple[str, ...] | None = None,
                    momentos: bool | None = None,
                    episodio_id: int | None = None,
-                   desenhar: bool = True) -> dict[str, Any]:
+                   desenhar: bool = True, estilo: str = "2d",
+                   ao_andar=None) -> dict[str, Any]:
     """Produz o episódio segurando a trava de trabalho pesado.
 
     A trava vale entre processos: o painel e o `produzir.py` no terminal não
@@ -1418,7 +1419,7 @@ async def produzir(roteiro: dict, pasta: Path, personagens: dict[str, dict],
     try:
         with trava.trabalho_pesado(f"render de {roteiro.get('titulo', pasta.name)}"):
             return await _produzir(roteiro, pasta, personagens, rascunho, formatos,
-                                   momentos, episodio_id, desenhar)
+                                   momentos, episodio_id, desenhar, estilo, ao_andar)
     finally:
         imagem_ia.RENDER_FINAL.reset(marca)
 
@@ -1428,9 +1429,11 @@ async def _produzir(roteiro: dict, pasta: Path, personagens: dict[str, dict],
                     formatos: tuple[str, ...] | None = None,
                     momentos: bool | None = None,
                     episodio_id: int | None = None,
-                    desenhar: bool = True) -> dict[str, Any]:
+                    desenhar: bool = True, estilo: str = "2d",
+                    ao_andar=None) -> dict[str, Any]:
     """momentos=True força o desenho por fala antigo; desenhar=False pula o
-    Desenhista (o painel já chamou ele na etapa "Desenhos de cada cena")."""
+    Desenhista (o painel já chamou ele na etapa "Desenhos de cada cena").
+    estilo="2-5d": mesmas vozes e som, mas o vídeo sai do motor 2,5D do PC (diretor25d)."""
     # Uma produção não guarda os desenhos da anterior na memória.
     _cache_momento.clear()
     _cache_desenho.clear()
@@ -1439,6 +1442,8 @@ async def _produzir(roteiro: dict, pasta: Path, personagens: dict[str, dict],
     diretor.planejar(roteiro)
     if momentos is None:
         momentos = desenho_por_fala_ligado()
+    if estilo == "2-5d":
+        momentos, desenhar, formatos = False, False, ("short",)
     if formatos is None:
         # Roteiro curto só vira Short. O 16:9 seria o MESMO vídeo de 50 s e o
         # YouTube trata como conteúdo duplicado. O longo precisa de roteiro
@@ -1480,6 +1485,17 @@ async def _produzir(roteiro: dict, pasta: Path, personagens: dict[str, dict],
     feitos: dict[str, Any] = {"duracao": round(linha[-1]["fim"], 2), "falas": len(falas)}
     pares = {"short": RASCUNHO_SHORT if rascunho else SHORT,
              "longo": RASCUNHO_LONGO if rascunho else LONGO}
+    if estilo == "2-5d":
+        from . import diretor25d, motor25d
+        pacote, arquivos = await asyncio.to_thread(diretor25d.montar_pacote, roteiro, linha, personagens, trilha)
+        (pasta / "pacote-25d.json").write_text(json.dumps(pacote, ensure_ascii=False), "utf-8")
+        feitos["tomadas"] = len(pacote["tomadas"])
+        if ao_andar:
+            await ao_andar(0.0, f"câmera 3D: {len(pacote['tomadas'])} tomadas em {len(pacote['cenarios'])} cenário(s)")
+        r = await motor25d.renderizar(pacote, arquivos, saida / "short.mp4", ao_andar=ao_andar)
+        feitos["short"] = str(saida / "short.mp4")
+        feitos["render_s"] = r.get("segundos")
+        formatos = ()
     for nome in formatos:
         f = pares[nome]
         quadros = render_formato(roteiro, linha, personagens, f,
@@ -1514,12 +1530,15 @@ async def _produzir(roteiro: dict, pasta: Path, personagens: dict[str, dict],
     capas = await asyncio.to_thread(gerar_capas, roteiro, saida)
     feitos["capas"] = [str(c) for c in capas]
 
-    # quadro0 separado, que é a capa no feed
-    f0 = pares.get("short", SHORT)
-    q0 = await asyncio.to_thread(
-        lambda: next(render_formato(roteiro, linha[:1], personagens, f0,
-                                    episodio_id=episodio_id, pasta=pasta)))
-    q0.save(saida / "quadro0.png")
+    # quadro0 separado, que é a capa no feed (no 2,5D: um quadro do próprio vídeo)
+    if estilo == "2-5d":
+        await asyncio.to_thread(_quadro_do_video, Path(feitos["short"]), 0.5, saida / "quadro0.png")
+    else:
+        f0 = pares.get("short", SHORT)
+        q0 = await asyncio.to_thread(
+            lambda: next(render_formato(roteiro, linha[:1], personagens, f0,
+                                        episodio_id=episodio_id, pasta=pasta)))
+        q0.save(saida / "quadro0.png")
     feitos["quadro0"] = str(saida / "quadro0.png")
 
     # Metadados prontos para colar no YouTube (ou para o publicar.py usar).
@@ -1528,6 +1547,13 @@ async def _produzir(roteiro: dict, pasta: Path, personagens: dict[str, dict],
         "utf-8")
     feitos["publicacao"] = str(saida / "publicacao.json")
     return feitos
+
+
+def _quadro_do_video(video: Path, segundo: float, destino: Path) -> None:
+    import subprocess
+    import imageio_ffmpeg
+    subprocess.run([imageio_ffmpeg.get_ffmpeg_exe(), "-v", "error", "-y", "-ss", str(segundo), "-i", str(video),
+                    "-frames:v", "1", str(destino)], check=True)
 
 
 def produzir_sync(*a, **kw) -> dict[str, Any]:

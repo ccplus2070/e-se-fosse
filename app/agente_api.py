@@ -518,6 +518,7 @@ class NovoEpisodioAgente(BaseModel):
     elenco: list[str] = []
     origem: str = ""
     escrever_roteiro: bool = False
+    estilo: str = "2d"          # 2d (clássico) ou 2-5d (câmera 3D, renderiza no PC)
 
 
 class RoteiroEnviado(BaseModel):
@@ -558,10 +559,10 @@ async def criar_episodio(e: NovoEpisodioAgente, idempotency_key: str | None = He
     from .servicos import episodios
 
     async def fazer():
-        ep, avisos = episodios.criar(e.tema, e.pilar, e.elenco, e.origem, rigoroso=True)
+        ep, avisos = episodios.criar(e.tema, e.pilar, e.elenco, e.origem, rigoroso=True, estilo=e.estilo)
         tarefa = _tarefa_roteiro(ep["id"]) if e.escrever_roteiro else None
         return 201, {"ok": True, "avisos": avisos, "tarefa_roteiro": tarefa,
-                     "episodio": {k: ep[k] for k in ("id", "tema", "titulo", "pilar", "status", "elenco")}}
+                     "episodio": {k: ep[k] for k in ("id", "tema", "titulo", "pilar", "status", "elenco", "estilo")}}
     return await idempotente(idempotency_key, "criar_episodio", e.model_dump(), fazer)
 
 
@@ -685,6 +686,7 @@ class PedidoDesenhoAgente(BaseModel):
 class PedidoProducaoAgente(BaseModel):
     rascunho: bool = True
     longo: bool = False
+    estilo: str | None = None   # 2d ou 2-5d; sem estilo, o do episódio
 
 
 class Checkpoints(Resposta):
@@ -791,7 +793,7 @@ async def produzir(eid: int, p: PedidoProducaoAgente, idempotency_key: str | Non
     async def fazer():
         if not p.rascunho:
             await trabalhos.conferir_final(eid)
-        t, ja = trabalhos.pedir_producao(eid, p.rascunho, p.longo)
+        t, ja = trabalhos.pedir_producao(eid, p.rascunho, p.longo, p.estilo)
         return 202, {"ok": True, "ja_na_fila": ja, "trabalho": t.como_dict()}
     return await idempotente(idempotency_key, f"produzir:{eid}", p.model_dump(), fazer)
 

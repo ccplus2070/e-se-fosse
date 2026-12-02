@@ -435,6 +435,11 @@
             "title": "Elenco",
             "type": "array"
           },
+          "estilo": {
+            "default": "2d",
+            "title": "Estilo",
+            "type": "string"
+          },
           "origem": {
             "default": "",
             "title": "Origem",
@@ -470,6 +475,11 @@
             "default": false,
             "title": "Escrever Roteiro",
             "type": "boolean"
+          },
+          "estilo": {
+            "default": "2d",
+            "title": "Estilo",
+            "type": "string"
           },
           "origem": {
             "default": "",
@@ -534,6 +544,17 @@
       },
       "PedidoProducao": {
         "properties": {
+          "estilo": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Estilo"
+          },
           "longo": {
             "default": false,
             "title": "Longo",
@@ -550,6 +571,17 @@
       },
       "PedidoProducaoAgente": {
         "properties": {
+          "estilo": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Estilo"
+          },
           "longo": {
             "default": false,
             "title": "Longo",
