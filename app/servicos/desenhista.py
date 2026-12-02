@@ -57,7 +57,7 @@ CORRECOES = {
 
 @dataclass
 class Pedido:
-    tipo: str                         # "personagem" | "cenario"
+    tipo: str                         # "personagem" | "cenario" | "inserto"
     prompt: str                       # em inglês, já sem nomes
     destino: Path
     proporcao: str = "1:1"
@@ -291,6 +291,10 @@ def _fundo_especial(cena: dict[str, Any]) -> bool:
     return (isinstance(arte, str) and bool(arte.strip())) or (isinstance(arte, dict) and bool(arte.get("cenario")))
 
 
+def inserto_arquivo(desenhos: Path, cena_id: int, k: int) -> Path:
+    return desenhos / f"cena-{int(cena_id):02d}-inserto-{k}.png"
+
+
 def planejar_episodio(roteiro: dict[str, Any], personagens: dict[str, dict],
                       pasta: Path, episodio_id: int | None = None) -> list[Pedido]:
     from .produtor import apelido
@@ -336,6 +340,18 @@ def planejar_episodio(roteiro: dict[str, Any], personagens: dict[str, dict],
                 "Keep the lower middle area empty. Any sign or word is in BRAZILIAN PORTUGUESE.",
                 alvo_fundo, proporcao="16:9",
                 contexto={"cena": cid, "enredo": cena.get("descricao_visual", "")},
+                episodio_id=episodio_id))
+        for k, ins in enumerate(cena.get("insertos") or []):
+            desenho = imagem_ia.limpar_prompt_arte(str(ins.get("desenho") or ""), nomes)
+            if not desenho:
+                continue
+            pedidos.append(Pedido(
+                "inserto",
+                f"{imagem_ia.ESTILO} A full-frame cartoon shot that shows this situation, filling "
+                f"the whole picture edge to edge: {desenho}. Full bleed, no border, no white areas, "
+                "flat colors. Any sign or word is in BRAZILIAN PORTUGUESE.",
+                inserto_arquivo(desenhos, cid, k), proporcao="9:16",
+                contexto={"cena": cid, "inserto": k, "enredo": str(ins.get("desenho"))[:200]},
                 episodio_id=episodio_id))
         for p in cena.get("personagens", []):
             nome = p.get("nome")

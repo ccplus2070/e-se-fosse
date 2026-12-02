@@ -718,7 +718,7 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
 .placar-vivo { color: #16a34a; font-weight: 700; animation: piscar-vivo 1.4s infinite; }
 @keyframes piscar-vivo { 50% { opacity: .45; } }
 .placar-quem { margin-left: auto; }
-.placar-criterios { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 12px; margin-top: 6px; }
+.placar-criterios { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 12px; margin-top: 6px; }
 .placar-criterios .placar-linha { margin: 0; }
 .placar-criterios .placar-linha span { flex: 0 1 auto; }
 .reuniao-sala .placar-barra { background: #efe4cf; height: 8px; }

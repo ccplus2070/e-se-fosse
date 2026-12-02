@@ -576,6 +576,18 @@ def montar_linha(roteiro: dict, falas: list[dict]) -> list[dict]:
         momentos = []
         reacoes: list[dict] = []
         t = tempo + 0.25
+        insertos: list[dict] = []
+        pendentes = list(enumerate(cena.get("insertos") or []))
+
+        def _encaixar(depois: int) -> None:
+            nonlocal t
+            for k, ins in pendentes:
+                if int(ins.get("depois_da_fala", 0)) == depois:
+                    dur = float(ins.get("duracao", 1.6))
+                    insertos.append({**ins, "k": k, "inicio": t, "fim": t + dur})
+                    t += dur
+
+        _encaixar(-1)
         for i, f in enumerate(minhas):
             if cena.get("piada") and i == len(minhas) - 1:
                 t += pausa
@@ -591,9 +603,10 @@ def montar_linha(roteiro: dict, falas: list[dict]) -> list[dict]:
                                 "inicio": t + f["duracao"],
                                 "fim": t + f["duracao"] + espera})
             t += f["duracao"] + espera
+            _encaixar(i)
         fim = max(t, inicio + 2.2)
         linha.append({"tipo": "cena", "cena": cena, "inicio": inicio, "fim": fim,
-                      "falas": momentos, "reacoes": reacoes, "pausa": pausa})
+                      "falas": momentos, "reacoes": reacoes, "pausa": pausa, "insertos": insertos})
         tempo = fim
 
     cta = _texto_do_cta(roteiro)
@@ -815,6 +828,7 @@ def render_formato(roteiro: dict, linha: list[dict], personagens: dict[str, dict
     relogio_ini, relogio_fim = 8 * 60 + 30, 18 * 60
 
     cache_fundo: dict[tuple, Image.Image] = {}
+    cache_inserto: dict[tuple, Image.Image | None] = {}
     cache_boca: dict[Path, np.ndarray | None] = {}
     cache_objetos: dict[str, Image.Image | None] = {}
     marcacoes = {id(b): encenacao.preparar(b["cena"]) for b in linha if b["tipo"] == "cena"}
@@ -898,6 +912,23 @@ def render_formato(roteiro: dict, linha: list[dict], personagens: dict[str, dict
             continue
 
         cena = bloco["cena"]
+        ins = next((x for x in bloco.get("insertos") or [] if x["inicio"] <= t < x["fim"]), None)
+        if ins is not None and pasta is not None:
+            chave_i = (cena.get("id"), ins["k"], f.nome)
+            if chave_i not in cache_inserto:
+                from .desenhista import inserto_arquivo
+                arq = inserto_arquivo(pasta / "desenhos", cena.get("id", 0), ins["k"])
+                cache_inserto[chave_i] = (_cobrir(Image.open(arq).convert("RGBA"), f.largura, f.altura)
+                                          if arq.exists() else None)
+            img = cache_inserto[chave_i]
+            if img is not None:
+                p = (t - ins["inicio"]) / max(0.001, ins["fim"] - ins["inicio"])
+                mov = ins.get("movimento", "zoom")
+                zoom = 1.02 + (0.14 * p if mov == "zoom" else 0.06)
+                pan = p if mov == "pan_dir" else (1 - p) if mov == "pan_esq" else 0.5
+                yield montagem.compor_quadro(f, camera.recortar(img, f.largura, f.altura, zoom, pan), [],
+                                             legenda=ins.get("legenda", ""), t=t, tremida=0)
+                continue
         chave = ("cena", cena.get("id"), cena.get("cenario", "rua"), cena.get("hora", "dia"), f.nome)
         if chave not in cache_fundo:
             cache_fundo[chave] = fundo_da_cena(cena, pasta, f)
