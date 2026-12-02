@@ -92,7 +92,7 @@ async function renderizar(id) {
   const audio = pacote.audio && nomeSeguro(pacote.audio) ? path.join(pasta, pacote.audio) : null;
   await ffmpeg(['-framerate', String(fps), '-i', path.join(quadros, 'q%05d.jpg'),
     ...(audio && fs.existsSync(audio) ? ['-i', audio, '-c:a', 'aac', '-b:a', '192k', '-shortest'] : []),
-    '-c:v', 'libx264', '-preset', 'medium', '-crf', '20', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', video]);
+    '-c:v', 'libx264', '-preset', 'medium', '-crf', '23', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', video]);
   fs.rmSync(quadros, { recursive: true, force: true });
   est.estado = 'pronto'; est.segundos = Math.round((Date.now() - est.inicio) / 1000);
 }

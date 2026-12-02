@@ -15,7 +15,7 @@ from app.servicos import fila as fila_mod, gastos
 @pytest.fixture
 def produzir_falso(monkeypatch):
     """Produção falsa: não desenha, não fala, não gasta. Demora um pouco."""
-    async def falso(t, eid, rascunho=True, longo=False):
+    async def falso(t, eid, rascunho=True, longo=False, estilo="2d"):
         fila_mod.fila.comecar(t, "tema", "falso")
         await asyncio.sleep(0.4)
         fila_mod.fila.terminar(t, "tema")
@@ -42,7 +42,7 @@ def test_trabalho_fica_gravado_no_banco(cliente, produzir_falso):
     with banco.conectar() as con:
         linha = dict(con.execute("SELECT * FROM trabalho WHERE id = ?", (t["id"],)).fetchone())
     assert linha["tipo"] == "producao"
-    assert json.loads(linha["parametros_json"]) == {"episodio_id": eid, "rascunho": True, "longo": False}
+    assert json.loads(linha["parametros_json"]) == {"episodio_id": eid, "rascunho": True, "longo": False, "estilo": "2d"}
 
 
 def test_reiniciar_vira_interrompido_com_evento(cliente):
@@ -69,7 +69,7 @@ def test_repetir_usa_os_mesmos_parametros(cliente, produzir_falso):
     r = cliente.post(f"/api/agente/trabalhos/{t.id}/repetir", headers={"Idempotency-Key": "rep-1"})
     assert r.status_code == 202
     novo = r.json()["trabalho"]
-    assert novo["parametros"] == {"episodio_id": eid, "rascunho": False, "longo": True}
+    assert novo["parametros"] == {"episodio_id": eid, "rascunho": False, "longo": True, "estilo": "2d"}
     # mesma chave: não cria outro
     r2 = cliente.post(f"/api/agente/trabalhos/{t.id}/repetir", headers={"Idempotency-Key": "rep-1"})
     assert r2.json()["trabalho"]["id"] == novo["id"]

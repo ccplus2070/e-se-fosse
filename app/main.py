@@ -117,6 +117,7 @@ class NovoEpisodio(BaseModel):
     pilar: str = "Escola"
     elenco: list[str] = []
     origem: str = ""
+    estilo: str = "2d"          # 2d (clássico) ou 2-5d (câmera 3D)
 
 
 class Ajustes(BaseModel):
@@ -321,7 +322,7 @@ def listar_episodios() -> list[dict]:
 @app.post("/api/episodios")
 def criar_episodio(e: NovoEpisodio) -> dict:
     from .servicos import episodios
-    ep, _avisos = episodios.criar(e.tema, e.pilar, e.elenco, e.origem)
+    ep, _avisos = episodios.criar(e.tema, e.pilar, e.elenco, e.origem, estilo=e.estilo)
     return ep
 
 
@@ -341,7 +342,7 @@ async def criar_novelinha(n: NovaNovelinha) -> dict:
     from .servicos import episodios, roteirista
     try:
         criados, plano = await episodios.criar_novelinha(
-            n.tema, episodios=n.episodios, pilar=n.pilar, elenco=n.elenco, origem=n.origem)
+            n.tema, episodios=n.episodios, pilar=n.pilar, elenco=n.elenco, origem=n.origem, estilo=n.estilo)
     except (roteirista.ErroRoteiro, serie.ErroSerie) as erro:
         # aqui o plano é pedido na hora: sem provedor de roteiro (ou com plano
         # torto) a tela precisa do motivo, não de um 500 sem texto
@@ -355,6 +356,7 @@ async def criar_novelinha(n: NovaNovelinha) -> dict:
 class PedidoProducao(BaseModel):
     rascunho: bool = True
     longo: bool = False
+    estilo: str | None = None   # sem estilo: o do episódio
 
 
 @app.post("/api/episodios/{eid}/produzir")
@@ -363,7 +365,7 @@ async def produzir_episodio(eid: int, p: PedidoProducao) -> dict:
     from .servicos import trabalhos
     if not p.rascunho:
         await trabalhos.conferir_final(eid)
-    t, ja = trabalhos.pedir_producao(eid, p.rascunho, p.longo)
+    t, ja = trabalhos.pedir_producao(eid, p.rascunho, p.longo, p.estilo)
     return {"ja_na_fila": True, **t.como_dict()} if ja else t.como_dict()
 
 

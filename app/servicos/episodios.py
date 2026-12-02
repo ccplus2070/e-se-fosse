@@ -26,10 +26,22 @@ def ler(eid: int) -> dict[str, Any]:
     return dict(linha)
 
 
+ESTILOS = {"2d": "2D clássico", "2-5d": "2,5D (câmera 3D)"}
+
+
+def normalizar_estilo(valor: Any) -> str:
+    v = str(valor or "2d").strip().lower().replace(",", "-").replace(".", "-").replace(" ", "")
+    if v in ("2-5d", "25d", "2-5", "3d", "camera3d"):
+        return "2-5d"
+    if v in ESTILOS:
+        return v
+    raise ErroEstudio(400, "ESTILO_INVALIDO", f"Estilo '{valor}' não existe.", "Use 2d ou 2-5d.")
+
+
 def criar(tema: str, pilar: str = "Escola", elenco: list[str] | None = None,
           origem: str = "", rigoroso: bool = False, *, formato: str = "sketch",
           serie_nome: str = "", serie_numero: int = 0,
-          serie_id: str = "") -> tuple[dict[str, Any], list[str]]:
+          serie_id: str = "", estilo: str = "2d") -> tuple[dict[str, Any], list[str]]:
     """Cria o episódio. rigoroso=True (agente) valida pilar, elenco e regra 3.
 
     Marca registrada no tema não recusa: vira o clichê (regra 2), com aviso.
@@ -61,14 +73,15 @@ def criar(tema: str, pilar: str = "Escola", elenco: list[str] | None = None,
         elif marcas.achar(tema) and not config.carregar()["roteiro"].get("permitir_marcas"):
             tema = marcas.trocar(tema)
             avisos.append("Troquei a marca registrada pelo clichê (regra 2).")
+    estilo = normalizar_estilo(estilo)
     ts = banco.agora()
     with banco.conectar() as con:
         cur = con.execute(
             "INSERT INTO episodio (titulo, tema, pilar, passo, status, elenco, origem, criado_em,"
-            " alterado_em, formato, serie, serie_numero, serie_id)"
-            " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            " alterado_em, formato, serie, serie_numero, serie_id, estilo)"
+            " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (tema, tema, pilar, 2, "rascunho", json.dumps(elenco, ensure_ascii=False), origem, ts, ts,
-             formato, serie_nome, int(serie_numero), serie_id or ""))
+             formato, serie_nome, int(serie_numero), serie_id or "", estilo))
         novo = dict(con.execute("SELECT * FROM episodio WHERE id = ?", (cur.lastrowid,)).fetchone())
     novo["elenco"] = elenco
     (config.EPISODIOS / str(novo["id"])).mkdir(parents=True, exist_ok=True)
@@ -181,7 +194,8 @@ def serie_em_andamento() -> dict[str, Any] | None:
 
 async def criar_novelinha(tema: str, *, episodios: int = 5, pilar: str = "Escola",
                           elenco: list[str] | None = None,
-                          origem: str = "novelinha") -> tuple[list[dict[str, Any]], dict[str, Any]]:
+                          origem: str = "novelinha",
+                          estilo: str = "2d") -> tuple[list[dict[str, Any]], dict[str, Any]]:
     """Planeja a série inteira e cria um episódio por degrau (até cinco).
 
     A bíblia fica gravada na pasta de cada episódio: é o que permite o roteiro
@@ -199,7 +213,7 @@ async def criar_novelinha(tema: str, *, episodios: int = 5, pilar: str = "Escola
     plano["serie_id"] = uuid4().hex
     criados = []
     for item in plano["episodios"]:
-        ep, _avisos = criar(item["premissa"], pilar, elenco, origem, formato="novelinha",
+        ep, _avisos = criar(item["premissa"], pilar, elenco, origem, formato="novelinha", estilo=estilo,
                             serie_nome=plano["serie"], serie_numero=item["numero"],
                             serie_id=plano["serie_id"])
         criados.append(ep)

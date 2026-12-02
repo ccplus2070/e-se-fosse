@@ -27,7 +27,7 @@ from .elenco_audio import PerfilVoz, escolher_perfil
 EDGE_PT_BR = {
     "masculino": "pt-BR-AntonioNeural",
     "feminino": "pt-BR-FranciscaNeural",
-    "neutro": "pt-BR-ThalitaMultilingualNeural",
+    "neutro": "pt-BR-FranciscaNeural",
 }
 
 VOZES_EDGE = {
@@ -47,18 +47,17 @@ def voz_edge_do_perfil(perfil: PerfilVoz) -> str:
     return EDGE_PT_BR.get(perfil.sexo, EDGE_PT_BR["neutro"])
 
 
-# Uma voz por personagem. Sem isto, todo mundo caía em Antonio, Francisca e Thalita
-# (as três pt-BR) e mãe, vizinho e amigo saíam com o mesmo timbre no episódio.
+# O automático usa só as vozes brasileiras "puras". As multilíngues (Thalita, Andrew, Ava, Brian,
+# Emma) detectam o idioma sozinhas e escorregavam para o espanhol no meio da fala (o narrador do
+# episódio 9): continuam disponíveis, mas só como escolha manual no Elenco. Quem divide a mesma voz
+# ganha um tom um pouco diferente (tons_do_elenco), para mãe, vizinho e amigo não soarem iguais.
 VOZES_POR_SEXO = {
-    "masculino": ["pt-BR-AntonioNeural", "en-US-AndrewMultilingualNeural",
-                  "en-US-BrianMultilingualNeural"],
-    "feminino": ["pt-BR-FranciscaNeural", "pt-BR-ThalitaMultilingualNeural",
-                 "en-US-AvaMultilingualNeural", "en-US-EmmaMultilingualNeural"],
-    "neutro": ["pt-BR-ThalitaMultilingualNeural", "en-US-AvaMultilingualNeural",
-               "en-US-EmmaMultilingualNeural", "en-US-AndrewMultilingualNeural",
-               "pt-BR-AntonioNeural", "pt-BR-FranciscaNeural",
-               "en-US-BrianMultilingualNeural"],
+    "masculino": ["pt-BR-AntonioNeural"],
+    "feminino": ["pt-BR-FranciscaNeural"],
+    "neutro": ["pt-BR-FranciscaNeural", "pt-BR-AntonioNeural"],
 }
+# variação de tom (em "altura" do perfil; 1 = 12 Hz) para quem repete a mesma voz, na ordem
+VARIACOES_TOM = [0.0, 1.5, -1.0, 2.5, -2.0, 3.5, 0.75, -0.5]
 
 
 def vozes_do_elenco(personagens: dict[str, dict]) -> dict[str, str]:
@@ -81,9 +80,6 @@ def vozes_do_elenco(personagens: dict[str, dict]) -> dict[str, str]:
             continue
         perfil = escolher_perfil(personagens.get(nome) or {"nome": nome})
         preferidas = list(VOZES_POR_SEXO.get(perfil.sexo, VOZES_POR_SEXO["neutro"]))
-        if perfil.idade == "crianca":
-            # a Thalita é a única que soa como criança de verdade
-            preferidas.sort(key=lambda v: 0 if v == "pt-BR-ThalitaMultilingualNeural" else 1)
         escolhida = next((v for v in preferidas if v not in usadas), None)
         if escolhida is None:                # elenco maior que a paleta: repete a menos usada
             contagem = {v: sum(1 for x in alvo.values() if x == v) for v in preferidas}
@@ -91,6 +87,17 @@ def vozes_do_elenco(personagens: dict[str, dict]) -> dict[str, str]:
         alvo[nome] = escolhida
         usadas.add(escolhida)
     return alvo
+
+
+def tons_do_elenco(vozes: dict[str, str]) -> dict[str, float]:
+    """Quem divide a mesma voz ganha um tom diferente (estável: mesma ordem de nomes)."""
+    vistos: dict[str, int] = {}
+    saida = {}
+    for nome in sorted(vozes):
+        n = vistos.get(vozes[nome], 0)
+        vistos[vozes[nome]] = n + 1
+        saida[nome] = VARIACOES_TOM[n % len(VARIACOES_TOM)]
+    return saida
 
 
 # Motores cujos pesos não permitem uso comercial: o painel recusa no render final.
@@ -217,13 +224,22 @@ async def motor_ativo(base_url: str, chave: str | None) -> dict[str, Any]:
             "opcoes_comerciais": comerciais[:8]}
 
 
+# Limites do tom no Edge TTS. Abaixo de ~-30 Hz a voz do Antonio vira "monstro" (o Seu Jorge
+# saía com -156 Hz); acima de ~+150 Hz vira esquilo. Voz de idoso: grave e devagar, mas humana.
+EDGE_HZ_GRAVE, EDGE_HZ_AGUDO = -30, 150
+
+
+def tom_edge_hz(altura: float) -> int:
+    return int(max(EDGE_HZ_GRAVE, min(EDGE_HZ_AGUDO, round(altura * 12))))
+
+
 async def _falar_edge(texto: str, perfil: PerfilVoz, destino: Path) -> Path:
     import edge_tts
 
     voz = voz_edge_do_perfil(perfil)
     # edge-tts aceita variação de tom e velocidade em porcentagem/Hz.
     taxa = f"{int(round((perfil.velocidade - 1) * 100)):+d}%"
-    tom = f"{int(round(perfil.altura * 12)):+d}Hz"
+    tom = f"{tom_edge_hz(perfil.altura):+d}Hz"
     destino.parent.mkdir(parents=True, exist_ok=True)
     fala = edge_tts.Communicate(texto, voz, rate=taxa, pitch=tom)
     try:

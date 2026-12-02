@@ -89,7 +89,8 @@ async def conferir_final(eid: int) -> None:
                               "Instale o FLUX.2 [klein] 4B (Apache 2.0).", regra=19)
 
 
-def pedir_producao(eid: int, rascunho: bool = True, longo: bool = False) -> tuple[Trabalho, bool]:
+def pedir_producao(eid: int, rascunho: bool = True, longo: bool = False,
+                   estilo: str | None = None) -> tuple[Trabalho, bool]:
     """Põe a produção na fila. Devolve (trabalho, já_estava_na_fila).
     Para o render final, chame antes conferir_final(eid)."""
     from . import producao
@@ -98,12 +99,18 @@ def pedir_producao(eid: int, rascunho: bool = True, longo: bool = False) -> tupl
         if t["episodio_id"] == eid and t["tipo"] == "producao":
             return fila.ver(t["id"]), True
     conferir_trava()
-    parametros = {"episodio_id": eid, "rascunho": bool(rascunho), "longo": bool(longo)}
+    from . import episodios as _eps
+    estilo = _eps.normalizar_estilo(estilo or ep.get("estilo") or "2d")
+    if estilo != (ep.get("estilo") or "2d"):
+        with banco.conectar() as con:
+            con.execute("UPDATE episodio SET estilo = ? WHERE id = ?", (estilo, eid))
+    parametros = {"episodio_id": eid, "rascunho": bool(rascunho), "longo": bool(longo), "estilo": estilo}
+    etapas = producao.ETAPAS_25D if estilo == "2-5d" else None
     t = fila.novo(ep["titulo"] or ep["tema"], episodio_id=eid, tipo="producao",
-                  parametros=parametros)
+                  parametros=parametros, **({"etapas": etapas} if etapas else {}))
 
     async def tarefa(trab):
-        return await producao.produzir_episodio(trab, eid, rascunho=rascunho, longo=longo)
+        return await producao.produzir_episodio(trab, eid, rascunho=rascunho, longo=longo, estilo=estilo)
 
     fila.enfileirar(t, tarefa)
     return t, False
@@ -186,7 +193,8 @@ def repetir(tid: int) -> Trabalho:
                           "Para produzir de novo um episódio pronto, use …/produzir.")
     p = t.parametros or {}
     if t.tipo == "producao":
-        novo, _ = pedir_producao(int(p["episodio_id"]), p.get("rascunho", True), p.get("longo", False))
+        novo, _ = pedir_producao(int(p["episodio_id"]), p.get("rascunho", True), p.get("longo", False),
+                                 p.get("estilo"))
         return novo
     if t.tipo == "desenhista":
         return pedir_desenhista(int(p["episodio_id"]), p.get("rascunho", True),

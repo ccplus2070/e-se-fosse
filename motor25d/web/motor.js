@@ -70,13 +70,111 @@ function plano(grupo, w, h, tex, x, y, z, ry = 0, iluminado = true) {
   grupo.add(m);
   return m;
 }
+function caber(g, txt, maxW, tam, peso = 'bold') {           // a maior fonte em que o texto cabe
+  let t2 = tam;
+  do { g.font = `${peso} ${t2}px "DejaVu Sans", sans-serif`; t2 -= 4; } while (g.measureText(txt).width > maxW && t2 > 24);
+}
+function quebrar(g, txt, maxW, tam) {                         // até 2 linhas, cada uma cabendo
+  const pal = String(txt || '').split(/\s+/).filter(Boolean);
+  caber(g, txt, maxW, tam);
+  if (g.measureText(txt).width <= maxW || pal.length < 2) return [txt];
+  let melhor = [txt], pior = Infinity;
+  for (let i = 1; i < pal.length; i++) {
+    const a = pal.slice(0, i).join(' '), b = pal.slice(i).join(' ');
+    const d = Math.abs(a.length - b.length);
+    if (d < pior) { pior = d; melhor = [a, b]; }
+  }
+  return melhor;
+}
 function textoLousa(g, w, linhas) {
   g.fillStyle = 'rgba(255,255,255,.92)'; g.textAlign = 'center';
-  g.font = 'bold 110px "DejaVu Sans", sans-serif';
-  g.fillText((linhas[0] || '').slice(0, 20), w / 2, 210);
-  g.fillRect(w / 2 - 420, 240, 840, 8);
-  g.font = '60px "DejaVu Sans", sans-serif';
-  (linhas.slice(1, 3)).forEach((l, i) => g.fillText(l.slice(0, 30), w / 2, 400 + i * 120));
+  const titulo = quebrar(g, linhas[0] || '', w - 160, 110);
+  const tamT = titulo.length > 1 ? 82 : 110;
+  titulo.forEach((l, i) => { caber(g, l, w - 160, tamT); g.fillText(l, w / 2, 190 + i * (tamT + 12)); });
+  const yLinha = 190 + (titulo.length - 1) * (tamT + 12) + 34;
+  g.fillRect(w / 2 - 420, yLinha, 840, 8);
+  (linhas.slice(1, 3)).forEach((l, i) => { caber(g, l, w - 200, 60, 'normal'); g.fillText(l, w / 2, yLinha + 130 + i * 110); });
+}
+
+// ------------------------------------------------------------------ cenário vivo
+// Coisas que se mexem sozinhas no cenário (nuvens, pássaros, folhas, poeira na luz, ponteiros).
+// Tudo calculado a partir do tempo: o mesmo quadro sai sempre igual.
+const ANIMAR = [];
+const semente = (i) => { const x = Math.sin(i * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x); };
+function spriteCanvas(w, h, desenhar) {
+  const tex = texturaCanvas(w, h, desenhar);
+  return new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false }));
+}
+const NUVEM = (g, w, h) => {
+  g.fillStyle = '#ffffff'; g.strokeStyle = '#1a1a1a'; g.lineWidth = 7;
+  const bolas = [[0.3, 0.6, 0.22], [0.5, 0.45, 0.28], [0.7, 0.6, 0.2], [0.5, 0.66, 0.24]];
+  g.beginPath(); bolas.forEach(([x, y, r]) => { g.moveTo(x * w + r * w, y * h); g.arc(x * w, y * h, r * w, 0, 7); }); g.stroke();
+  bolas.forEach(([x, y, r]) => { g.beginPath(); g.arc(x * w, y * h, r * w - 3, 0, 7); g.fill(); });
+};
+const PASSARO = (g, w, h) => {
+  g.strokeStyle = '#1a1a1a'; g.lineWidth = 9; g.lineCap = 'round';
+  g.beginPath(); g.moveTo(8, h * 0.35); g.quadraticCurveTo(w * 0.28, h * 0.05, w / 2, h * 0.6);
+  g.quadraticCurveTo(w * 0.72, h * 0.05, w - 8, h * 0.35); g.stroke();
+};
+const BOLINHA = (g, w, h) => {
+  const gr = g.createRadialGradient(w / 2, h / 2, 0, w / 2, h / 2, w / 2);
+  gr.addColorStop(0, 'rgba(255,255,255,0.9)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = gr; g.fillRect(0, 0, w, h);
+};
+const FOLHA = (g, w, h) => {
+  g.fillStyle = '#e8a23a'; g.strokeStyle = '#1a1a1a'; g.lineWidth = 3;
+  g.beginPath(); g.ellipse(w / 2, h / 2, w * 0.42, h * 0.22, 0.6, 0, 7); g.fill(); g.stroke();
+};
+function particulas(grupo, n, tex, tam, caixa, mover) {
+  const geo = new THREE.BufferGeometry();
+  const pos = new Float32Array(n * 3);
+  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  const pts = new THREE.Points(geo, new THREE.PointsMaterial({ map: tex, size: tam, transparent: true, depthWrite: false, sizeAttenuation: true }));
+  grupo.add(pts);
+  ANIMAR.push((t) => {
+    for (let i = 0; i < n; i++) {
+      const [x, y, z] = mover(i, t, caixa);
+      pos[i * 3] = x; pos[i * 3 + 1] = y; pos[i * 3 + 2] = z;
+    }
+    geo.attributes.position.needsUpdate = true;
+  });
+}
+function vivo(grupo, c, limites) {
+  const externo = c.ambiente === 'externo';
+  if (externo) {
+    // nuvens passando no alto e pássaros cruzando o céu
+    for (let i = 0; i < 4; i++) {
+      const nuvem = spriteCanvas(512, 300, NUVEM);
+      const largura = 1.6 + semente(i) * 1.4;
+      nuvem.scale.set(largura, largura * 0.58, 1);
+      grupo.add(nuvem);
+      ANIMAR.push((t) => {
+        const faixa = 16;
+        nuvem.position.set(((semente(i + 9) * faixa + t * (0.12 + semente(i) * 0.12)) % faixa) - faixa / 2, 4.3 + semente(i + 3) * 1.3, -3.9 + i * 0.02);
+      });
+    }
+    for (let i = 0; i < 3; i++) {
+      const ave = spriteCanvas(128, 64, PASSARO);
+      grupo.add(ave);
+      ANIMAR.push((t) => {
+        const ciclo = 9 + i * 2.3, k = ((t + i * 3.1) % ciclo) / ciclo;
+        ave.position.set(mix(-7, 7, k), 4.6 + Math.sin(k * 6 + i) * 0.3 + i * 0.35, -3.6);
+        const bate = 0.55 + Math.abs(Math.sin(t * 9 + i)) * 0.45;
+        ave.scale.set(0.42, 0.21 * bate, 1);
+      });
+    }
+    // folhas caindo devagar, girando
+    particulas(grupo, 26, texturaCanvas(64, 64, FOLHA), 0.16, limites, (i, t) => {
+      const queda = (t * (0.35 + semente(i) * 0.25) + semente(i + 7) * 5) % 5;
+      return [mix(-5, 5, semente(i + 1)) + Math.sin(t * 1.3 + i) * 0.4, 4.6 - queda, mix(-3, 3, semente(i + 2))];
+    });
+  } else {
+    // poeira flutuando na luz (dá volume ao ar do ambiente)
+    particulas(grupo, 70, texturaCanvas(64, 64, BOLINHA), 0.05, limites, (i, t) => [
+      mix(-4.5, 4.5, semente(i)) + Math.sin(t * 0.3 + i) * 0.25,
+      0.3 + ((semente(i + 4) * 3.2 + t * (0.04 + semente(i + 2) * 0.05)) % 3.2),
+      mix(-3.5, 4, semente(i + 8)) + Math.cos(t * 0.25 + i) * 0.2]);
+  }
 }
 
 // ------------------------------------------------------------------ cenários
@@ -114,9 +212,18 @@ const MONTAR = {
       g.fillStyle = '#e8743b'; g.beginPath(); g.arc(128, 128, 120, 0, 7); g.fill();
       g.fillStyle = '#fbe3c4'; g.beginPath(); g.arc(128, 128, 98, 0, 7); g.fill();
       g.strokeStyle = '#111'; g.lineWidth = 8; g.beginPath(); g.arc(128, 128, 120, 0, 7); g.stroke();
-      g.lineWidth = 10; g.beginPath(); g.moveTo(128, 128); g.lineTo(128, 60); g.moveTo(128, 128); g.lineTo(175, 150); g.stroke();
+      g.fillStyle = '#111'; g.beginPath(); g.arc(128, 128, 10, 0, 7); g.fill();
     });
     plano(grupo, 0.8, 0.8, relogio, -0.6, 4.1, -4.97);
+    const ponteiro = (comp, larg) => {
+      const m = new THREE.Mesh(new THREE.PlaneGeometry(larg, comp), new THREE.MeshBasicMaterial({ color: '#111' }));
+      m.geometry.translate(0, comp / 2, 0);
+      m.position.set(-0.6, 4.1, -4.95);
+      grupo.add(m);
+      return m;
+    };
+    const horas = ponteiro(0.2, 0.035), minutos = ponteiro(0.29, 0.022);
+    ANIMAR.push((t) => { minutos.rotation.z = -t * 0.9; horas.rotation.z = -1.1 - t * 0.075; });
     const janela = texturaCanvas(512, 640, (g, w, h) => {
       g.fillStyle = '#f2c94c'; g.fillRect(0, 0, w, h);
       g.fillStyle = c.ceu || '#8fd3f4'; g.fillRect(30, 30, w - 60, h - 60);
@@ -165,6 +272,7 @@ Object.entries(P.cenarios || {}).forEach(([id, c], i) => {
   grupo.position.set(i * 60, 0, 0);
   const tipo = MONTAR[c.tipo] ? c.tipo : 'palco';
   const limites = MONTAR[tipo](grupo, c);
+  vivo(grupo, c, limites);
   cena.add(grupo);
   // um sol por cenário (sombras dentro do cenário)
   const sol = new THREE.DirectionalLight('#fff1d0', 2.2);
@@ -173,7 +281,7 @@ Object.entries(P.cenarios || {}).forEach(([id, c], i) => {
   Object.assign(sol.shadow.camera, { left: -7, right: 7, top: 7, bottom: -7, near: 1, far: 25 });
   sol.shadow.bias = -0.0008;
   cena.add(sol, sol.target);
-  CENARIOS[id] = { grupo, origem: grupo.position.clone(), ...limites, tipo };
+  CENARIOS[id] = { grupo, sol, origem: grupo.position.clone(), ...limites, tipo };
 });
 cena.fog = new THREE.Fog('#4a86c9', 10, 26);
 
@@ -199,9 +307,23 @@ for (const [id, a] of Object.entries(P.atores || {})) {
 function cenaEm(t) {
   return (P.cenas || []).find((c) => t >= c.ini && t < c.fim) || (P.cenas || [])[P.cenas.length - 1];
 }
+// deslocamento de quem anda/corre: o ator chega e fica; a câmera usa o mesmo cálculo (acompanha)
+function deslocamento(id, t) {
+  const d = { x: 0, z: 0, andando: false };
+  const cenaAgora = cenaEm(t);
+  for (const ac of (P.acoes || [])) {
+    if (ac.ator !== id || ac.tipo !== 'andar' || t < ac.ini || cenaEm(ac.ini) !== cenaAgora) continue;
+    const k = entre(t, ac.ini, ac.fim);
+    d.x += (ac.dx || 0) * suave(k); d.z += (ac.dz || 0) * suave(k);
+    if (k < 1) d.andando = true;
+  }
+  return d;
+}
 function posicionar(t) {
   const c = cenaEm(t);
   const cen = CENARIOS[c?.cenario] || Object.values(CENARIOS)[0];
+  // só o sol do cenário na tela acende (cada cenário tem o seu; todos juntos estouravam a imagem)
+  for (const outro of Object.values(CENARIOS)) outro.sol.visible = outro === cen;
   for (const at of Object.values(ATORES)) {
     const p = c?.posicoes?.[at.id];
     at.raiz.visible = !!p;
@@ -209,11 +331,13 @@ function posicionar(t) {
   }
   return cen;
 }
-const cabeca = (id, alt = 1.05) => {
+// ponto do ator na altura pedida (fração da altura do personagem), já com o deslocamento de quem anda
+function ponto(id, t, alt = 0.72) {
   const at = ATORES[id];
   if (!at || !at.raiz.visible) return null;
-  return V(at.raiz.position.x, alt * at.esc, at.raiz.position.z);
-};
+  const d = deslocamento(id, t);
+  return V(at.raiz.position.x + d.x, alt * 1.45 * at.esc, at.raiz.position.z + d.z);
+}
 
 const rostoEm = (id, t) => ((P.rostos || {})[id] || []).find((r) => t >= r.ini && t < r.fim)?.rosto || 'neutro';
 const bocaEm = (id, t) => ((P.boca || {})[id] || [])[Math.round(t * FPS)] || 0;
@@ -228,27 +352,44 @@ function atuar(t) {
     if (b !== at.boca && at.segura > 0) b = at.boca;     // segura 2 quadros: boca sem tremedeira
     else if (b !== at.boca) at.segura = 2;
     at.segura = Math.max(0, at.segura - 1); at.boca = b;
+    // troca de expressão dá um "pulinho" (como no desenho animado)
+    if (rosto !== at.rostoAtual) { at.rostoAtual = rosto; at.trocouEm = t; }
+    const pop = at.trocouEm != null ? Math.sin(entre(t, at.trocouEm, at.trocouEm + 0.18) * Math.PI) * 0.06 : 0;
     const tex = at.tex[`${rosto}-${b}`] || at.tex[`${rosto}-A`] || at.tex[`neutro-${b}`] || at.tex['neutro-A'];
     if (tex && at.mat.map !== tex) { at.mat.map = tex; at.carta.customDepthMaterial.map = tex; at.mat.needsUpdate = true; }
     // respiração + sílaba + ações (pulo, susto, tremida de NPC)
-    let sy = 1 + Math.sin(t * 2.3 + at.id.length) * 0.012 + ab * 0.05, sx = 1 - ab * 0.025, y = 0, x = 0;
+    let sy = 1 + Math.sin(t * 2.3 + at.id.length) * 0.012 + ab * 0.05 + pop, sx = 1 - ab * 0.025 + pop * 0.5, y = 0, x = 0;
     for (const ac of acaoEm(at.id, t)) {
       const k = entre(t, ac.ini, ac.fim);
       if (ac.tipo === 'pulo') y += Math.sin(k * Math.PI) * 0.5;
       if (ac.tipo === 'susto') { const s = Math.sin(k * Math.PI) * 0.12; sy += s; sx -= s * 0.4; }
       if (ac.tipo === 'tremida') x += Math.floor(t * 30) % 7 === 0 ? 0.06 : 0;
     }
+    const d = deslocamento(at.id, t);
+    if (d.andando) { y += Math.abs(Math.sin(t * 11)) * 0.06; sx *= 1 + Math.sin(t * 11) * 0.03; }
     at.pivo.scale.set(sx, sy, 1);
-    at.pivo.position.set(x, y, 0);
+    at.pivo.position.set(x + d.x, y, d.z);
+    at.sombra.position.set(d.x, 0.006, d.z);
     at.sombra.scale.set(1 - y * 0.8, 0.45 * (1 - y * 0.8), 1);
     // o recorte vira para a câmera só em parte: sobra perspectiva (profundidade)
-    const dx = camera.position.x - at.raiz.position.x, dz = camera.position.z - at.raiz.position.z;
+    const dx = camera.position.x - (at.raiz.position.x + d.x), dz = camera.position.z - (at.raiz.position.z + d.z);
     at.carta.rotation.y = Math.atan2(dx, dz) * 0.8;
   }
 }
 
-// ------------------------------------------------------------------ câmera: tipos de tomada
-const PLANOS = { close: [2.3, 38], medio: [3.0, 40], aberto: [4.6, 46] };
+// ------------------------------------------------------------------ câmera: enquadramento calculado
+// A distância sai do que precisa caber no quadro (meia largura e meia altura, em metros) e do formato:
+// no vertical (Shorts) manda a largura, no horizontal (YouTube) manda a altura. Assim ninguém fica de fora.
+const ASPECTO = L / A;
+const PLANOS = {
+  close: { meiaL: 0.42, meiaA: 0.40, fov: 36, alt: 0.82 },
+  medio: { meiaL: 0.62, meiaA: 0.62, fov: 40, alt: 0.68 },
+  aberto: { meiaL: 0.95, meiaA: 0.92, fov: 46, alt: 0.55 },
+};
+function distanciaParaCaber(meiaL, meiaA, fov) {
+  const tv = Math.tan((fov * Math.PI / 180) / 2);
+  return Math.max(meiaL / (tv * ASPECTO), meiaA / tv) + 0.15;
+}
 const orbita = (c, raio, ang, alt) => V(c.x + Math.sin(ang) * raio, alt, c.z + Math.cos(ang) * raio);
 function limitar(cen, pos) {                            // a câmera não atravessa parede nem sai do palco
   const o = cen.origem;
@@ -257,56 +398,70 @@ function limitar(cen, pos) {                            // a câmera não atrave
   pos.y = Math.max(0.6, pos.y);
   return pos;
 }
+function enquadrar(cen, alvo, plano, ang, esc = 1, empurra = 0) {
+  const p = PLANOS[plano] || PLANOS.medio;
+  const d = distanciaParaCaber(p.meiaL * esc, p.meiaA * esc, p.fov) * (1 + empurra);
+  const foco = alvo.clone();
+  return { pos: limitar(cen, orbita(foco, d, ang, foco.y + 0.18 * esc)), alvo: foco, fov: p.fov, foco };
+}
 function estado(i, k, prof = 0) {
   const tm = P.tomadas[i];
-  const cen = posicionar(mix(tm.ini, tm.fim, Math.min(k, 0.999)));
+  const tt = mix(tm.ini, tm.fim, Math.min(k, 0.999));
+  const cen = posicionar(tt);
   const giroMax = cen.giroMax;
   const clampAng = (a) => Math.max(-giroMax, Math.min(giroMax, a));
-  const [raio, fov] = PLANOS[tm.plano || 'medio'] || PLANOS.medio;
-  const alvoAtor = cabeca(tm.ator) || cabeca(Object.keys(ATORES).find((id) => ATORES[id].raiz.visible)) || V(cen.origem.x, 1, cen.origem.z);
-  const altCam = 1.3 * (ATORES[tm.ator]?.esc || 1);
+  const plano = tm.plano || 'medio';
+  const esc = ATORES[tm.ator]?.esc || 1;
+  const visivel = Object.keys(ATORES).find((id) => ATORES[id].raiz.visible);
+  const alvoAtor = ponto(tm.ator, tt, (PLANOS[plano] || PLANOS.medio).alt) || ponto(visivel, tt) || V(cen.origem.x, 1, cen.origem.z);
   if (tm.tipo === 'chicote' || (tm.tipo === 'impacto' && prof < 2)) {
-    const mesmo = (j, tt) => j >= 0 && j < P.tomadas.length && cenaEm(tt)?.cenario === cenaEm(tm.ini + 0.001)?.cenario;
+    const mesmo = (j, t2) => j >= 0 && j < P.tomadas.length && cenaEm(t2)?.cenario === cenaEm(tm.ini + 0.001)?.cenario;
     const ant = i > 0 && mesmo(i - 1, P.tomadas[i - 1].fim - 0.001) ? estado(i - 1, 1, prof + 1) : null;
     if (tm.tipo === 'chicote') {
       const prox = mesmo(i + 1, P.tomadas[i + 1]?.ini + 0.001) ? estado(i + 1, 0, prof + 1) : ant;
       const a = ant || prox, b = prox || ant, kk = suave(k);
       return { pos: a.pos.clone().lerp(b.pos, kk), alvo: a.alvo.clone().lerp(b.alvo, suave(kk)), fov: mix(a.fov, b.fov, kk), foco: kk < 0.5 ? a.foco : b.foco, rapido: true };
     }
-    const fim = { pos: limitar(cen, orbita(alvoAtor, 2.2, clampAng(tm.lado || 0), altCam + 0.15)), alvo: alvoAtor.clone().setY(alvoAtor.y + 0.12), fov: 34, foco: alvoAtor };
-    const abertura = { pos: limitar(cen, orbita(alvoAtor, 4.8, clampAng(tm.lado || 0), altCam + 0.5)), alvo: alvoAtor, fov: 46, foco: alvoAtor };
+    const rosto = ponto(tm.ator, tt, 0.84) || alvoAtor;
+    const fim = enquadrar(cen, rosto, 'close', clampAng(tm.lado || 0), esc, -0.12);
+    fim.fov = 34;
+    const abertura = enquadrar(cen, alvoAtor, 'aberto', clampAng(tm.lado || 0), esc, 0.2);
     const ini = ant || abertura, kk = suave(entre(k, 0, 0.55));
     return { pos: ini.pos.clone().lerp(fim.pos, kk), alvo: ini.alvo.clone().lerp(fim.alvo, suave(entre(k, 0, 0.4))), fov: mix(ini.fov, fim.fov, suave(entre(k, 0.3, 0.7))), foco: k < 0.3 ? ini.foco : fim.foco };
   }
   if (tm.tipo === 'voo') {
     const de = cen.origem.clone().add(cen.entrada);
-    const para = limitar(cen, orbita(alvoAtor, raio, clampAng(tm.lado ?? 0.2), altCam));
+    const para = enquadrar(cen, alvoAtor, plano, clampAng(tm.lado ?? 0.2), esc);
     const kk = suave(k);
-    return { pos: de.lerp(para, kk), alvo: V(cen.origem.x - 0.5, 1.7, cen.origem.z - 4).lerp(alvoAtor, kk), fov: mix(48, fov, k), foco: alvoAtor };
+    return { pos: de.lerp(para.pos, kk), alvo: V(cen.origem.x - 0.5, 1.7, cen.origem.z - 4).lerp(para.alvo, kk), fov: mix(48, para.fov, k), foco: para.foco };
   }
   if (tm.tipo === 'dois') {
-    const [a, b] = (tm.atores || []).map((id) => cabeca(id, 0.9)).filter(Boolean);
-    const meio = a && b ? a.clone().lerp(b, 0.5) : alvoAtor;
-    const sep = a && b ? a.distanceTo(b) : 1;
-    const d = Math.max(4.4, sep * 2.6 + 2.6);
-    const kk = suave(k);
-    const pos = limitar(cen, V(meio.x + (tm.lado || 0) * 0.6, mix(1.45, 1.75, kk), meio.z + mix(d, d * 1.22, kk)));
-    return { pos, alvo: meio, fov: mix(46, 50, k), foco: meio };
+    const pts = (tm.atores || []).map((id) => ponto(id, tt, 0.55)).filter(Boolean);
+    if (!pts.length) pts.push(alvoAtor);
+    const minX = Math.min(...pts.map((p) => p.x)), maxX = Math.max(...pts.map((p) => p.x));
+    const meio = V((minX + maxX) / 2, 0.8, pts.reduce((s, p) => s + p.z, 0) / pts.length);
+    const fov = 44;
+    const d = distanciaParaCaber((maxX - minX) / 2 + 0.75, 0.95, fov) * mix(1.0, 1.12, suave(k));
+    const pos = limitar(cen, V(meio.x + (tm.lado || 0) * 0.5, mix(1.3, 1.55, suave(k)), meio.z + d));
+    return { pos, alvo: meio, fov, foco: meio };
   }
-  // fala e orbita: gira em volta de quem fala e aproxima devagar
-  const giro = tm.tipo === 'orbita' ? (tm.giro ?? 0.9) : (tm.giro ?? 0.25);
+  // fala: câmera parada (só uma aproximação lenta); órbita: a volta grande dos momentos fortes.
+  // Nas duas, a câmera acompanha se o personagem andar ou correr.
+  const orbitando = tm.tipo === 'orbita';
+  const giro = orbitando ? (tm.giro ?? 1.7) : (tm.giro ?? 0);
   const ang = clampAng(mix(tm.lado || 0, (tm.lado || 0) + giro, suave(k)));
-  const pos = limitar(cen, orbita(alvoAtor, mix(raio * 1.12, raio, suave(k)), ang, mix(altCam + 0.05, altCam - 0.08, k)));
-  return { pos, alvo: alvoAtor, fov, foco: alvoAtor };
+  return enquadrar(cen, alvoAtor, plano, ang, esc, orbitando ? mix(0.15, 0, suave(k)) : mix(0.05, 0, k));
 }
+let tremor = 0;
 function cameraEm(t) {
   let i = (P.tomadas || []).findIndex((tm) => t >= tm.ini && t < tm.fim);
   if (i < 0) i = P.tomadas.length - 1;
   const tm = P.tomadas[i];
   const r = estado(i, entre(t, tm.ini, tm.fim));
   posicionar(t);
-  const tr = 0.01;                                         // câmera na mão (determinística)
-  r.pos.x += Math.sin(t * 7.1) * tr; r.pos.y += Math.sin(t * 5.3 + 1) * tr;
+  tremor = tremorEm(t);
+  const tr = 0.004 + tremor;                               // quase parada; treme só nos efeitos                                // câmera na mão (determinística) + tremor dos efeitos
+  r.pos.x += Math.sin(t * 7.1 + (tremor ? t * 40 : 0)) * tr; r.pos.y += Math.sin(t * 5.3 + 1 + (tremor ? t * 37 : 0)) * tr;
   camera.position.copy(r.pos);
   camera.fov = r.fov; camera.updateProjectionMatrix();
   camera.lookAt(r.alvo);
@@ -330,7 +485,7 @@ const acabamento = new ShaderPass({
       c.rgb = (c.rgb - 0.5) * 1.06 + 0.5;
       float v = smoothstep(0.95, 0.35, distance(vUv, vec2(0.5)));
       c.rgb *= mix(0.82, 1.0, v);
-      c.rgb += (r(vUv * 1000.0) - 0.5) * 0.03;
+      c.rgb += (r(vUv * 1000.0) - 0.5) * 0.018;
       gl_FragColor = c;
     }`,
 });
@@ -343,22 +498,86 @@ document.body.appendChild(tela);
 const g2 = tela.getContext('2d');
 function textoGrosso(txt, x, y, tam, cor, borda = 20) {
   g2.font = `900 ${tam}px "DejaVu Sans", sans-serif`;
+  const largura = g2.measureText(txt).width + borda;          // encolhe para caber (nunca corta palavra)
+  if (largura > L * 0.9) { tam = Math.floor(tam * (L * 0.9) / largura); borda = Math.max(10, borda * tam / 104); g2.font = `900 ${tam}px "DejaVu Sans", sans-serif`; }
   g2.textAlign = 'center'; g2.lineJoin = 'round';
   g2.lineWidth = borda; g2.strokeStyle = '#111'; g2.strokeText(txt, x, y);
   g2.fillStyle = cor; g2.fillText(txt, x, y);
 }
+// efeitos: onomatopeia em estouro de quadrinho, confete, linhas de velocidade, clarão (o tremor vai na câmera)
+const EFEITOS = [...(P.efeitos || [])];
+for (const tm of (P.tomadas || [])) {                       // chicote e impacto ganham efeitos sozinhos
+  if (tm.tipo === 'chicote') EFEITOS.push({ tipo: 'linhas', ini: tm.ini, fim: tm.fim + 0.05 });
+  if (tm.tipo === 'impacto') {
+    EFEITOS.push({ tipo: 'tremor', ini: tm.ini + 0.35, fim: tm.ini + 0.7, forca: 0.05 });
+    EFEITOS.push({ tipo: 'linhas', ini: tm.ini, fim: tm.ini + 0.45 });
+    EFEITOS.push({ tipo: 'clarao', ini: tm.ini + 0.3, fim: tm.ini + 0.45 });
+  }
+}
+const ativos = (t, tipo) => EFEITOS.filter((e) => e.tipo === tipo && t >= e.ini && t < e.fim);
+function tremorEm(t) {
+  return ativos(t, 'tremor').reduce((s, e) => s + (e.forca || 0.04) * Math.sin(entre(t, e.ini, e.fim) * Math.PI), 0);
+}
+function estouro(x, y, raio, pontas, cor, giro) {
+  g2.save(); g2.translate(x, y); g2.rotate(giro);
+  g2.beginPath();
+  for (let i = 0; i < pontas * 2; i++) {
+    const r = i % 2 ? raio * 0.62 : raio * (1 + semente(i) * 0.15);
+    const a = (i / (pontas * 2)) * Math.PI * 2;
+    g2.lineTo(Math.cos(a) * r, Math.sin(a) * r);
+  }
+  g2.closePath(); g2.fillStyle = cor; g2.fill(); g2.lineWidth = 10; g2.strokeStyle = '#111'; g2.stroke();
+  g2.restore();
+}
+function efeitos2d(t) {
+  for (const e of ativos(t, 'linhas')) {                  // linhas de velocidade saindo do centro
+    const a = Math.sin(entre(t, e.ini, e.fim) * Math.PI) * 0.55;
+    g2.save(); g2.globalAlpha = a; g2.strokeStyle = '#ffffff'; g2.lineCap = 'round';
+    for (let i = 0; i < 36; i++) {
+      const ang = (i / 36) * Math.PI * 2 + semente(i) * 0.1, r0 = Math.max(L, A) * (0.32 + semente(i + 5) * 0.12);
+      g2.lineWidth = 4 + semente(i + 2) * 10;
+      g2.beginPath(); g2.moveTo(L / 2 + Math.cos(ang) * r0, A / 2 + Math.sin(ang) * r0);
+      g2.lineTo(L / 2 + Math.cos(ang) * Math.max(L, A), A / 2 + Math.sin(ang) * Math.max(L, A)); g2.stroke();
+    }
+    g2.restore();
+  }
+  for (const e of ativos(t, 'clarao')) {
+    g2.save(); g2.globalAlpha = Math.sin(entre(t, e.ini, e.fim) * Math.PI) * 0.5; g2.fillStyle = '#fff'; g2.fillRect(0, 0, L, A); g2.restore();
+  }
+  for (const e of ativos(t, 'confete')) {
+    const k = t - e.ini;
+    for (let i = 0; i < 110; i++) {
+      const x = semente(i) * L + Math.sin(k * 3 + i) * 30, y = -40 + ((semente(i + 3) * A * 0.4 + k * (380 + semente(i + 1) * 420)) % (A + 80));
+      g2.save(); g2.translate(x, y); g2.rotate(k * 6 + i);
+      g2.fillStyle = ['#ff4d6d', '#ffd23f', '#7cf08a', '#7fd3ff', '#c3a6ff'][i % 5];
+      g2.fillRect(-9, -5, 18, 10); g2.restore();
+    }
+  }
+  for (const e of ativos(t, 'onomatopeia')) {              // "PUF!", "BUM!" em estouro de quadrinho
+    const k = entre(t, e.ini, e.fim);
+    const pop = k < 0.15 ? suave(k / 0.15) * 1.15 : (k > 0.85 ? 1 - suave((k - 0.85) / 0.15) : 1);
+    const x = (e.x ?? 0.5) * L, y = (e.y ?? 0.36) * A, giro = (semente(e.ini * 10) - 0.5) * 0.4;
+    g2.save(); g2.translate(x, y); g2.scale(pop, pop); g2.translate(-x, -y);
+    estouro(x, y, Math.min(L, A) * 0.24, 12, e.cor || '#ffd23f', giro);
+    g2.save(); g2.translate(x, y); g2.rotate(giro * 0.6);
+    textoGrosso(String(e.texto || '').toUpperCase(), 0, Math.min(L, A) * 0.04, Math.min(L, A) * 0.12, '#ff4d6d', 18);
+    g2.restore(); g2.restore();
+  }
+}
 function hud(t) {
+  efeitos2d(t);
   const p = (P.legendas || []).find((w) => t >= w.ini && t < w.fim + 0.06);
   if (p) {
     const pop = 1 + Math.max(0, 0.12 - (t - p.ini)) * 1.6;
-    g2.save(); g2.translate(L / 2, A * 0.8); g2.scale(pop, pop);
-    textoGrosso(String(p.texto).toUpperCase(), 0, 0, 104, p.cor || '#ffffff');
+    g2.save(); g2.translate(L / 2, A * (L > A ? 0.86 : 0.8)); g2.scale(pop, pop);
+    textoGrosso(String(p.texto).toUpperCase(), 0, 0, L > A ? 84 : 104, p.cor || '#ffffff');
     g2.restore();
   }
   const ti = P.titulo;
   if (ti && t < ti.ate) {
     g2.globalAlpha = Math.min(1, t * 4) * (1 - entre(t, ti.ate - 0.35, ti.ate));
-    (ti.linhas || []).forEach((l, i) => textoGrosso(l, L / 2, 250 + i * 100, i ? 92 : 76, i ? '#ffd23f' : '#ffffff', 16));
+    const topo = L > A ? 140 : 250, passo = L > A ? 90 : 100;
+    (ti.linhas || []).forEach((l, i) => textoGrosso(l, L / 2, topo + i * passo, i ? 92 : 76, i ? '#ffd23f' : '#ffffff', 16));
     g2.globalAlpha = 1;
   }
 }
@@ -373,6 +592,7 @@ window.quadro = (n) => {
     const ti = t + (i / sub) * (0.5 / FPS);
     const ri = i ? cameraEm(ti) : r;
     atuar(ti);
+    for (const f of ANIMAR) f(ti);
     bokeh.uniforms.focus.value = camera.position.distanceTo(ri.foco || camera.position.clone().add(V(0, 0, -3)));
     acabamento.uniforms.semente.value = (n % 97) * 1.37;
     composer.render();
