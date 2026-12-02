@@ -4,6 +4,11 @@ O que mudou no estúdio para o agente, do mais novo para o mais antigo. Toda mel
 afeta o Grok (rotas, comandos, regras de uso ou o prompt) entra aqui e aparece no painel
 em Sistema › Integração e no Manual (/grok).
 
+## 2026-12-02 · Sem rascunho: toda produção sai em 1080p
+- `POST /api/agente/episodios/{id}/produzir`: o campo `rascunho` é ignorado; sai sempre em 1080p com qualidade final.
+- Aprovar roteiro e desenhos ficou opcional antes de produzir (não dá mais 409 CHECKPOINT_PENDENTE). Prévia e publicação continuam só do Julio.
+- A licença comercial (regra 19) é conferida em toda produção.
+
 ## 2026-12-02 · Docker do PC com controle no painel (liga só o que precisa)
 - `GET /api/agente/pc/demanda` agora traz `servicos` (comfyui, ouvido, voz, motor25d), `desligar_agora`, `ocioso_min` e `modo`. O porteiro liga só esses serviços.
 - Ajustes › Docker do PC (só o Julio): Automático, Ligado por 1 h ou Desligado; minutos parado antes de desligar; se o Ateliê pode ligar o PC (padrão: não).

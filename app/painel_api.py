@@ -684,6 +684,27 @@ def listar_cenarios() -> dict:
             "horas": list(imagem_ia.HORAS)}
 
 
+@rota.delete("/cenarios/{nome}")
+def apagar_cenario(nome: str) -> dict:
+    """Tira o cenário (as versões 16:9 e 9:16) da biblioteca: vai para dados/.lixeira-cenarios.
+    A próxima história que pedir esse lugar desenha de novo."""
+    import re as _re
+    if not _re.fullmatch(r"[a-z0-9-]{2,80}", nome):
+        raise HTTPException(400, "Nome de cenário inválido.")
+    lixeira = config.DADOS / ".lixeira-cenarios"
+    lixeira.mkdir(parents=True, exist_ok=True)
+    movidos = []
+    for suf in ("h", "v"):
+        arq = config.CENARIOS / f"{nome}-{suf}.png"
+        if arq.exists():
+            arq.replace(lixeira / f"{datetime.now():%Y%m%d-%H%M%S}-{arq.name}")
+            movidos.append(arq.name)
+    if not movidos:
+        raise HTTPException(404, "Cenário não encontrado.")
+    registro.anotar(f"Cenário {nome} foi para a lixeira ({', '.join(movidos)}).", "aviso", "cenarios")
+    return {"ok": True, "movidos": movidos}
+
+
 @rota.post("/cenarios")
 async def gerar_cenario(p: PedidoCenario) -> dict:
     from .servicos import cenarios, imagem_ia

@@ -5677,7 +5677,7 @@
             "EstudioToken": []
           }
         ],
-        "summary": "Produzir rascunho ou final",
+        "summary": "Produzir (sempre 1080p, qualidade final)",
         "tags": [
           "agente"
         ]

@@ -524,7 +524,9 @@ def cenario(tipo: str, hora: str, destino: Path, proporcao: str = "16:9",
         "no realistic perspective, no fine linework. Big flat shapes only.\n"
         "- Keep the lower middle area empty, so characters can stand there.\n"
         f"BRAZIL: any sign or written word is in BRAZILIAN PORTUGUESE (PADARIA, SORVETE, "
-        f"MERCADO, LANCHES, ESCOLA, FLORES), never in English. Few words, prefer drawings.")
+        f"MERCADO, LANCHES, ESCOLA, FLORES), never in English. Few words, prefer drawings.\n"
+        "FINAL RULE: the place is EMPTY. Nobody in it: no person, no kid, no character, no face, "
+        "no silhouette, no animal. Characters are added later on top.")
     img = _gerar([prompt], proporcao=proporcao)
     destino.parent.mkdir(parents=True, exist_ok=True)
     img.convert("RGB").save(destino, quality=94)

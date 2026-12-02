@@ -109,11 +109,15 @@ def test_reprovar_exige_nota_e_gera_evento(cliente):
     assert ev and ev[-1]["dados"]["nota"] == "a piada não fecha"
 
 
-def test_final_com_checkpoint_pendente_da_409(cliente):
+def test_produzir_nao_espera_aprovacao_de_roteiro_e_arte(cliente, monkeypatch):
+    """Sem rascunho (decisão do Julio): toda produção é a final, e roteiro/arte viraram opcionais.
+    A trava que fica é a da publicação (prévia e publicação só do Julio)."""
+    from app.servicos import trabalhos as t
+    pedidos = []
+    monkeypatch.setattr(t, "pedir_producao", lambda *a, **k: (pedidos.append(a) or type("T", (), {"como_dict": lambda s: {"id": 1}})(), False))
     eid, _ = _episodio_com_roteiro(cliente)
-    r = cliente.post(f"/api/agente/episodios/{eid}/produzir", json={"rascunho": False})
-    assert r.status_code == 409 and r.json()["erro"]["codigo"] == "CHECKPOINT_PENDENTE"
-    assert set(r.json()["erro"]["detalhes"]["faltam"]) == {"roteiro", "arte"}
+    r = cliente.post(f"/api/agente/episodios/{eid}/produzir", json={"rascunho": True})
+    assert r.status_code == 202 and pedidos and pedidos[0][1] is False      # pedido de rascunho vira final
 
 
 def test_final_desligavel_so_por_ajuste(cliente, ajustes, monkeypatch):

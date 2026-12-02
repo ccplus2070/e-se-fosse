@@ -516,9 +516,8 @@ class PedidoProducao(BaseModel):
 async def produzir_episodio(eid: int, p: PedidoProducao) -> dict:
     """Põe o episódio na fila e devolve o trabalho para acompanhar."""
     from .servicos import trabalhos
-    if not p.rascunho:
-        await trabalhos.conferir_final(eid)
-    t, ja = trabalhos.pedir_producao(eid, p.rascunho, p.longo, p.estilo)
+    await trabalhos.conferir_licencas(eid)          # sem rascunho: toda produção é a final (1080p)
+    t, ja = trabalhos.pedir_producao(eid, False, p.longo, p.estilo)
     return {"ja_na_fila": True, **t.como_dict()} if ja else t.como_dict()
 
 
