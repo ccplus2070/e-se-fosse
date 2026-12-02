@@ -78,6 +78,7 @@ def test_pacote_completo(estudio, tmp_path):
     assert any(l["cor"] == "#ff4d6d" for l in pacote["legendas"])           # palavra-chave em destaque
     assert pacote["titulo"]["linhas"][0].startswith("E SE")
     assert all(n.replace("-", "").replace(".", "").replace("_", "").isalnum() for n in arquivos)
+    assert any(s["arquivo"] == "som-whoosh.wav" for s in pacote["sons"]) and "som-whoosh.wav" in arquivos
 
 
 def test_rosto_cai_para_o_que_existe():
@@ -85,6 +86,8 @@ def test_rosto_cai_para_o_que_existe():
     assert d.rosto_para("neutro", True, tem) == "falando"
     assert d.rosto_para("panico", True, tem) == "falando"
     assert d.rosto_para("empolgado", False, tem) == "feliz"
+    assert d.rosto_para("empolgado", True, {"empolgado-A", "falando-A", "falando-C"}) == "falando"
+    assert d.rosto_para("panico", True, {"panico-A", "panico-C", "falando-A"}) == "panico"
     assert d.rosto_para("triste", False, tem) == "neutro"
 
 

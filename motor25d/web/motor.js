@@ -346,6 +346,12 @@ const acaoEm = (id, t) => (P.acoes || []).filter((a) => a.ator === id && t >= a.
 function atuar(t) {
   for (const at of Object.values(ATORES)) {
     if (!at.raiz.visible) continue;
+    // quem fica colado na câmera e não é o foco sai do caminho (senão tapa a tela num giro)
+    if (focoAtual && !focoAtual.has(at.id)) {
+      const dd = deslocamento(at.id, t);
+      const perto = Math.hypot(camera.position.x - (at.raiz.position.x + dd.x), camera.position.z - (at.raiz.position.z + dd.z));
+      if (perto < 1.25 * at.esc) { at.raiz.visible = false; continue; }
+    }
     const rosto = rostoEm(at.id, t);
     const ab = bocaEm(at.id, t);
     let b = ab < 0.12 ? 'A' : ab < 0.45 ? 'C' : 'D';
@@ -355,7 +361,10 @@ function atuar(t) {
     // troca de expressão dá um "pulinho" (como no desenho animado)
     if (rosto !== at.rostoAtual) { at.rostoAtual = rosto; at.trocouEm = t; }
     const pop = at.trocouEm != null ? Math.sin(entre(t, at.trocouEm, at.trocouEm + 0.18) * Math.PI) * 0.06 : 0;
-    const tex = at.tex[`${rosto}-${b}`] || at.tex[`${rosto}-A`] || at.tex[`neutro-${b}`] || at.tex['neutro-A'];
+    // falando, a boca mexer vale mais que a expressão: sem a boca desta expressão, usa a de "falando"
+    const bocaAberta = (r) => at.tex[`${r}-${b}`] || (b === 'C' ? at.tex[`${r}-D`] : b === 'D' ? at.tex[`${r}-C`] : null);
+    const tex = (b === 'A' ? at.tex[`${rosto}-A`] : (bocaAberta(rosto) || bocaAberta('falando') || bocaAberta('neutro')))
+      || at.tex[`${rosto}-A`] || at.tex[`neutro-${b}`] || at.tex['neutro-A'];
     if (tex && at.mat.map !== tex) { at.mat.map = tex; at.carta.customDepthMaterial.map = tex; at.mat.needsUpdate = true; }
     // respiração + sílaba + ações (pulo, susto, tremida de NPC)
     let sy = 1 + Math.sin(t * 2.3 + at.id.length) * 0.012 + ab * 0.05 + pop, sx = 1 - ab * 0.025 + pop * 0.5, y = 0, x = 0;
@@ -373,7 +382,22 @@ function atuar(t) {
     at.sombra.scale.set(1 - y * 0.8, 0.45 * (1 - y * 0.8), 1);
     // o recorte vira para a câmera só em parte: sobra perspectiva (profundidade)
     const dx = camera.position.x - (at.raiz.position.x + d.x), dz = camera.position.z - (at.raiz.position.z + d.z);
-    at.carta.rotation.y = Math.atan2(dx, dz) * 0.8;
+    const ang = Math.atan2(dx, dz);                       // 0 = câmera de frente para o personagem
+    const graus = Math.abs(ang) * 180 / Math.PI;
+    // kit de ângulos: passou de ~55° para o lado, a arte vira 3/4, perfil, 3/4 de costas ou costas
+    // (o outro lado é espelhado) e o recorte fica de frente para a câmera
+    const vista = graus < 55 ? null : graus < 80 ? 'tres-quartos' : graus < 122 ? 'perfil' : graus < 158 ? 'tres-quartos-costas' : 'costas';
+    // de lado ele continua falando: usa a boca C/D desenhada naquele ângulo (se existir)
+    const texVista = vista && ((b !== 'A' && (at.tex[`ang-${vista}-${b}`] || at.tex[`ang-${vista}-${b === 'C' ? 'D' : 'C'}`]))
+      || at.tex[`ang-${vista}`]);
+    if (texVista) {
+      if (at.mat.map !== texVista) { at.mat.map = texVista; at.carta.customDepthMaterial.map = texVista; at.mat.needsUpdate = true; }
+      at.carta.rotation.y = ang;
+      at.carta.scale.x = ang > 0 ? -1 : 1;
+    } else {
+      at.carta.rotation.y = ang * 0.8;
+      at.carta.scale.x = 1;
+    }
   }
 }
 
@@ -441,7 +465,7 @@ function estado(i, k, prof = 0) {
     const minX = Math.min(...pts.map((p) => p.x)), maxX = Math.max(...pts.map((p) => p.x));
     const meio = V((minX + maxX) / 2, 0.8, pts.reduce((s, p) => s + p.z, 0) / pts.length);
     const fov = 44;
-    const d = distanciaParaCaber((maxX - minX) / 2 + 0.75, 0.95, fov) * mix(1.0, 1.12, suave(k));
+    const d = distanciaParaCaber((maxX - minX) / 2 + 0.75, 0.95, fov) * mix(1.1, 0.96, suave(k));   // aproxima devagar
     const pos = limitar(cen, V(meio.x + (tm.lado || 0) * 0.5, mix(1.3, 1.55, suave(k)), meio.z + d));
     return { pos, alvo: meio, fov, foco: meio };
   }
@@ -453,11 +477,13 @@ function estado(i, k, prof = 0) {
   return enquadrar(cen, alvoAtor, plano, ang, esc, orbitando ? mix(0.15, 0, suave(k)) : mix(0.05, 0, k));
 }
 let tremor = 0;
+let focoAtual = null;                                      // quem a tomada está mostrando (não some)
 function cameraEm(t) {
   let i = (P.tomadas || []).findIndex((tm) => t >= tm.ini && t < tm.fim);
   if (i < 0) i = P.tomadas.length - 1;
   const tm = P.tomadas[i];
   const r = estado(i, entre(t, tm.ini, tm.fim));
+  focoAtual = new Set([tm.ator, ...(tm.atores || [])].filter(Boolean));
   posicionar(t);
   tremor = tremorEm(t);
   const tr = 0.004 + tremor;                               // quase parada; treme só nos efeitos                                // câmera na mão (determinística) + tremor dos efeitos
@@ -564,8 +590,37 @@ function efeitos2d(t) {
     g2.restore(); g2.restore();
   }
 }
+// fecho: selo redondo do canal flutuando + nome; nas novelinhas, "CONTINUA…" também
+let imgLogo = null;
+if (P.final?.logo) { imgLogo = new Image(); imgLogo.src = BASE + P.final.logo; }
+function fecho(t) {
+  const f = P.final;
+  if (!f || !imgLogo?.complete || t < f.ini) return;
+  const k = t - f.ini;
+  const entra = k < 0.35 ? 1 - Math.pow(1 - k / 0.35, 3) * 1.0 : 1;          // pop de entrada
+  const sobra = k < 0.35 ? Math.sin((k / 0.35) * Math.PI) * 0.12 : 0;
+  const esc = Math.max(0.01, entra + sobra);
+  const raio = Math.min(L, A) * (L > A ? 0.17 : 0.24);
+  const cx = L / 2, cy = A * (L > A ? 0.4 : 0.36) + Math.sin(k * 2.6) * raio * 0.08;   // flutua
+  g2.save(); g2.translate(cx, cy); g2.rotate(Math.sin(k * 1.9) * 0.06); g2.scale(esc, esc);
+  g2.beginPath(); g2.arc(0, 0, raio + 12, 0, Math.PI * 2); g2.fillStyle = '#111'; g2.fill();
+  g2.beginPath(); g2.arc(0, 0, raio, 0, Math.PI * 2); g2.save(); g2.clip();
+  g2.drawImage(imgLogo, -raio, -raio, raio * 2, raio * 2); g2.restore();
+  g2.restore();
+  if (k > 0.25) {
+    const a = Math.min(1, (k - 0.25) / 0.25);
+    g2.save(); g2.globalAlpha = a;
+    textoGrosso(f.texto || '', cx, cy + raio + Math.min(L, A) * 0.13, Math.min(L, A) * 0.1, '#ffd23f', 18);
+    if (f.continua) {
+      const pontos = '.'.repeat(1 + Math.floor(k * 3) % 3);
+      textoGrosso('CONTINUA' + pontos, cx, cy + raio + Math.min(L, A) * 0.25 + Math.sin(k * 3.1) * 8, Math.min(L, A) * 0.085, '#ffffff', 16);
+    }
+    g2.restore();
+  }
+}
 function hud(t) {
   efeitos2d(t);
+  fecho(t);
   const p = (P.legendas || []).find((w) => t >= w.ini && t < w.fim + 0.06);
   if (p) {
     const pop = 1 + Math.max(0, 0.12 - (t - p.ini)) * 1.6;

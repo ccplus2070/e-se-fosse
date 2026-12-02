@@ -1100,6 +1100,10 @@ def render_formato(roteiro: dict, linha: list[dict], personagens: dict[str, dict
         yield quadro_final
 
 
+# Som de fundo (trilha e ambiente) 20% mais baixo que antes: as vozes estavam disputando com a música.
+FUNDO = 0.8
+
+
 def render_audio(roteiro: dict, linha: list[dict], personagens: dict[str, dict],
                  destino: Path) -> Path:
     duracao = linha[-1]["fim"]
@@ -1119,7 +1123,7 @@ def render_audio(roteiro: dict, linha: list[dict], personagens: dict[str, dict],
         if bloco["tipo"] == "final":
             mus = som("musicas", "coracao")
             if mus is not None:
-                mix.em_loop(mus, max(0.0, bloco["inicio"] - EMENDA_SOM), bloco["fim"], 0.18,
+                mix.em_loop(mus, max(0.0, bloco["inicio"] - EMENDA_SOM), bloco["fim"], 0.18 * FUNDO,
                             rampa_s=EMENDA_SOM)
             s = som("efeitos", "plim")
             if s is not None:
@@ -1135,7 +1139,7 @@ def render_audio(roteiro: dict, linha: list[dict], personagens: dict[str, dict],
         fim_som = bloco["fim"] + EMENDA_SOM
         amb = som("ambientes", mapa_amb["camada"])
         if amb is not None:
-            mix.em_loop(amb, ini_som, fim_som, mapa_amb["volume"], rampa_s=EMENDA_SOM)
+            mix.em_loop(amb, ini_som, fim_som, mapa_amb["volume"] * FUNDO, rampa_s=EMENDA_SOM)
         n_cenas = sum(1 for b in linha if b["tipo"] == "cena")
         tr = elenco_audio.escolher_trilha(i - 1, n_cenas)
         mus = som("musicas", tr["faixa"])
@@ -1144,11 +1148,11 @@ def render_audio(roteiro: dict, linha: list[dict], personagens: dict[str, dict],
             if bloco["pausa"] and bloco["falas"]:
                 virada = bloco["falas"][-1]["inicio"]
                 corte = max(bloco["inicio"], virada - bloco["pausa"])
-                mix.em_loop(mus, ini_som, corte, tr["volume"], rampa_s=EMENDA_SOM)
-                mix.em_loop(mus, corte, virada, tr["volume"] * 0.35, rampa_s=0.05)
-                mix.em_loop(mus, virada, fim_som, tr["volume"], rampa_s=EMENDA_SOM)
+                mix.em_loop(mus, ini_som, corte, tr["volume"] * FUNDO, rampa_s=EMENDA_SOM)
+                mix.em_loop(mus, corte, virada, tr["volume"] * FUNDO * 0.35, rampa_s=0.05)
+                mix.em_loop(mus, virada, fim_som, tr["volume"] * FUNDO, rampa_s=EMENDA_SOM)
             else:
-                mix.em_loop(mus, ini_som, fim_som, tr["volume"], rampa_s=EMENDA_SOM)
+                mix.em_loop(mus, ini_som, fim_som, tr["volume"] * FUNDO, rampa_s=EMENDA_SOM)
         from .vetor import efeitos as efeitos_visuais
         sons_das_falas = {efeitos_visuais.EFEITOS[ef]["som"] for fala in bloco["falas"]
                           if (ef := efeitos_visuais.nome_do_efeito(fala_do_roteiro(cena, bloco, fala).get("efeito")))}

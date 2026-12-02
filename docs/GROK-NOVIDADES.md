@@ -4,6 +4,12 @@ O que mudou no estúdio para o agente, do mais novo para o mais antigo. Toda mel
 afeta o Grok (rotas, comandos, regras de uso ou o prompt) entra aqui e aparece no painel
 em Sistema › Integração e no Manual (/grok).
 
+## 2026-12-02 · Ateliê do elenco (melhora os personagens com o estúdio ocioso)
+- `GET /api/agente/atelie`: o que falta em cada personagem (bocas, ângulos, bocas de lado, ações), a fila e as propostas esperando o Julio.
+- `POST /api/agente/atelie/pedidos` `{personagem, tipo: angulo|boca|sequencia|refazer, alvo, nota}`: pede uma melhoria (sobe para a frente da fila). Ex.: `{"personagem":"Tucano","tipo":"refazer","alvo":"angulo-perfil","nota":"tom de pele igual ao da arte de frente"}`.
+- Aprovar/descartar propostas é só do Julio (403 `ATELIE_SO_JULIO`).
+- Kit de ângulos agora tem bocas de lado (`angulo-perfil-C/D`, `angulo-tres-quartos-C/D`): no 2,5D o personagem continua falando quando a câmera gira.
+
 ## 2026-12-01 · Estilo do vídeo: 2D clássico ou 2,5D (câmera 3D)
 - O 2,5D também faz o vídeo longo 16:9 do YouTube (com `longo: true`); o enquadramento se adapta ao formato.
 - Vozes: o automático usa só as vozes brasileiras (Antonio e Francisca), com tons diferentes por personagem; as multilíngues escorregavam para o espanhol e ficaram só como escolha manual. Voz de idoso não desce mais que -30 Hz.

@@ -61,6 +61,9 @@ def _pe_px(arq: Path) -> int:
         return 49
 
 
+VISTAS_ANGULO = ("tres-quartos", "perfil", "tres-quartos-costas", "costas")
+
+
 def artes_do_ator(nome: str) -> dict[str, Path]:
     pasta = config.PERSONAGENS / apelido(nome)
     saida = {}
@@ -69,6 +72,12 @@ def artes_do_ator(nome: str) -> dict[str, Path]:
             arq = pasta / f"{rosto}-{boca}.png"
             if arq.exists():
                 saida[f"{rosto}-{boca}"] = arq
+    if saida:                                  # kit de ângulos: o motor troca a vista quando a câmera gira
+        for vista in VISTAS_ANGULO:
+            for suf, chave in (("", f"ang-{vista}"), ("-C", f"ang-{vista}-C"), ("-D", f"ang-{vista}-D")):
+                arq = pasta / f"angulo-{vista}{suf}.png"
+                if arq.exists():
+                    saida[chave] = arq
     return saida
 
 
@@ -83,16 +92,24 @@ def _escala(registro: dict[str, Any]) -> float:
     return {"adulto": 1.12, "idoso": 1.08}.get(p.idade, 1.0)
 
 
+# expressão parecida, para quando a da fala não tem a boca aberta desenhada
+PARECIDA = {"empolgado": "feliz", "bravo": "falando", "triste": "neutro", "susto": "panico"}
+
+
 def rosto_para(emocao: str, falando: bool, tem: set[str]) -> str:
-    """O rosto que existe para a emoção; falando sem emoção forte usa o rosto 'falando'."""
+    """O rosto que existe para a emoção. Falando, só vale rosto com boca aberta (C ou D): sem isso o
+    personagem falava de boca fechada (a Mel "empolgado" só tinha a boca A)."""
     emocao = (emocao or "neutro").lower()
-    if emocao in ("neutro", "") and falando and "falando-A" in tem:
-        return "falando"
-    if f"{emocao}-A" in tem:
-        return emocao
-    if emocao == "empolgado" and "feliz-A" in tem:
-        return "feliz"
-    return "falando" if falando and "falando-A" in tem else "neutro"
+    abre = lambda r: f"{r}-C" in tem or f"{r}-D" in tem           # noqa: E731
+    if falando:
+        for r in ([] if emocao in ("neutro", "") else [emocao, PARECIDA.get(emocao, "")]) + ["falando", "neutro"]:
+            if r and f"{r}-A" in tem and abre(r):
+                return r
+        return "falando" if "falando-A" in tem else "neutro"
+    for r in (emocao, PARECIDA.get(emocao, "")):
+        if r and f"{r}-A" in tem:
+            return r
+    return "neutro"
 
 
 # --------------------------------------------------------------------------- boca
@@ -346,12 +363,25 @@ def montar_pacote(roteiro: dict[str, Any], linha: list[dict[str, Any]], personag
     titulo = {"linhas": [" ".join(palavras[:meio]), " ".join(palavras[meio:])] if len(palavras) > 2 else [texto0],
               "ate": round(max(1.2, min(primeira_fala, 3.0)), 3)}
 
+    # ------------------------------------------------ fecho: logo do canal flutuando
+    final = None
+    logo = config.DADOS / "canal" / "foto-perfil-B.png"
+    if logo.exists():
+        arquivos["logo-canal.png"] = logo
+        novelinha = str(roteiro.get("formato") or "") == "novelinha" or bool(roteiro.get("serie"))
+        final = {"logo": "logo-canal.png", "ini": round(max(0.0, total - 2.6), 3), "texto": "TÁ, E SE FOSSE!",
+                 "continua": novelinha}
+
+    # ------------------------------------------------ sons sincronizados com a imagem
+    sons, arquivos_sons = _sons(tomadas, efeitos, acoes, audio.parent)
+    arquivos.update(arquivos_sons)
+
     pacote = {
-        "versao": 1, "formato": {"largura": formato[0], "altura": formato[1], "fps": FPS},
+        "versao": 1, "formato": {"largura": formato[0], "altura": formato[1], "fps": FPS}, "sons": sons,
         "total": total, "audio": "mix.wav", "cenarios": cenarios, "atores": atores,
         "cenas": [{k: v for k, v in c.items() if not k.startswith("_")} for c in cenas],
         "rostos": rostos, "boca": boca, "acoes": acoes, "tomadas": tomadas,
-        "legendas": legendas, "titulo": titulo, "efeitos": efeitos,
+        "legendas": legendas, "titulo": titulo, "efeitos": efeitos, "final": final,
     }
     return pacote, arquivos
 
@@ -360,6 +390,58 @@ def montar_pacote(roteiro: dict[str, Any], linha: list[dict[str, Any]], personag
 # (fator sobre o lado de quem escuta; 0 = de frente, 1 = 3/4, 1,6 = quase perfil)
 VARIACAO_ANGULO = [1.0, 0.2, 1.6, 0.6]
 PLANOS_ROTACAO = ["medio", "close", "medio", "aberto"]
+
+
+def _whoosh(destino: Path, dur: float = 0.35) -> Path:
+    """Chicote de câmera: ruído filtrado que sobe e desce (sintetizado, licença própria)."""
+    if destino.exists():
+        return destino
+    sr = 44100
+    n = int(sr * dur)
+    rng = np.random.default_rng(7)
+    ruido = rng.standard_normal(n)
+    env = np.sin(np.linspace(0, np.pi, n)) ** 1.6
+    k = np.linspace(0.02, 0.35, n)                        # filtro passa-baixa que abre: "fuuush"
+    saida, y = np.zeros(n), 0.0
+    for i in range(n):
+        y += k[i] * (ruido[i] - y)
+        saida[i] = y
+    saida = saida / (np.abs(saida).max() or 1) * env * 0.8
+    destino.parent.mkdir(parents=True, exist_ok=True)
+    with wave.open(str(destino), "wb") as w:
+        w.setnchannels(1); w.setsampwidth(2); w.setframerate(sr)
+        w.writeframes((saida * 32767).astype("<i2").tobytes())
+    return destino
+
+
+def _sons(tomadas: list[dict], efeitos: list[dict], acoes: list[dict], pasta: Path) -> tuple[list[dict], dict[str, Path]]:
+    sons: list[dict] = []
+    arquivos: dict[str, Path] = {}
+    efeitos_dir = config.TRILHAS / "efeitos"
+
+    def usar(nome: str, arq: Path) -> str | None:
+        if not arq.exists():
+            return None
+        arquivos[nome] = arq
+        return nome
+    whoosh = usar("som-whoosh.wav", _whoosh(pasta / "whoosh.wav"))
+    for tm in tomadas:
+        if tm["tipo"] == "chicote" and whoosh:
+            sons.append({"arquivo": whoosh, "t": round(tm["ini"], 3), "volume": 0.55})
+        if tm["tipo"] == "impacto" and whoosh:
+            sons.append({"arquivo": whoosh, "t": round(tm["ini"] + 0.05, 3), "volume": 0.45})
+    pancada = usar("som-pancada.wav", efeitos_dir / "pancada.wav")
+    plim = usar("som-plim.wav", efeitos_dir / "plim.wav")
+    passos = usar("som-passos.wav", efeitos_dir / "passos-rapidos.wav")
+    for e in efeitos:
+        if e["tipo"] == "onomatopeia" and pancada:
+            sons.append({"arquivo": pancada, "t": e["ini"], "volume": 0.5})
+        if e["tipo"] == "confete" and plim:
+            sons.append({"arquivo": plim, "t": e["ini"], "volume": 0.4})
+    for a in acoes:
+        if a["tipo"] == "andar" and passos:
+            sons.append({"arquivo": passos, "t": a["ini"], "volume": 0.35})
+    return sorted(sons, key=lambda s: s["t"])[:60], arquivos
 
 
 def _tomadas(cenas: list[dict], falas: list[dict], total: float) -> list[dict]:
@@ -399,9 +481,18 @@ def _tomadas(cenas: list[dict], falas: list[dict], total: float) -> list[dict]:
             prox = minhas[k + 1] if k + 1 < len(minhas) else None
             fim_tomada = (float(prox["inicio"]) - 0.05) if prox else c["fim"] if ci == len(cenas) - 1 else min(c["fim"], fim + 0.6)
             emo = str(f.get("emocao", "neutro")).lower()
-            if aid is None:                                   # narrador: plano de todos recuando
-                por({"ini": ini - 0.05, "fim": fim_tomada, "tipo": "dois",
-                     "atores": c["_presentes"][:2] or [primeiro]})
+            if aid is None:                                   # narrador: geral e reações, cortando a cada ~2 s
+                presentes = c["_presentes"] or [primeiro]
+                pedacos = max(1, round((fim_tomada - ini) / 2.0))
+                passo = (fim_tomada - (ini - 0.05)) / pedacos
+                for j in range(pedacos):
+                    a0, a1 = ini - 0.05 + j * passo, ini - 0.05 + (j + 1) * passo
+                    if j % 2 == 0 or len(presentes) == 0:
+                        por({"ini": a0, "fim": a1, "tipo": "dois", "atores": presentes[:2]})
+                    else:
+                        quem = presentes[(j // 2) % len(presentes)]
+                        por({"ini": a0, "fim": a1, "tipo": "fala", "ator": quem, "plano": "close",
+                             "lado": 0.45 if j % 4 == 1 else -0.45, "giro": 0.0})
                 anterior = None
                 continue
             # chicote quando muda quem fala com emoção forte (no máximo um a cada dois)
@@ -425,8 +516,10 @@ def _tomadas(cenas: list[dict], falas: list[dict], total: float) -> list[dict]:
                 por({"ini": ini - 0.1, "fim": fim_tomada, "tipo": "impacto", "ator": aid, "lado": lado * 0.4})
             elif emo in EMOCAO_FORTE:
                 # a única hora em que a câmera gira de verdade: volta grande em quem entrou em pânico
+                # sai do ângulo atual e vai até o PERFIL (~100°): é aí que a lateral do personagem aparece
+                sentido = 1 if lado >= 0 else -1
                 por({"ini": ini - 0.1, "fim": fim_tomada, "tipo": "orbita", "ator": aid, "plano": "medio",
-                     "lado": lado, "giro": -1.7 if lado > 0 else 1.7})
+                     "lado": round(lado * 0.4, 3), "giro": round(sentido * 1.55, 3)})
             elif fim - ini > 2.6:                             # fala longa: corta para um segundo ângulo
                 meio = ini + (fim - ini) * 0.5
                 por({"ini": ini - 0.1, "fim": meio, "tipo": "fala", "ator": aid, "plano": plano, "lado": lado, "giro": 0.0})
@@ -434,8 +527,14 @@ def _tomadas(cenas: list[dict], falas: list[dict], total: float) -> list[dict]:
                      "plano": "close" if plano != "close" else "aberto", "lado": -lado * 0.5, "giro": 0.0})
                 vez[aid] += 1
             else:                                             # fala comum: câmera parada
-                por({"ini": ini - 0.1, "fim": fim_tomada, "tipo": "fala", "ator": aid, "plano": plano,
+                reage = (ouvinte and fim - ini > 1.8 and
+                         (str(f.get("texto", "")).rstrip().endswith(("!", "?")) or emo in RISO))
+                corte = fim - 0.5 if reage else fim_tomada
+                por({"ini": ini - 0.1, "fim": corte, "tipo": "fala", "ator": aid, "plano": plano,
                      "lado": lado, "giro": 0.0})
+                if reage:                                     # a cara de quem escuta segura a piada
+                    por({"ini": corte, "fim": fim_tomada, "tipo": "fala", "ator": ouvinte, "plano": "close",
+                         "lado": -base * 0.8, "giro": 0.0})
             anterior = aid
         if not minhas:
             por({"ini": ini_cena, "fim": c["fim"], "tipo": "dois" if len(c["_presentes"]) >= 2 else "fala",
