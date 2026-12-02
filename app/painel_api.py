@@ -469,7 +469,7 @@ async def sugerir_ideias(p: PedidoIdeias) -> dict:
 
 
 @rota.post("/episodios/{eid}/previa-virada", status_code=202)
-async def previa_virada(eid: int):
+async def previa_virada(eid: int, estilo: str | None = None):
     from tempfile import TemporaryDirectory
     from .servicos.fila import fila
     from .servicos import produtor, producao
@@ -480,10 +480,16 @@ async def previa_virada(eid: int):
     if not cenas:
         raise HTTPException(422, "Escreva o roteiro primeiro.")
     cena = next((c for c in reversed(cenas) if c.get("piada")), cenas[-1])
+    escolhido = ep.get("estilo") or "2d"
+    permitidos = ("2d", "2-5d") if escolhido == "ambos" else (escolhido,)
+    estilo = estilo or permitidos[0]
+    if estilo not in permitidos:
+        raise HTTPException(422, "Escolha um estilo disponível neste episódio.")
     trecho = {**roteiro, "cenas": [cena], "comentario": "", "pergunta": "", "gancho": ""}
 
     for ativo in fila.ativos():
-        if ativo["tipo"] == "previa-virada" and ativo["episodio_id"] == eid:
+        if (ativo["tipo"] == "previa-virada" and ativo["episodio_id"] == eid
+                and ativo["parametros"].get("estilo") == estilo):
             return ativo
 
     async def fazer(trabalho):
@@ -494,13 +500,13 @@ async def previa_virada(eid: int):
         with TemporaryDirectory(dir=alvo) as tmp:
             resultado = await produtor.produzir(trecho, Path(tmp), atores, rascunho=True,
                                                 formatos=("short",), momentos=False, desenhar=False,
-                                                episodio_id=eid, estilo=ep.get("estilo") or "2d", apenas_video=True)
-            Path(resultado["short"]).replace(alvo / "virada.mp4")
+                                                episodio_id=eid, estilo=estilo, apenas_video=True)
+            Path(resultado["short"]).replace(alvo / f"virada-{estilo}.mp4")
         fila.terminar(trabalho, "virada")
-        return {"url": f"/api/arquivo/previas/{eid}/virada.mp4", "cena": cena["id"]}
+        return {"url": f"/api/arquivo/previas/{eid}/virada-{estilo}.mp4", "cena": cena["id"]}
 
     trabalho = fila.novo("Prévia da virada", etapas=[("virada", "Renderizar cena")],
-                         episodio_id=eid, tipo="previa-virada")
+                         episodio_id=eid, tipo="previa-virada", parametros={"estilo": estilo})
     fila.enfileirar(trabalho, fazer)
     return trabalho.como_dict()
 
@@ -522,13 +528,13 @@ async def chamar_sala(p: PedidoSala) -> dict:
 
 
 @rota.post("/tarefas/{chave}/cancelar")
-def cancelar_tarefa(chave: str) -> dict:
+async def cancelar_tarefa(chave: str) -> dict:
     """Para a Sala de roteiristas ou a escrita de um roteiro que já começou."""
     from .servicos import debate_roteiro, sala_roteiristas, tarefas
     m = re.fullmatch(r"sala-roteiristas|roteiro-(\d+)", chave)
     if not m:
         raise HTTPException(400, "Esta tarefa não pode ser parada por aqui.")
-    parou = tarefas.cancelar(chave)
+    parou = await tarefas.cancelar(chave)
     if chave == "sala-roteiristas":
         sala_roteiristas.encerrar_se_parada(sala_roteiristas.ler_atual(), rodando=False)
     else:

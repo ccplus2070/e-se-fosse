@@ -685,9 +685,8 @@ function desenharReuniao(ate) {
   const dentro = d.participantes.filter((p) => !saiu.has(p));
   const n = Math.max(dentro.length, 1);
   const lugares = dentro.map((p, k) => {
-    const ang = Math.PI * (1.08 + (0.84 * (k + 0.5)) / n);          // arco de cima da mesa
-    const x = 26 + (48 * (k + 0.5)) / n, y = 49.5;                       // em fila atrás da mesa, como na sala de cima
-    void ang;
+    const ang = (2 * Math.PI * k) / n - Math.PI / 2;
+    const x = 50 + 34 * Math.cos(ang), y = 54 + 17 * Math.sin(ang);
     const est = p === pensando ? 'pensando' : p === falando ? 'falando' : 'ouvindo';
     return `<div class="lugar ${est}" style="left:${x}%;top:${y}%">
       ${est === 'pensando' ? '<div class="sala-balao">pensando…</div>' : est === 'falando' ? '<div class="sala-balao">💬</div>' : ''}
@@ -711,7 +710,7 @@ function desenharReuniao(ate) {
     <div class="sala-dentro">
       <div class="placar">${placar}</div>
       ${ultima?.quem === 'Estúdio' ? `<div class="aviso-estudio">${esc(ultima.texto)}</div>` : ''}
-      <div class="mesa-grande"></div>
+      <div class="mesa-grande" aria-hidden="true"><i></i><i></i><i></i></div>
       ${lugares}
       ${legenda}
     </div>`;
@@ -1760,7 +1759,7 @@ function vigiarRoteiro(eid) {
 ACOES['previa-virada'] = async b => {
   const caixa = $('#player-virada');
   await ocupado(b, async () => {
-    let tarefa = await api(`/episodios/${b.dataset.id}/previa-virada`, { metodo: 'POST' });
+    let tarefa = await api(`/episodios/${b.dataset.id}/previa-virada?estilo=${encodeURIComponent(b.dataset.estilo)}`, { metodo: 'POST' });
     while (['na_fila', 'rodando'].includes(tarefa.estado) && caixa.isConnected) {
       await new Promise(resolve => setTimeout(resolve, 2000));
       tarefa = await api(`/trabalhos/${tarefa.id}`);
@@ -1799,7 +1798,8 @@ async function abaRoteiro(corpo, d) {
         ${botaoRefazer('btn p')}
       </div>
     </div>
-    <button class="btn" data-acao="previa-virada" data-id="${d.id}">Ver a virada com som</button>
+    ${(d.estilo === 'ambos' ? ['2d', '2-5d'] : [d.estilo || '2d']).map(e =>
+      `<button class="btn" data-acao="previa-virada" data-id="${d.id}" data-estilo="${esc(e)}">Ver a virada em ${e === '2d' ? '2D' : '2,5D'} com som</button>`).join(' ')}
     <div id="player-virada"></div>
     ${memoriaDaSerie(d)}
     ${htmlDebate(d.debate_roteiro)}
