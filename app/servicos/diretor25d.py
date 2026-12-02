@@ -74,9 +74,10 @@ def artes_do_ator(nome: str) -> dict[str, Path]:
                 saida[f"{rosto}-{boca}"] = arq
     if saida:                                  # kit de ângulos: o motor troca a vista quando a câmera gira
         for vista in VISTAS_ANGULO:
-            arq = pasta / f"angulo-{vista}.png"
-            if arq.exists():
-                saida[f"ang-{vista}"] = arq
+            for suf, chave in (("", f"ang-{vista}"), ("-C", f"ang-{vista}-C"), ("-D", f"ang-{vista}-D")):
+                arq = pasta / f"angulo-{vista}{suf}.png"
+                if arq.exists():
+                    saida[chave] = arq
     return saida
 
 

@@ -1922,6 +1922,7 @@ async function telaElenco() {
     <div class="abas" role="tablist">
       <button role="tab" data-aba-el="personagens" aria-selected="${ELENCO.aba === 'personagens'}">${ic('pessoas', 'p')}Personagens</button>
       <button role="tab" data-aba-el="cenarios" aria-selected="${ELENCO.aba === 'cenarios'}">${ic('imagem', 'p')}Cenários</button>
+      <button role="tab" data-aba-el="atelie" aria-selected="${ELENCO.aba === 'atelie'}">${ic('varinha', 'p')}Ateliê</button>
     </div>
     <div id="elenco-corpo"><p class="carregando">Carregando…</p></div>`;
   $('.abas', tela).onclick = (e) => {
@@ -1934,9 +1935,117 @@ async function telaElenco() {
   desenharElenco();
 }
 
+// ------------------------------------------------------------------ Ateliê do elenco
+// Com o estúdio ocioso, o Ateliê melhora os personagens sozinho (ângulos, bocas de frente e de lado,
+// ações com mais quadros) e deixa tudo como PROPOSTA: nada entra em uso sem você aprovar.
+const TIPO_ATELIE = { angulo: 'ângulo', boca: 'boca', sequencia: 'ação', refazer: 'refazer' };
+const corNota = (n) => (n >= 8 ? 'verde' : n >= 6 ? 'amarela' : 'vermelha');
+async function desenharAtelie(corpo, silencioso = false) {
+  let r;
+  try { r = await api('/atelie'); } catch (e) { if (!silencioso) corpo.innerHTML = alerta('erro', 'alerta', esc(e.message)); return; }
+  if (silencioso && ELENCO.atelieAssinatura === JSON.stringify([r.fila.length, r.propostas.length, r.trabalhando?.id, r.parado, r.feitos_hoje])) return;
+  ELENCO.atelieAssinatura = JSON.stringify([r.fila.length, r.propostas.length, r.trabalhando?.id, r.parado, r.feitos_hoje]);
+  const a = r.ajustes;
+  const estado = r.trabalhando
+    ? `<span class="tag amarela"><span class="ponto"></span> desenhando: ${esc(r.trabalhando.personagem)} · ${esc(TIPO_ATELIE[r.trabalhando.tipo])} ${esc(r.trabalhando.alvo)}</span>`
+    : r.parado ? `<span class="tag">parado: ${esc(r.parado)}</span>` : '<span class="tag verde">pronto para trabalhar</span>';
+  const proposta = (p) => `
+    <div class="cartao" style="padding:12px">
+      <div class="acoes" style="justify-content:flex-start;margin-bottom:8px">
+        <b>${esc(p.personagem)}</b><span class="tag">${esc(TIPO_ATELIE[p.tipo] || p.tipo)} · ${esc(p.alvo)}</span>
+        <span class="tag ${corNota(p.nota)}" title="${esc(p.fiscal?.motivo || 'cores e proporção iguais à arte de frente')}">nota ${p.nota}</span>
+      </div>
+      <div style="display:grid;grid-template-columns:repeat(${p.atual ? 3 : 2},1fr);gap:8px;text-align:center">
+        <figure style="margin:0"><img src="${esc(p.frente)}" alt="" style="width:100%;background:#fff;border-radius:8px"><figcaption class="dica">frente</figcaption></figure>
+        ${p.atual ? `<figure style="margin:0"><img src="${esc(p.atual)}" alt="" style="width:100%;background:#fff;border-radius:8px"><figcaption class="dica">atual</figcaption></figure>` : ''}
+        <figure style="margin:0"><img src="${esc(p.url)}" alt="" style="width:100%;background:#fff;border-radius:8px;outline:3px solid var(--verde, #2a9d5b)"><figcaption class="dica">proposta</figcaption></figure>
+      </div>
+      ${p.fiscal?.motivo ? `<p class="dica" style="margin:6px 0 0">Fiscal: ${esc(p.fiscal.motivo)}</p>` : ''}
+      <div class="acoes" style="justify-content:flex-start;margin-top:8px">
+        <button class="btn p primario" data-acao="atelie-decidir" data-id="${p.id}" data-d="aprovar">Aprovar</button>
+        <button class="btn p" data-acao="atelie-decidir" data-id="${p.id}" data-d="refazer">Refazer</button>
+        <button class="btn p" data-acao="atelie-decidir" data-id="${p.id}" data-d="descartar">Descartar</button>
+      </div>
+    </div>`;
+  const personagem = (i) => `
+    <div class="lista-item" style="align-items:flex-start">
+      <img src="${esc(i.retrato)}" alt="" style="width:56px;height:56px;object-fit:contain;background:#fff;border-radius:8px;flex:none">
+      <div class="corpo" style="min-width:0">
+        <strong>${esc(i.nome)}</strong>
+        <div class="bp-barra" style="height:6px;border-radius:6px;background:var(--borda);margin:6px 0;overflow:hidden"><i style="display:block;height:100%;width:${Math.round(i.completo * 100)}%;background:var(--verde, #2a9d5b)"></i></div>
+        <span class="dica">${Math.round(i.completo * 100)}% completo · ${i.angulos.length}/4 ângulos · ${i.bocas_lado.length}/4 bocas de lado · ${Object.values(i.acoes).filter((q) => q.length >= 5).length}/5 ações</span>
+        <div class="acoes" style="justify-content:flex-start;margin-top:6px">${i.faltas.slice(0, 10).map((f) =>
+          `<button class="tag" data-acao="atelie-pedir" data-p="${esc(i.nome)}" data-t="${esc(f.tipo)}" data-a="${esc(f.alvo)}" title="Pôr na frente da fila">${esc(f.rotulo)}</button>`).join('')}
+          ${i.faltas.length > 10 ? `<span class="dica">+${i.faltas.length - 10}</span>` : ''}${i.faltas.length ? '' : '<span class="tag verde">kit completo</span>'}</div>
+      </div>
+    </div>`;
+  corpo.innerHTML = `
+    <section class="cartao" style="margin-bottom:16px">
+      <div class="cartao-topo"><div><h2>Ateliê do elenco</h2>
+        <p>Quando o estúdio fica parado, o Ateliê usa a placa do PC para melhorar os personagens: ângulos para a câmera 3D, bocas de frente e de lado, ações com mais quadros. Um fiscal compara cada desenho com a arte de frente e dá nota. <b>Nada entra em uso sem você aprovar.</b></p></div></div>
+      <div class="acoes" style="justify-content:flex-start;margin:6px 0 12px">${estado}
+        <span class="tag">${r.feitos_hoje}/${a.limite_dia} desenhos hoje</span><span class="tag">${r.fila.length} na fila</span>
+        <span class="tag ${r.propostas.length ? 'amarela' : ''}">${r.propostas.length} para aprovar</span></div>
+      <div class="acoes" style="justify-content:flex-start">
+        <button class="btn p primario" data-acao="atelie-agora">${ic('play', 'p')}Desenhar o próximo agora</button>
+        <button class="btn p" data-acao="atelie-planejar">${ic('lampada', 'p')}Planejar o que falta</button>
+      </div>
+      <div class="linha-campos" style="margin-top:14px;display:flex;gap:12px;flex-wrap:wrap;align-items:flex-end">
+        <label class="campo" style="width:auto"><span>Ligado</span><select id="at-ligado"><option value="1"${a.ligado ? ' selected' : ''}>sim</option><option value="0"${a.ligado ? '' : ' selected'}>não</option></select></label>
+        <label class="campo" style="width:auto"><span>Ocioso há (min)</span><input id="at-ocioso" type="number" min="1" max="600" value="${a.ocioso_min}" style="width:90px"></label>
+        <label class="campo" style="width:auto"><span>Horário</span><input id="at-horario" value="${esc(a.horario)}" style="width:130px" placeholder="00:00-06:00"></label>
+        <label class="campo" style="width:auto"><span>Limite por dia</span><input id="at-limite" type="number" min="0" max="500" value="${a.limite_dia}" style="width:90px"></label>
+        <label class="campo" style="width:auto"><span>Aprovar sozinho</span><select id="at-auto"><option value="0"${a.auto_aprovar ? '' : ' selected'}>não (eu aprovo)</option><option value="1"${a.auto_aprovar ? ' selected' : ''}>sim, nota ≥</option></select></label>
+        <label class="campo" style="width:auto"><span>Nota mínima</span><input id="at-nota" type="number" min="0" max="10" step="0.5" value="${a.nota_auto}" style="width:80px"></label>
+        <button class="btn p" data-acao="atelie-ajustes">Salvar</button>
+      </div>
+    </section>
+    <section class="secao">
+      <h2 style="margin-bottom:10px">Para aprovar</h2>
+      ${r.propostas.length ? `<div class="grade grade-2">${r.propostas.map(proposta).join('')}</div>` : '<p class="dica">Nenhuma proposta esperando. Quando o Ateliê desenhar algo, aparece aqui com o antes e depois.</p>'}
+    </section>
+    <section class="secao grade grade-2" style="align-items:start">
+      <div class="cartao"><h2 style="margin-bottom:8px">Elenco: o que falta</h2>
+        <p class="dica" style="margin:0 0 8px">Clique numa falta para pôr na frente da fila.</p>
+        <div class="lista">${r.personagens.map(personagem).join('')}</div></div>
+      <div class="cartao"><h2 style="margin-bottom:8px">Fila</h2>
+        ${r.fila.length ? `<div class="lista">${r.fila.slice(0, 25).map((t) => `
+          <div class="lista-item"><div class="corpo"><strong>${esc(t.personagem)}</strong>
+            <span class="dica">${esc(TIPO_ATELIE[t.tipo] || t.tipo)} · ${esc(t.alvo)} · ${t.origem === 'automatico' ? 'automático' : 'pedido de ' + esc(t.origem)}</span></div>
+            <button class="btn p" data-acao="atelie-tirar" data-id="${t.id}" title="Tirar da fila">${ic('x', 'p')}</button></div>`).join('')}</div>`
+          : '<p class="dica">Fila vazia. Com o estúdio parado, o Ateliê planeja sozinho o que falta.</p>'}
+        ${r.decididas.length ? `<h3 style="margin:14px 0 6px">Decididas há pouco</h3><div class="acoes" style="justify-content:flex-start">${r.decididas.slice(0, 12).map((p) =>
+          `<span class="tag ${p.estado === 'aprovada' ? 'verde' : ''}">${esc(p.personagem)} · ${esc(p.alvo)} · ${esc(p.estado)}${p.decidido_por === 'automatico' ? ' (auto)' : ''}</span>`).join('')}</div>` : ''}
+      </div>
+    </section>`;
+}
+ACOES['atelie-decidir'] = async (b) => {
+  const r = await ocupado(b, () => api(`/atelie/propostas/${b.dataset.id}/${b.dataset.d}`, { metodo: 'POST' }), '…');
+  if (r) { avisar(b.dataset.d === 'aprovar' ? `Aprovado: ${r.personagem} · ${r.alvo} já vale nos próximos vídeos.` : b.dataset.d === 'refazer' ? 'Voltou para a fila, na frente.' : 'Descartado.', 'bom'); ELENCO.atelieAssinatura = ''; desenharAtelie($('#elenco-corpo')); }
+};
+ACOES['atelie-pedir'] = async (b) => {
+  const r = await ocupado(b, () => api('/atelie/pedidos', { metodo: 'POST', corpo: { personagem: b.dataset.p, tipo: b.dataset.t, alvo: b.dataset.a } }), '…');
+  if (r) { avisar(`Na frente da fila: ${r.personagem} · ${r.alvo}.`, 'bom'); ELENCO.atelieAssinatura = ''; desenharAtelie($('#elenco-corpo')); }
+};
+ACOES['atelie-tirar'] = async (b) => { await ocupado(b, () => api(`/atelie/fila/${b.dataset.id}`, { metodo: 'DELETE' }), '…'); ELENCO.atelieAssinatura = ''; desenharAtelie($('#elenco-corpo')); };
+ACOES['atelie-planejar'] = async (b) => {
+  const r = await ocupado(b, () => api('/atelie/planejar', { metodo: 'POST' }), 'planejando…');
+  if (r) { avisar(r.novos ? `${r.novos} melhoria(s) na fila.` : 'Nada novo: a fila já cobre o que falta.', 'bom'); ELENCO.atelieAssinatura = ''; desenharAtelie($('#elenco-corpo')); }
+};
+ACOES['atelie-agora'] = async (b) => {
+  const r = await ocupado(b, () => api('/atelie/agora', { metodo: 'POST' }), 'chamando o PC…');
+  if (r) avisar('Desenhando no PC (o porteiro liga o ComfyUI). A proposta aparece aqui em 1 a 3 min.', 'bom');
+};
+ACOES['atelie-ajustes'] = async (b) => {
+  const corpo = { ligado: $('#at-ligado').value === '1', ocioso_min: Number($('#at-ocioso').value), horario: $('#at-horario').value.trim(),
+    limite_dia: Number($('#at-limite').value), auto_aprovar: $('#at-auto').value === '1', nota_auto: Number($('#at-nota').value) };
+  if (await ocupado(b, () => api('/atelie/ajustes', { metodo: 'PATCH', corpo }), 'salvando…')) { avisar('Ateliê ajustado.', 'bom'); ELENCO.atelieAssinatura = ''; desenharAtelie($('#elenco-corpo')); }
+};
+
 async function desenharElenco() {
   const corpo = $('#elenco-corpo');
   pararRelogios();
+  if (ELENCO.aba === 'atelie') { await desenharAtelie(corpo); relogio(() => desenharAtelie(corpo, true), 6000); return; }
   if (ELENCO.aba === 'personagens') {
     const [lista, vet, vozes] = await Promise.all([
       api('/personagens'), api('/vetor/personagens').catch(() => ({ personagens: [] })),

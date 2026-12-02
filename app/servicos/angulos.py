@@ -31,13 +31,23 @@ BASE = ("The SAME cartoon character from the reference image: {desc}. Same flat 
         "fully visible. ")
 
 
+# vistas em que a boca aparece: o kit tem também a boca meio aberta (C) e aberta (D), desenhadas DE LADO
+# a partir da própria vista, para o personagem continuar falando quando a câmera gira
+COM_ROSTO = ("tres-quartos", "perfil")
+BOCAS_LADO = {"C": "mouth half open, talking", "D": "mouth wide open, talking loudly"}
+
+
+def arquivos_do_kit() -> list[str]:
+    return [f"angulo-{v}" for v in VISTAS] + [f"angulo-{v}-{b}" for v in COM_ROSTO for b in BOCAS_LADO]
+
+
 def pasta(nome: str) -> Path:
     from .produtor import apelido
     return config.PERSONAGENS / apelido(nome)
 
 
 def tem_kit(nome: str) -> bool:
-    return all((pasta(nome) / f"angulo-{v}.png").exists() for v in VISTAS)
+    return all((pasta(nome) / f"{a}.png").exists() for a in arquivos_do_kit())
 
 
 def _caixa(img: Image.Image) -> tuple[int, int, int, int] | None:
@@ -105,4 +115,26 @@ def gerar(personagem: dict[str, Any], vistas: list[str] | None = None, refazer: 
             feitas.append(vista)
         elif not any(f.startswith(vista + ":") for f in falhas):
             falhas.append(f"{vista}: a imagem não passou na conferência")
+    # bocas de lado: a mesma vista, com a boca meio aberta e aberta (olhos e boca no ângulo da vista)
+    for vista in (v for v in (vistas or list(VISTAS)) if v in COM_ROSTO):
+        base = p / f"angulo-{vista}.png"
+        if not base.exists():
+            continue
+        for boca, txt in BOCAS_LADO.items():
+            destino = p / f"angulo-{vista}-{boca}.png"
+            if destino.exists() and not refazer:
+                continue
+            try:
+                img = comfyui.gerar(BASE.format(desc=desc) + VISTAS[vista] + " Same pose and same angle as the "
+                                    f"reference, eyes and mouth drawn in this angle, {txt}.",
+                                    referencia=Image.open(base).convert("RGB"), largura=1024, altura=1024,
+                                    final=True, semente=2000 + len(vista) + ord(boca))
+                img = imagem_ia.tirar_fundo(img.convert("RGB"))
+                if _parece_personagem(img):
+                    _alinhar(img, frente).save(destino)
+                    feitas.append(f"{vista}-{boca}")
+                else:
+                    falhas.append(f"{vista}-{boca}: a imagem não passou na conferência")
+            except Exception as erro:
+                falhas.append(f"{vista}-{boca}: {str(erro)[:120]}")
     return {"personagem": nome, "feitas": feitas, "falhas": falhas, "completo": tem_kit(nome)}

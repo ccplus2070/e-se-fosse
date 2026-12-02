@@ -67,6 +67,17 @@ async def _gerentes() -> None:
 
 
 @app.on_event("startup")
+async def _atelie_do_elenco() -> None:
+    """Ateliê: com o estúdio ocioso, melhora os personagens (desenho no PC) e deixa como proposta."""
+    import asyncio
+    import os
+    if os.environ.get("ESTUDIO_SEM_ROTINAS") == "1" or "PYTEST_CURRENT_TEST" in os.environ:
+        return
+    from .servicos import atelie
+    asyncio.get_running_loop().create_task(atelie.laco())
+
+
+@app.on_event("startup")
 async def _pc_da_noite() -> None:
     """Servidor 24 h: confere a cada minuto se o PC (ComfyUI) está na rede para desenho e vídeo."""
     import asyncio
@@ -270,6 +281,115 @@ def angulos_personagem(pid: int, refazer: bool = False) -> dict:
     async def fazer():
         return await _a.to_thread(angulos.gerar, dados, None, refazer)
     return {"ok": True, "tarefa": tarefas.rodar(f"angulos-{pid}", f"Ângulos de {dados['nome']}", fazer)}
+
+
+# --------------------------------------------------------------------------- #
+# Ateliê do elenco
+# --------------------------------------------------------------------------- #
+
+class PedidoAtelie(BaseModel):
+    personagem: str
+    tipo: str                    # angulo | boca | sequencia | refazer
+    alvo: str
+    nota: str = ""
+
+
+def _url_atelie(p: dict) -> dict:
+    from .servicos import atelie
+    from .servicos.produtor import apelido
+    atual = atelie.pasta_personagem(p["personagem"]) / p["destino"]
+    return {**p, "url": f"/api/arquivo/atelie/propostas/{p['arquivo']}",
+            "atual": f"/api/arquivo/personagens/{apelido(p['personagem'])}/{p['destino']}" if atual.exists() else None,
+            "frente": f"/api/arquivo/personagens/{apelido(p['personagem'])}/neutro-A.png"}
+
+
+@app.get("/api/atelie")
+def ver_atelie() -> dict:
+    """Tudo da aba Ateliê: o que cada personagem tem e falta, a fila, as propostas e o estado."""
+    from .servicos import atelie
+    from .servicos.produtor import apelido
+    r = atelie.resumo()
+    elenco = atelie.elenco_do_banco()
+    inv = []
+    for p in elenco.values():
+        i = atelie.inventario(p)
+        if i["tem_frente"] and p["nome"].lower() != "narrador":
+            i["retrato"] = f"/api/arquivo/personagens/{apelido(p['nome'])}/neutro-A.png"
+            inv.append(i)
+    r["propostas"] = [_url_atelie(p) for p in r["propostas"]]
+    r["decididas"] = [_url_atelie(p) for p in r["decididas"]]
+    r["personagens"] = sorted(inv, key=lambda i: i["completo"])
+    return r
+
+
+@app.post("/api/atelie/pedidos", status_code=201)
+def pedir_atelie(p: PedidoAtelie) -> dict:
+    from .servicos import atelie
+    if p.personagem not in atelie.elenco_do_banco():
+        raise HTTPException(404, "Personagem não encontrado.")
+    try:
+        return atelie.pedir(p.personagem, p.tipo, p.alvo, origem="painel", nota=p.nota)
+    except ValueError as erro:
+        raise HTTPException(400, str(erro))
+
+
+@app.post("/api/atelie/planejar")
+def planejar_atelie() -> dict:
+    from .servicos import atelie
+    return {"novos": atelie.planejar(list(atelie.elenco_do_banco().values()))}
+
+
+@app.post("/api/atelie/agora", status_code=202)
+def atelie_agora() -> dict:
+    """Desenha o próximo item da fila já (sem esperar o estúdio ficar ocioso)."""
+    import asyncio as _a
+    from .servicos import atelie, pc_noturno, tarefas
+    pc_noturno.pedir_pc("ateliê do elenco")
+
+    async def fazer():
+        return await _a.to_thread(atelie.trabalhar_um, atelie.elenco_do_banco())
+    return {"ok": True, "tarefa": tarefas.rodar("atelie-agora", "Ateliê: próximo item", fazer)}
+
+
+@app.post("/api/atelie/propostas/{pid}/{acao}")
+def decidir_atelie(pid: str, acao: str, request: Request) -> dict:
+    from .servicos import atelie
+    if getattr(request.state, "papel", "") == "agente":
+        raise ErroEstudio(403, "ATELIE_SO_JULIO", "Só o Julio aprova as artes do elenco.",
+                          "Peça ao Julio, no painel (Elenco › Ateliê).")
+    try:
+        return _url_atelie(atelie.decidir(pid, acao, "painel"))
+    except KeyError:
+        raise HTTPException(404, "Proposta não encontrada.")
+    except ValueError as erro:
+        raise HTTPException(400, str(erro))
+
+
+@app.delete("/api/atelie/fila/{tid}")
+def tirar_da_fila_atelie(tid: str) -> dict:
+    from .servicos import atelie
+    d = atelie.ler()
+    d["fila"] = [t for t in d["fila"] if t["id"] != tid]
+    atelie.gravar(d)
+    return {"ok": True}
+
+
+class AjustesAtelie(BaseModel):
+    ligado: bool | None = None
+    ocioso_min: int | None = Field(None, ge=1, le=600)
+    horario: str | None = Field(None, pattern=r"^\d\d:\d\d-\d\d:\d\d$")
+    limite_dia: int | None = Field(None, ge=0, le=500)
+    auto_aprovar: bool | None = None
+    nota_auto: float | None = Field(None, ge=0, le=10)
+
+
+@app.patch("/api/atelie/ajustes")
+def ajustar_atelie(a: AjustesAtelie) -> dict:
+    from .servicos import atelie
+    cfg = config.carregar()
+    cfg["atelie"] = {**atelie.ajustes(), **{k: v for k, v in a.model_dump().items() if v is not None}}
+    config.salvar(cfg)
+    return atelie.ajustes()
 
 
 class AmostraPersonagem(BaseModel):

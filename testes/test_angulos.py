@@ -25,7 +25,9 @@ def test_gera_alinha_e_completa_o_kit(tmp_path, monkeypatch):
         return _boneco()
     monkeypatch.setattr(comfyui, "gerar", gerar)
     r = angulos.gerar({"nome": "Léo", "prompt_arte": "boy with a blue cap"})
-    assert r["completo"] and sorted(r["feitas"]) == sorted(angulos.VISTAS)
+    assert r["completo"] and set(angulos.VISTAS) <= set(r["feitas"])
+    assert {"perfil-C", "perfil-D", "tres-quartos-C", "tres-quartos-D"} <= set(r["feitas"])   # bocas de lado
+    assert (p / "angulo-perfil-D.png").exists() and not (p / "angulo-costas-C.png").exists()
     assert all("blue cap" in x and "Léo" not in x for x in pedidos)          # sem nome no prompt
     vista = Image.open(p / "angulo-perfil.png")
     caixa = vista.getchannel("A").point(lambda v: 255 if v > 40 else 0).getbbox()

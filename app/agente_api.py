@@ -176,6 +176,40 @@ def openapi_agente(app) -> dict[str, Any]:
                            "securitySchemes": completo.get("components", {}).get("securitySchemes", {})}}
 
 
+class PedidoAtelieAgente(BaseModel):
+    personagem: str
+    tipo: str                    # angulo | boca | sequencia | refazer
+    alvo: str                    # ex.: "perfil", "feliz-C", "angulo-perfil-D", "cair", "panico-A"
+    nota: str = ""               # o que corrigir (vira o pedido de desenho)
+
+
+@rota.get("/atelie", response_model=Resposta, operation_id="agente_atelie", responses=ERROS,
+          summary="Ateliê do elenco: o que falta em cada personagem, fila e propostas")
+def ver_atelie_agente() -> dict[str, Any]:
+    from .servicos import atelie
+    r = atelie.resumo()
+    faltas = {p["nome"]: {"completo": i["completo"], "faltas": [f["rotulo"] for f in i["faltas"]][:20]}
+              for p in atelie.elenco_do_banco().values() if (i := atelie.inventario(p))["tem_frente"]}
+    return {"ok": True, "elenco": faltas, "fila": r["fila"], "parado": r["parado"],
+            "propostas": [{k: p[k] for k in ("id", "personagem", "tipo", "alvo", "nota", "estado")} for p in r["propostas"]]}
+
+
+@rota.post("/atelie/pedidos", status_code=201, response_model=Resposta, operation_id="agente_atelie_pedir",
+           responses=ERROS, summary="Pedir uma melhoria ao Ateliê (o Julio aprova no painel)")
+async def pedir_atelie_agente(p: PedidoAtelieAgente, idempotency_key: str | None = Header(None)):
+    from .servicos import atelie
+
+    async def fazer():
+        if p.personagem not in atelie.elenco_do_banco():
+            raise ErroEstudio(404, "PERSONAGEM_NAO_EXISTE", f"'{p.personagem}' não está no elenco.", "Use GET /atelie.")
+        try:
+            t = atelie.pedir(p.personagem, p.tipo, p.alvo, origem="agente", nota=p.nota)
+        except ValueError as erro:
+            raise ErroEstudio(400, "PEDIDO_INVALIDO", str(erro), "tipo: angulo|boca|sequencia|refazer") from None
+        return 201, {"ok": True, "pedido": t}
+    return await idempotente(idempotency_key, "atelie_pedir", p.model_dump(), fazer)
+
+
 @rota.get("/pc/demanda", operation_id="agente_pc_demanda", include_in_schema=False)
 def pc_demanda() -> dict:
     """Para o porteiro do PC: há trabalho pesado esperando ou rodando? (liga/desliga o Docker)"""

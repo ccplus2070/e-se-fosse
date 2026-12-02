@@ -381,7 +381,9 @@ function atuar(t) {
     // kit de ângulos: passou de ~55° para o lado, a arte vira 3/4, perfil, 3/4 de costas ou costas
     // (o outro lado é espelhado) e o recorte fica de frente para a câmera
     const vista = graus < 55 ? null : graus < 80 ? 'tres-quartos' : graus < 122 ? 'perfil' : graus < 158 ? 'tres-quartos-costas' : 'costas';
-    const texVista = vista && at.tex[`ang-${vista}`];
+    // de lado ele continua falando: usa a boca C/D desenhada naquele ângulo (se existir)
+    const texVista = vista && ((b !== 'A' && (at.tex[`ang-${vista}-${b}`] || at.tex[`ang-${vista}-${b === 'C' ? 'D' : 'C'}`]))
+      || at.tex[`ang-${vista}`]);
     if (texVista) {
       if (at.mat.map !== texVista) { at.mat.map = texVista; at.carta.customDepthMaterial.map = texVista; at.mat.needsUpdate = true; }
       at.carta.rotation.y = ang;
