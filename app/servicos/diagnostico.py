@@ -30,6 +30,16 @@ async def _voz() -> list[dict[str, Any]]:
     cfg = config.carregar()["voz"]
     itens = []
 
+    # Chatterbox (principal): entonação de desenho na placa do PC; sem PC, o episódio sai no Edge
+    from .voz import chatterbox_no_ar, url_chatterbox
+    no_ar = await chatterbox_no_ar(0)
+    itens.append(_item(
+        "Chatterbox (voz de desenho)", "ok" if no_ar else "aviso",
+        ("no ar no PC · a entonação de cada fala vem do roteiro (intensidade, ritmo, ênfase). Licença MIT."
+         if no_ar else f"PC desligado ({url_chatterbox()}): o porteiro liga quando houver produção; "
+                       "sem o PC, o episódio sai no Edge."),
+        id="chatterbox", usavel=True))
+
     # Edge TTS: funciona se a biblioteca estiver instalada
     try:
         import edge_tts  # noqa: F401

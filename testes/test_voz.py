@@ -13,10 +13,10 @@ def test_lista_de_ajustes_tambem_bloqueia(ajustes):
         voz.conferir_licenca("motor-x")
 
 
-def test_edge_e_o_padrao():
+def test_chatterbox_e_o_padrao_com_edge_de_reserva():
     from app import config
     cfg = config.carregar()["voz"]
-    assert cfg["provedor"] == "edge" and cfg["cair_para_edge"] is True
+    assert cfg["provedor"] == "chatterbox" and cfg["cair_para_edge"] is True
 
 
 def _motor(monkeypatch, ativo=None, erro=False):
@@ -77,7 +77,7 @@ def test_queda_no_meio_refaz_tudo_no_edge(monkeypatch, tmp_path):
         return {"provedor": "voicestudio", "comercial": True, "motor": "chatterbox", "aviso": ""}
     chamadas = []
 
-    async def falar(texto, perfil, destino, voice_id="", provedor=None, cair_para_edge=None):
+    async def falar(texto, perfil, destino, voice_id="", provedor=None, cair_para_edge=None, **kw):
         chamadas.append(provedor)
         if provedor == "voicestudio" and len(chamadas) == 2:
             raise voz.ErroVoz("VoiceStudio reiniciou")

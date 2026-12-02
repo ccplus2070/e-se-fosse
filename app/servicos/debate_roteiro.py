@@ -185,7 +185,7 @@ def conversa_ate_aqui(debate: dict[str, Any], fase: str, limite: int = 2400) -> 
 
 # --------------------------------------------------------------- mesa de direção
 CAMPOS_CENA = {"camera", "descricao_visual", "desenho"}
-CAMPOS_FALA = {"emocao", "acao_visual", "efeito"}
+CAMPOS_FALA = {"emocao", "acao_visual", "efeito", "intensidade", "ritmo"}
 CAMERAS = {"close", "medio", "aberto"}
 
 
@@ -213,11 +213,13 @@ def prompt_direcao(roteiro: dict[str, Any], tema: str, quem: str, conversa: str,
         + (f"O QUE A MESA JÁ DISSE (concorde ou discorde pelo nome):\n{conversa}\n\n" if conversa else "")
         + f"Câmeras: close|medio|aberto. Emoções: {'|'.join(emocoes)}. Efeitos: {'|'.join(efeitos)}.\n"
         "Desenho e ação em INGLÊS (o desenhista entende inglês). Nunca escreva nome de personagem no desenho.\n"
+        "A entonação também é direção: \"intensidade\" (1 contido a 5 explosão) e \"ritmo\" (lento|normal|rapido) "
+        "de cada fala; varie para ter contraste e guarde o 5 para o susto e o fecho da piada.\n"
         "Proponha no máximo 5 ajustes, só os que fazem diferença. Se quiser mudar o TEXTO de uma fala, "
         "ponha em sugestoes_texto: o dono do canal decide.\n"
         "Responda SOMENTE com JSON válido:\n"
         '{"comentario": "2 frases, falando com a mesa",\n'
-        ' "ajustes": [{"cena": 1, "fala": 0, "campo": "camera|descricao_visual|desenho|emocao|acao_visual|efeito",'
+        ' "ajustes": [{"cena": 1, "fala": 0, "campo": "camera|descricao_visual|desenho|emocao|acao_visual|efeito|intensidade|ritmo",'
         ' "personagem": "<só para desenho>", "valor": "...", "porque": "..."}],\n'
         ' "sugestoes_texto": [{"cena": 1, "fala": 0, "texto": "fala nova", "porque": "..."}]}')
 
@@ -291,6 +293,12 @@ def aplicar_direcao(roteiro: dict[str, Any], ajustes: list[dict[str, Any]],
             if a["campo"] == "emocao" and v not in emocoes:
                 continue
             if a["campo"] == "efeito" and v not in efeitos:
+                continue
+            if a["campo"] == "intensidade":                   # entonação: 1 contido .. 5 explosão
+                if v not in ("1", "2", "3", "4", "5"):
+                    continue
+                v = int(v)
+            if a["campo"] == "ritmo" and v not in ("lento", "normal", "rapido"):
                 continue
             falas[a["fala"]][a["campo"]] = v
         aplicados.append(a)

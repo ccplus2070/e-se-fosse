@@ -249,6 +249,114 @@ async def _falar_edge(texto: str, perfil: PerfilVoz, destino: Path) -> Path:
     return destino
 
 
+# --------------------------------------------------------------------------- #
+# Chatterbox (voz principal): entonação de desenho animado, decidida pelo roteiro
+# --------------------------------------------------------------------------- #
+# O roteiro diz, para cada fala: intensidade (1 contido .. 5 explosão), ritmo (lento|normal|rapido) e
+# a palavra de ênfase. O Chatterbox reage ao "exagero" e a palavras em MAIÚSCULA e à pontuação.
+EXAGERO_DA_INTENSIDADE = {1: 0.35, 2: 0.5, 3: 0.7, 4: 0.95, 5: 1.25}
+INTENSIDADE_DA_EMOCAO = {"panico": 5, "susto": 5, "surpresa": 4, "bravo": 4, "empolgado": 4,
+                         "feliz": 3, "falando": 3, "neutro": 2, "triste": 2}
+CFG_DO_RITMO = {"rapido": 0.3, "normal": 0.5, "lento": 0.65}
+TEMPO_DO_RITMO = {"rapido": 1.12, "normal": 1.0, "lento": 0.88}
+
+
+def entonacao_da_fala(fala: dict[str, Any] | None, emocao: str = "neutro") -> dict[str, Any]:
+    """intensidade/ritmo/ênfase do roteiro (ou da emoção, quando o roteiro não diz)."""
+    fala = fala or {}
+    try:
+        intensidade = int(fala.get("intensidade") or 0)
+    except (TypeError, ValueError):
+        intensidade = 0
+    if not 1 <= intensidade <= 5:
+        intensidade = INTENSIDADE_DA_EMOCAO.get(str(emocao or "neutro").lower(), 3)
+    ritmo = str(fala.get("ritmo") or "normal").lower()
+    if ritmo not in CFG_DO_RITMO:
+        ritmo = "normal"
+    return {"intensidade": intensidade, "ritmo": ritmo, "enfase": str(fala.get("enfase") or "").strip()[:30]}
+
+
+def texto_com_enfase(texto: str, enfase: str) -> str:
+    """A palavra da ênfase vai em MAIÚSCULA (o Chatterbox "estoura" nela)."""
+    if not enfase:
+        return texto
+    import re
+    return re.sub(rf"(?i)\b({re.escape(enfase)})\b", lambda m: m.group(1).upper(), texto, count=1)
+
+
+def url_chatterbox() -> str:
+    import os
+    return (os.environ.get("ESTUDIO_CHATTERBOX_URL") or "http://127.0.0.1:8192").rstrip("/")
+
+
+async def chatterbox_no_ar(espera_s: int = 0) -> bool:
+    """Confere o serviço do PC; com espera, pede o PC ao porteiro e aguarda ele ligar."""
+    import time
+    fim = time.monotonic() + espera_s
+    while True:
+        try:
+            async with httpx.AsyncClient(timeout=5) as cli:
+                if (await cli.get(f"{url_chatterbox()}/saude")).status_code == 200:
+                    return True
+        except Exception:
+            pass
+        if time.monotonic() >= fim:
+            return False
+        try:
+            from . import pc_noturno
+            pc_noturno.pedir_pc("voz (Chatterbox)")
+        except Exception:
+            pass
+        await asyncio.sleep(10)
+
+
+def referencia_do_personagem(perfil: PerfilVoz) -> Path:
+    return config.VOZES / f"{_apelido(perfil.rotulo)}.wav"
+
+
+async def _garantir_referencia(perfil: PerfilVoz) -> Path:
+    """O timbre vem da referência do Elenco; sem ela, nasce uma do Edge com o tom do personagem."""
+    ref = referencia_do_personagem(perfil)
+    if ref.is_file():
+        return ref
+    ref.parent.mkdir(parents=True, exist_ok=True)
+    tmp = ref.with_suffix(".tmp.mp3")
+    await _falar_edge("Oi! Esse é o meu jeito de falar, todo dia, com a turma inteira da escola.", perfil, tmp)
+    from . import montagem
+    montagem.mp3_para_wav(tmp, ref)
+    tmp.unlink(missing_ok=True)
+    return ref
+
+
+async def _falar_chatterbox(texto: str, perfil: PerfilVoz, destino: Path,
+                            entonacao: dict[str, Any] | None = None) -> Path:
+    import base64
+    ent = entonacao or entonacao_da_fala(None)
+    ref = await _garantir_referencia(perfil)
+    corpo = {"texto": texto_com_enfase(texto, ent.get("enfase", "")), "idioma": "pt",
+             "referencia": base64.b64encode(ref.read_bytes()).decode("ascii"),
+             "exagero": EXAGERO_DA_INTENSIDADE.get(int(ent.get("intensidade", 3)), 0.7) + float(ent.get("ajuste", 0)),
+             "cfg": CFG_DO_RITMO.get(ent.get("ritmo", "normal"), 0.5)}
+    try:
+        async with httpx.AsyncClient(timeout=httpx.Timeout(120)) as cli:
+            r = await cli.post(f"{url_chatterbox()}/falar", json=corpo)
+    except httpx.HTTPError as erro:
+        raise ErroVoz(f"A voz do PC (Chatterbox) não respondeu: {type(erro).__name__}") from erro
+    if r.status_code != 200 or not r.content:
+        raise ErroVoz(f"A voz do PC (Chatterbox) falhou: {r.status_code} {r.text[:200]}")
+    destino.parent.mkdir(parents=True, exist_ok=True)
+    bruto = destino.with_suffix(".chatterbox.wav")
+    bruto.write_bytes(r.content)
+    # ritmo e velocidade do personagem: atempo (sem mudar o tom, que já vem da referência)
+    tempo = max(0.75, min(1.35, TEMPO_DO_RITMO.get(ent.get("ritmo", "normal"), 1.0) * max(0.85, min(1.25, perfil.velocidade))))
+    import subprocess
+    import imageio_ffmpeg
+    await asyncio.to_thread(subprocess.run, [imageio_ffmpeg.get_ffmpeg_exe(), "-v", "error", "-y", "-i", str(bruto),
+                                             "-filter:a", f"atempo={tempo:.3f}", str(destino)], check=True)
+    bruto.unlink(missing_ok=True)
+    return destino
+
+
 async def provedor_do_episodio(rascunho: bool) -> dict[str, Any]:
     """Decide UMA vez, antes da primeira fala, a voz do episódio inteiro.
 
@@ -261,6 +369,14 @@ async def provedor_do_episodio(rascunho: bool) -> dict[str, Any]:
     provedor = cfg.get("provedor", "edge")
     if provedor == "edge":
         return {"provedor": "edge", "comercial": True, "motor": "edge-tts", "aviso": ""}
+    if provedor == "chatterbox":
+        # o PC liga sozinho (porteiro); sem PC, o episódio inteiro sai no Edge (nenhum personagem troca de voz no meio)
+        if await chatterbox_no_ar(espera_s=int(cfg.get("espera_pc_s", 240))):
+            return {"provedor": "chatterbox", "comercial": True, "motor": "chatterbox-multilingual (MIT)", "aviso": ""}
+        if not cfg.get("cair_para_edge", True):
+            raise ErroVoz("A voz do PC (Chatterbox) não respondeu. Ligue o PC ou permita a reserva no Edge em Ajustes › Voz.")
+        return {"provedor": "edge", "comercial": True, "motor": "edge-tts",
+                "aviso": "PC desligado: o episódio inteiro saiu com o Edge TTS (reserva do Chatterbox)."}
     if provedor == "elevenlabs":
         modelo = cfg.get("modelo_elevenlabs", "eleven_multilingual_v2")
         conferir_licenca(modelo)
@@ -293,7 +409,8 @@ async def provedor_do_episodio(rascunho: bool) -> dict[str, Any]:
 
 async def falar(texto: str, perfil: PerfilVoz, destino: Path,
                 voice_id: str = "", provedor: str | None = None,
-                cair_para_edge: bool | None = None) -> dict[str, Any]:
+                cair_para_edge: bool | None = None,
+                entonacao: dict[str, Any] | None = None) -> dict[str, Any]:
     """Gera um arquivo de áudio para uma fala. Devolve o que foi usado.
 
     cair_para_edge=False é o que o render final usa: lá a troca de provedor é
@@ -308,6 +425,18 @@ async def falar(texto: str, perfil: PerfilVoz, destino: Path,
         caminho = await _falar_edge(texto, perfil, destino)
         return {"provedor": "edge", "voz": voz_edge_do_perfil(perfil), "arquivo": str(caminho),
                 "aviso": "Amostra gerada com Edge TTS."}
+
+    if provedor == "chatterbox":
+        try:
+            caminho = await _falar_chatterbox(texto, perfil, destino, entonacao)
+            return {"provedor": "chatterbox", "voz": "chatterbox", "arquivo": str(caminho), "entonacao": entonacao}
+        except ErroVoz:
+            permitido = cfg.get("cair_para_edge", True) if cair_para_edge is None else cair_para_edge
+            if not permitido:
+                raise
+            caminho = await _falar_edge(texto, perfil, destino)
+            return {"provedor": "edge", "voz": voz_edge_do_perfil(perfil), "arquivo": str(caminho),
+                    "aviso": "A voz do PC não respondeu: esta amostra saiu no Edge TTS."}
 
     if provedor == "elevenlabs":
         chave = config.segredo("elevenlabs")

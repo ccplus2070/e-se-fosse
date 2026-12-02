@@ -437,7 +437,8 @@ async def _gerar_vozes_com(roteiro: dict, personagens: dict[str, dict], pasta: P
     tons = voz.tons_do_elenco(vozes)
 
     async def gerar(nome: str, original: str, emocao: str, cena_id: int,
-                    movimento: str = "fala", final: bool = False, tom_voz: str | None = None) -> dict:
+                    movimento: str = "fala", final: bool = False, tom_voz: str | None = None,
+                    fala_roteiro: dict | None = None) -> dict:
         """Uma fala: perfil, cache pela assinatura e o wav que a montagem usa."""
         nonlocal indice
         perfil = elenco_audio.escolher_perfil(personagens.get(nome, {"nome": nome}))
@@ -452,7 +453,10 @@ async def _gerar_vozes_com(roteiro: dict, personagens: dict[str, dict], pasta: P
         mp3 = pasta / f"{indice:02d}-{apelido(nome)}.mp3"
         wav = mp3.with_suffix(".wav")
         tom = elenco_audio.tom_da_fala(tom_voz)
+        entonacao = voz.entonacao_da_fala(fala_roteiro, emocao)
         parametros = [texto, perfil.como_dict(), escolha["provedor"], escolha.get("motor")]
+        if escolha["provedor"] == "chatterbox":
+            parametros.append({"entonacao": entonacao})
         if tom != "normal":
             parametros.append({"tom_voz": tom})
         assinatura = hashlib.sha256(json.dumps(
@@ -479,16 +483,22 @@ async def _gerar_vozes_com(roteiro: dict, personagens: dict[str, dict], pasta: P
             # O reconhecedor confere a voz limpa. O efeito de roteiro entra depois.
             with tempfile.TemporaryDirectory(dir=wav.parent) as tmp:
                 base = Path(tmp) / wav.name
-                for tentativa in range(2):
+                chatter = escolha.get("provedor") == "chatterbox"
+                for tentativa in range(3 if chatter else 2):
+                    # no Chatterbox, a fala que embolou volta com um pouco menos de exagero
+                    ent = {**entonacao, "ajuste": -0.2 * tentativa} if chatter else None
                     usado = await voz.falar(texto, perfil, mp3, provedor=escolha["provedor"],
-                                            cair_para_edge=False)
+                                            cair_para_edge=False, entonacao=ent)
                     montagem.mp3_para_wav(mp3, base)
                     if _energia_da_fala(base).max() < 0.08:
                         raise voz.ErroVoz(f"A fala {indice + 1} de {nome} veio sem áudio audível.")
                     conf = await asyncio.to_thread(conferencia_fala.conferir, base, texto, perfil.velocidade)
                     if tentativa:
                         conf["nova_tentativa"] = True
-                    if not conf.get("cortada") or escolha.get("provedor") != "edge":
+                    if chatter:
+                        if conf.get("ok", True) and not conf.get("cortada"):
+                            break
+                    elif not conf.get("cortada") or escolha.get("provedor") != "edge":
                         break
                 if tom != "normal":
                     await asyncio.to_thread(montagem.alterar_tom_wav, base, base, elenco_audio.TOM_DE_FALA[tom])
@@ -521,7 +531,8 @@ async def _gerar_vozes_com(roteiro: dict, personagens: dict[str, dict], pasta: P
         for fala in cena.get("falas", []):
             falas.append(await gerar(fala["personagem"], fala["texto"],
                                      fala.get("emocao", "neutro"), cena["id"],
-                                     fala.get("movimento", "fala"), tom_voz=fala.get("tom_voz")))
+                                     fala.get("movimento", "fala"), tom_voz=fala.get("tom_voz"),
+                                     fala_roteiro=fala))
     # O pedido de comentário é uma fala de verdade: é a última coisa que se ouve.
     cta = _texto_do_cta(roteiro)
     if cta:
