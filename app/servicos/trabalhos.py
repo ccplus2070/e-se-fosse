@@ -163,7 +163,7 @@ def pedir_desenhista(eid: int, rascunho: bool = True, refazer: bool = False,
             laudo.update(itens=itens, total=len(itens),
                          aprovadas=sum(1 for x in itens if x.get("aprovada")),
                          reprovadas=[x["destino"] for x in itens if x.get("aprovada") is False])
-            arquivo_laudo.write_text(json.dumps(laudo, ensure_ascii=False, indent=2, default=str), "utf-8")
+            config.gravar_json(arquivo_laudo, laudo, ensure_ascii=False, indent=2, default=str)
         from . import checkpoints
         checkpoints.reabrir(eid, "arte", "desenhos novos")
         fila.terminar(trab, "desenhista", f"{laudo['aprovadas']} de {laudo['total']} aprovadas")

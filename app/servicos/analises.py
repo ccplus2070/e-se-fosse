@@ -523,7 +523,7 @@ def gravar_linha(pasta_saida: Path, linha: list[dict[str, Any]]) -> Path:
                              for f in b.get("falas", [])]
         resumo.append(item)
     destino = pasta_saida / "linha.json"
-    destino.write_text(json.dumps(resumo, ensure_ascii=False, indent=1), "utf-8")
+    config.gravar_json(destino, resumo, ensure_ascii=False, indent=1)
     return destino
 
 

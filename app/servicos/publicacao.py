@@ -20,7 +20,7 @@ import json
 from pathlib import Path
 from typing import Any
 
-from .. import banco, config
+from .. import banco
 from ..erros import ErroEstudio
 from . import checkpoints, eventos, galeria
 

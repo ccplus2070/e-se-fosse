@@ -1,7 +1,6 @@
 """Cada teste roda com uma pasta dados/ própria, para não tocar na de verdade."""
 from __future__ import annotations
 
-import json
 import sys
 from pathlib import Path
 

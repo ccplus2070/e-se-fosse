@@ -4,7 +4,6 @@ import struct
 import wave
 from pathlib import Path
 
-import pytest
 
 from app.servicos import conferencia_fala as cf
 

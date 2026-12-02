@@ -608,7 +608,7 @@ def vetorizar_bracos(slug: str) -> dict[str, Any]:
                               "axila": [int(c) for c in partes["axilas"][lado]],
                               "cava": [(float(x), float(y)) for x, y in cava], "sem_manga": bool(p["sem_manga"]),
                               "marcada": lado in manuais}
-    (pasta_arte(slug) / "bracos.json").write_text(json.dumps(man, ensure_ascii=False, indent=1), "utf-8")
+    config.gravar_json((pasta_arte(slug) / "bracos.json"), man, ensure_ascii=False, indent=1)
     return man
 
 
@@ -693,7 +693,7 @@ def vetorizar_roupa(slug: str) -> dict[str, Any]:
            "linhas_manga": linhas, "trilhas_manga": trilhas, "pernas": bool(pernas),
            # pescoço: pele por baixo da cabeça, para ela poder inclinar sem abrir buraco
            "pescoco": [int(info["cx"]), int(info["gola"])], "pele": list(info["pele"])}
-    (destino / "roupa.json").write_text(json.dumps(man, ensure_ascii=False, indent=1), "utf-8")
+    config.gravar_json((destino / "roupa.json"), man, ensure_ascii=False, indent=1)
     return man
 
 
@@ -755,7 +755,6 @@ def separar_pernas(im: np.ndarray, info: dict[str, Any], corpo: np.ndarray) -> d
         if m.sum() < 1500 or not m[gancho:].any():
             return None
         ys, xs = np.nonzero(m)
-        topo = int(ys.min())
         com_cor = np.nonzero((m & ~preto).sum(axis=1) > 6)[0]     # 1ª linha com a cor da perna (não a barra)
         if not len(com_cor):
             return None
@@ -807,7 +806,7 @@ def gravar_pernas(slug: str, im: np.ndarray, pernas: dict[str, Any], arte_base: 
     # enchimento do quadril (atrás das pernas), com contorno: perna aberta mostra a costura do gancho
     man["quadril"] = ({"pontos": [[int(x), int(y)] for x, y in q["pontos"]], "cor": _hex(q["cor"]),
                        "contorno": ESPESSURA} if q else None)
-    (pasta_arte(slug) / "pernas.json").write_text(json.dumps(man, ensure_ascii=False, indent=1), "utf-8")
+    config.gravar_json((pasta_arte(slug) / "pernas.json"), man, ensure_ascii=False, indent=1)
     return man
 
 
@@ -841,7 +840,7 @@ def marcar_axilas(slug: str, axilas_: dict[str, Any]) -> dict[str, Any]:
         raise ValueError("A axila esquerda (da imagem) tem que ficar à esquerda da direita.")
     destino = pasta_arte(slug)
     destino.mkdir(parents=True, exist_ok=True)
-    (destino / "axilas.json").write_text(json.dumps(limpo), "utf-8")
+    config.gravar_json((destino / "axilas.json"), limpo)
     bracos = vetorizar_bracos(slug)
     roupa = vetorizar_roupa(slug)
     return {"axilas": limpo, "bracos": bracos, "roupa": roupa}
@@ -946,4 +945,4 @@ def usar(slug: str, arquivo: str) -> dict[str, Any]:
 
 
 def _gravar(slug: str, man: dict[str, Any]) -> None:
-    (pasta_arte(slug) / "cabecas.json").write_text(json.dumps(man, ensure_ascii=False, indent=1), "utf-8")
+    config.gravar_json((pasta_arte(slug) / "cabecas.json"), man, ensure_ascii=False, indent=1)

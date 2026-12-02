@@ -83,7 +83,7 @@ def registrar(novo: dict[str, str], episodio_id: int | None = None) -> bool:
                            "episodio": episodio_id,
                            "criado_em": datetime.now().astimezone().isoformat(timespec="minutes")}
     config.CENARIOS.mkdir(parents=True, exist_ok=True)
-    _arquivo().write_text(json.dumps(criados, ensure_ascii=False, indent=1), "utf-8")
+    config.gravar_json(_arquivo(), criados, ensure_ascii=False, indent=1)
     return True
 
 

@@ -42,7 +42,7 @@ def catalogo() -> dict[str, dict[str, Any]]:
 
 def _gravar(cat: dict[str, Any]) -> None:
     pasta().mkdir(parents=True, exist_ok=True)
-    _catalogo_arq().write_text(json.dumps(cat, ensure_ascii=False, indent=1), "utf-8")
+    config.gravar_json(_catalogo_arq(), cat, ensure_ascii=False, indent=1)
 
 
 def normalizar_id(texto: str) -> str:

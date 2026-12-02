@@ -43,7 +43,7 @@ def custo_estimado(modelo: str) -> float:
 def registrar_gasto(servico: str, modelo: str, custo_usd: float,
                     episodio_id: int | None = None, detalhe: str = "") -> dict[str, Any]:
     """Anota um gasto. Uma linha JSON por chamada, fácil de somar e auditar."""
-    linha = {"quando": datetime.now().isoformat(timespec="seconds"), "servico": servico,
+    linha = {"quando": datetime.now().astimezone().isoformat(timespec="seconds"), "servico": servico,
              "modelo": modelo, "custo_usd": round(float(custo_usd), 4),
              "episodio_id": episodio_id, "detalhe": detalhe[:120]}
     with _trava:

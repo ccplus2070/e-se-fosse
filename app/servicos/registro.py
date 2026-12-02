@@ -47,7 +47,10 @@ def _nivel_do_texto(texto: str, padrao: str) -> str:
     t = texto.lower()
     if any(p in t for p in ("traceback", "error", "exception", "erro", "falhou")):
         return "erro"
-    if any(p in t for p in ("warning", "aviso", "atenção", "desligado", "usando o")):
+    # frases que o estúdio imprime quando algo não saiu como devia (antes entravam como "info")
+    if any(p in t for p in ("warning", "aviso", "atenção", "desligado", "usando o", "caiu", "não aplicado",
+                            "incompleta", "sem arte", "sem desenhos", "não rodou", "não gravada", "sem curva",
+                            "não encontrado", "ilegível", "sem boca", "falta ")):
         return "aviso"
     return padrao
 

@@ -183,7 +183,7 @@ async def quebrar(video: dict[str, Any]) -> dict[str, Any]:
         campos = ("resumo", "gancho", "premissa", "degraus", "virada", "final", "ritmo", "molde", "como_usar",
                   "exemplo_tema", "pilar", "nao_copiar", "serve_para_short")
         molde = {**base, **{k: resposta.get(k) for k in campos if k in resposta}, "falas": len(frases)}
-    _arquivo(vid).write_text(json.dumps(molde, ensure_ascii=False, indent=2), "utf-8")
+    config.gravar_json(_arquivo(vid), molde, ensure_ascii=False, indent=2)
     return molde
 
 

@@ -175,7 +175,7 @@ def test_montagem_acha_objeto_e_efeito_da_fala():
 
 def test_expressao_que_falta_e_desenhada_so_ela_e_entra_no_boneco():
     from app.servicos.produtor import apelido
-    from app.servicos.vetor import arte, boneco_arte
+    from app.servicos.vetor import arte
     _cadastrar("Zeca", boneco_com_bracos())
     arte.vetorizar_cabecas(apelido("Zeca"))
     pasta = config.PERSONAGENS / apelido("Zeca")

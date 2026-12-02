@@ -55,7 +55,7 @@ def salvar(eid: int, debate: dict[str, Any] | None) -> None:
         return
     alvo = arquivo(eid)
     alvo.parent.mkdir(parents=True, exist_ok=True)
-    alvo.write_text(json.dumps(debate, ensure_ascii=False, indent=2), "utf-8")
+    config.gravar_json(alvo, debate, ensure_ascii=False, indent=2)
 
 
 def revisor_para(provedor: str) -> str | None:
@@ -120,7 +120,7 @@ def _limpar_parecer(bruto: dict[str, Any]) -> dict[str, Any]:
 
 
 def agora() -> str:
-    return datetime.now().isoformat(timespec="seconds")
+    return datetime.now().astimezone().isoformat(timespec="seconds")   # com fuso, como os eventos
 
 
 def novo(autor: str, revisor: str) -> dict[str, Any]:

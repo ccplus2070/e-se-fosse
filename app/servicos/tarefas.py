@@ -7,7 +7,6 @@ ao lado da fila. O painel acompanha cada uma pela chave.
 from __future__ import annotations
 
 import asyncio
-from datetime import datetime
 from typing import Any, Awaitable, Callable
 
 from . import eventos, registro

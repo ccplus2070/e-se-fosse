@@ -3,8 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import json
-from datetime import datetime, timedelta
-from pathlib import Path
+from datetime import datetime
 from typing import Any
 
 from .. import banco, config
@@ -387,8 +386,10 @@ async def _produzir_episodio(t: Trabalho, episodio_id: int, *,
             personagens.append(reg)
             try:
                 await voz.escalar_personagem(reg)
-            except Exception:
-                pass
+            except Exception as erro:          # segue (a voz nasce na etapa de vozes), mas avisa no Monitor
+                from . import registro
+                registro.anotar(f"Voz de {novo['nome']} não ficou pronta agora ({str(erro)[:80]}); "
+                                "será criada na etapa de vozes.", "aviso", f"#{t.id}")
             fila.andar(t, "personagens", (i + 1) / len(novos), f"criado {novo['nome']}")
         fila.terminar(t, "personagens", ", ".join(p["nome"] for p in novos))
 

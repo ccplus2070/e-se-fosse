@@ -1,7 +1,6 @@
 import asyncio
 
 import httpx
-import pytest
 
 from app.servicos import voz
 from app.servicos.elenco_audio import PerfilVoz
