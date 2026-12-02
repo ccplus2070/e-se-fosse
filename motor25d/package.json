@@ -1,0 +1,10 @@
+{
+  "name": "e-se-fosse-motor25d",
+  "private": true,
+  "type": "module",
+  "description": "Motor 2,5D do E Se Fosse: recortes do elenco em cenários 3D (three.js num Chromium sem tela).",
+  "dependencies": {
+    "playwright": "1.49.1",
+    "three": "0.160.0"
+  }
+}

@@ -1,5 +1,5 @@
 ﻿<#
-Porteiro do Docker do PC: liga o ComfyUI e o ouvido só quando o estúdio (.24) precisa,
+Porteiro do Docker do PC: liga o ComfyUI, o ouvido e o motor 2,5D só quando o estúdio (.24) precisa,
 e desliga depois de um tempo sem trabalho. Assim a placa de vídeo e ~12 GB de RAM ficam
 livres quando nada está sendo produzido.
 
@@ -28,7 +28,7 @@ param(
 
 $ErrorActionPreference = 'Continue'
 $NomeTarefa = 'E Se Fosse - Porteiro Docker'
-$Containers = @('e-se-fosse-comfyui', 'e-se-fosse-ouvido')
+$Containers = @('e-se-fosse-comfyui', 'e-se-fosse-ouvido', 'e-se-fosse-motor25d')
 $Pasta = Join-Path $env:LOCALAPPDATA 'e-se-fosse'
 $Log = Join-Path $Pasta 'porteiro.log'
 $ArqToken = Join-Path $Pasta 'token-agente.txt'
@@ -89,10 +89,16 @@ function Rodando([string]$nome) {
 }
 
 function ComfyOcupado {
+    # ComfyUI desenhando ou motor 2,5D renderizando: não desliga no meio
     try {
         $q = Invoke-RestMethod -Uri 'http://127.0.0.1:8188/queue' -TimeoutSec 5
-        return (@($q.queue_running).Count + @($q.queue_pending).Count) -gt 0
-    } catch { return $false }
+        if ((@($q.queue_running).Count + @($q.queue_pending).Count) -gt 0) { return $true }
+    } catch { }
+    try {
+        $m = Invoke-RestMethod -Uri 'http://127.0.0.1:8191/saude' -TimeoutSec 5
+        if ($m.rodando -or $m.fila -gt 0) { return $true }
+    } catch { }
+    return $false
 }
 
 $script:UltimaDemanda = Get-Date

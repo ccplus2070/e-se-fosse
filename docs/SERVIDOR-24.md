@@ -40,3 +40,14 @@ O Whisper que confere cada fala roda no PC, na placa de vídeo (`docker compose 
 porta 8190 presa ao IP da Tailscale do PC pelo override local). No `.env` do .24:
 `ESTUDIO_OUVIDO_URL=http://100.105.150.118:8190`. Com essa variável, o servidor nunca roda o Whisper:
 sem o PC, a fala é conferida só pela duração.
+
+
+## Motor 2,5D (PC)
+
+O estilo "câmera 3D" renderiza no Docker do PC (`motor25d/`). No .24, defina no `docker-compose.override.yml`:
+
+```yaml
+      ESTUDIO_MOTOR25D_URL: http://100.105.150.118:8191
+```
+
+No PC: `docker compose --profile gpu up -d --build motor25d` e reinstale o porteiro (`porteiro-docker.ps1 -Instalar`) para ele cuidar do motor também.

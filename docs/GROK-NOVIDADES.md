@@ -4,6 +4,11 @@ O que mudou no estúdio para o agente, do mais novo para o mais antigo. Toda mel
 afeta o Grok (rotas, comandos, regras de uso ou o prompt) entra aqui e aparece no painel
 em Sistema › Integração e no Manual (/grok).
 
+## 2026-12-01 · Motor 2,5D (câmera 3D) no PC
+- Novo serviço `motor25d` no Docker do PC (porta 8191): recebe um pacote (roteiro cronometrado, artes do elenco, cenário, áudio) e devolve o MP4 no estilo câmera 3D. Formato em `motor25d/README.md`.
+- O porteiro do PC agora liga e desliga também o motor, e não desliga no meio de um render.
+- Ainda não aparece nos episódios: a opção "Estilo do vídeo: 2,5D" chega no próximo passo.
+
 ## 2026-12-01 · Mesa das 3 IAs (roteiro e direção, ao vivo)
 - O roteiro passa por uma mesa: quem escreve (Ajustes › Roteiro) e as outras IAs com chave (Gemini, DeepSeek, Claude). Cada revisor lê o que os outros disseram.
 - Se a IA escolhida cai, outra escreve no lugar. Quem cai sai da mesa (`fora_da_mesa`) e as outras seguem.
