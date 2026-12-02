@@ -59,6 +59,17 @@ ESTILO = (
 )
 # Objeto (prop) no traço do canal. O ESTILO descreve PERSONAGEM (cabeça redonda, olhos grandes)
 # e o FLUX transformava a maçã num personagem-maçã; aqui só o traço, e nada de rosto nem corpo.
+# Cenário NÃO pode herdar o ESTILO dos personagens: "round head, stick arms, huge eyes"
+# fazia o modelo local desenhar um boneco no meio do fundo (praça do ep 12, 02/12/2026).
+# E o FLUX klein ignora negativo: listar "no person, no kid, no face" só sugere gente.
+ESTILO_CENARIO = (
+    "Flat digital vector doodle cartoon background in a naive hand-drawn look. "
+    "Thick black outline of even weight, clean and steady lines without wobble. "
+    "Flat solid colors, absolutely no shading, no gradient, no highlight. "
+    "Very simple shapes, minimal detail, amateur doodle charm. "
+    "Clean digital artwork: no paper texture, no grain, no frame."
+)
+
 ESTILO_OBJETO = (
     "Flat digital vector doodle cartoon in a naive hand-drawn look. "
     "Thick black outline of even weight, clean and steady lines without wobble. "
@@ -512,25 +523,58 @@ def cenario(tipo: str, hora: str, destino: Path, proporcao: str = "16:9",
     if destino.exists() and not forcar:
         return destino
     prompt = (
-        f"{ESTILO} Background only, absolutely no people and no animals: "
+        f"{ESTILO_CENARIO} An empty stage set, deserted, before anyone arrives: "
         f"{_descricao_cenario(tipo)}. {HORAS.get(hora, HORAS['dia'])}.\n"
         "COMPOSITION (must follow):\n"
         "- The artwork fills the ENTIRE frame, edge to edge. Full bleed, no border, no frame.\n"
         "- NO white areas, NO blank space: every wall, ceiling, sky and floor is filled with a "
         "flat color. A plain colored wall is fine; a WHITE wall is not.\n"
-        "- KEEP IT SIMPLE. This is a quick hand sketch, not an illustration: only 4 to 6 big "
-        "simple objects in the whole scene, drawn with a few lines each.\n"
+        "- KEEP IT SIMPLE. This is a quick hand sketch, not an illustration: only 3 to 5 big "
+        "simple objects in the whole scene, drawn with a few lines each. Walls stay mostly plain.\n"
         "- NO tiny details, no textures, no patterns, no crowds of little props, no clutter, "
         "no realistic perspective, no fine linework. Big flat shapes only.\n"
         "- Keep the lower middle area empty, so characters can stand there.\n"
         f"BRAZIL: any sign or written word is in BRAZILIAN PORTUGUESE (PADARIA, SORVETE, "
         f"MERCADO, LANCHES, ESCOLA, FLORES), never in English. Few words, prefer drawings.\n"
-        "FINAL RULE: the place is EMPTY. Nobody in it: no person, no kid, no character, no face, "
-        "no silhouette, no animal. Characters are added later on top.")
+        "FINAL RULE: only buildings, furniture and plants. The place is deserted.")
     img = _gerar([prompt], proporcao=proporcao)
+    for _ in range(2):                       # o modelo ainda pôs alguém? desenha de novo
+        if not _tem_gente(img):
+            break
+        print(f"    aviso: o cenário {tipo}/{hora} saiu com alguém no fundo; desenhando de novo")
+        img = _gerar([prompt], proporcao=proporcao)
     destino.parent.mkdir(parents=True, exist_ok=True)
     img.convert("RGB").save(destino, quality=94)
     return destino
+
+
+def _tem_gente(img: Image.Image) -> bool:
+    """Pergunta ao Claude (visão, centavos) se o fundo tem pessoa, personagem ou bicho.
+    Sem chave ou sem resposta, não trava o cenário: devolve False."""
+    chave = config.segredo("anthropic")
+    if not chave:
+        return False
+    try:
+        import base64
+        import io
+
+        from anthropic import Anthropic
+        miniatura = img.convert("RGB")
+        miniatura.thumbnail((512, 512))
+        buf = io.BytesIO()
+        miniatura.save(buf, "JPEG", quality=80)
+        r = Anthropic(api_key=chave, timeout=40).messages.create(
+            model="claude-haiku-5-5", max_tokens=5,
+            messages=[{"role": "user", "content": [
+                {"type": "image", "source": {"type": "base64", "media_type": "image/jpeg",
+                                             "data": base64.b64encode(buf.getvalue()).decode()}},
+                {"type": "text", "text": "Is there any person, character, face, figure or animal in this "
+                                         "background drawing? Answer only SIM or NAO."}]}])
+        resposta = "".join(b.text for b in r.content if getattr(b, "text", None)).strip().upper()
+        return resposta.startswith("SIM")
+    except Exception as erro:
+        print(f"    aviso: não consegui conferir o cenário ({str(erro)[:80]})")
+        return False
 
 
 def testar(gerar_imagem: bool = False) -> dict[str, Any]:

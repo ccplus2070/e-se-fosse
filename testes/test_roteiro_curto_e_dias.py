@@ -22,15 +22,15 @@ def _roteiro(cenas: int = 3) -> dict:
 
 def test_fala_de_personagem_longa_vira_aviso():
     r = _roteiro()
-    r["cenas"][0]["falas"][0]["texto"] = "eu acho que isso não vai dar certo de jeito nenhum"
+    r["cenas"][0]["falas"][0]["texto"] = "eu acho sinceramente que isso aqui não vai dar certo de jeito nenhum hoje"
     avisos = roteirista.conferir_boas_praticas(r)
-    assert any("acima de 4" in a for a in avisos), avisos
+    assert any("acima de 10" in a for a in avisos), avisos
 
 
 def test_fala_curta_nao_gera_aviso_de_dialogo():
     r = _roteiro()
     avisos = roteirista.conferir_boas_praticas(r)
-    assert not any("acima de 4" in a for a in avisos), avisos
+    assert not any("acima de 10" in a for a in avisos), avisos
 
 
 def test_narrador_pode_falar_mais_que_o_personagem():
@@ -39,7 +39,7 @@ def test_narrador_pode_falar_mais_que_o_personagem():
     r["cenas"][0]["falas"].append(
         {"personagem": "Narrador", "texto": "E se o lanche da escola virasse o novo chefe da turma"})
     avisos = roteirista.conferir_boas_praticas(r)
-    assert not any("acima de 4" in a for a in avisos), avisos
+    assert not any("acima de 10" in a for a in avisos), avisos
 
 
 def test_sem_dias_em_tres_cenas_vira_aviso():
@@ -72,7 +72,16 @@ def test_narrador_e_cortado_em_doze_palavras():
     assert texto.endswith("…")
 
 
-def test_prompt_pede_dialogo_curto_e_dias():
+def test_prompt_pede_dialogo_de_verdade_e_dias():
     prompt = roteirista.montar_prompt("um tema", [{"nome": "Léo", "papel": "menino"}])
-    assert "1 a 4 palavras" in prompt
+    assert "1 a 4 palavras" not in prompt
+    assert "RESPONDE à fala anterior" in prompt and "TIRADAS" in prompt and "HISTÓRIA PRIMEIRO" in prompt
     assert "DIA 1" in prompt
+
+
+def test_frases_soltas_viram_aviso():
+    r = _roteiro()
+    r["cenas"][0]["falas"] = [{"personagem": "Léo", "texto": "Já escureceu!"}, {"personagem": "Mel", "texto": "Achei!"},
+                              {"personagem": "Léo", "texto": "Cheiro de pastel!"}, {"personagem": "Mel", "texto": "No meu tempo…"}]
+    avisos = roteirista.conferir_boas_praticas(r)
+    assert any("frase solta" in a for a in avisos), avisos

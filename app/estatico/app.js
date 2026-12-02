@@ -586,7 +586,7 @@ ACOES['mesa-abrir'] = (b) => abrirReuniao('mesa', b.dataset.eid);   // a reuniã
 // =========================================================================
 const REUNIAO = { tipo: null, eid: null, dados: null, poll: null, play: null, i: -1, vel: 1, chave: '', parado: false };
 const FASE_REUNIAO = { roteiro: 'Roteiro', direcao: 'Direção', fim: 'Fim', ideias: 'Ideias', votos: 'Votação' };
-const CRITERIOS_NOTA = ['gancho', 'satira', 'ritmo', 'final', 'personagens'];
+const CRITERIOS_NOTA = ['gancho', 'satira', 'ritmo', 'final', 'personagens', 'dialogo'];
 
 function rostoIA(nome, estado, tam = 64) {
   const cor = estado === 'fora' ? '#9ca3af' : (COR_CONVIDADO[nome] || '#10b981');
@@ -687,7 +687,7 @@ function desenharReuniao(ate) {
     : ultNotas ? `<div class="placar-nota"><b>${notaGeral ?? '–'}</b><span>/10</span>${d.nota_minima ? `<span class="dica"> · mínimo ${d.nota_minima}</span>` : ''}
           ${aoVivo ? '<span class="placar-vivo">● atualizando ao vivo</span>' : ''}
           <span class="dica placar-quem">nota de ${esc(ultNotas.quem)} · tentativa ${Math.min(2, 1 + msgs.slice(0, msgs.indexOf(ultNotas)).filter((m) => m.reescrita).length)} de 2</span></div>
-        <div class="placar-criterios">${CRITERIOS_NOTA.map((k) => { const v = Number(ultNotas.notas[k] ?? 0); return `<div class="placar-linha"><span>${k === 'satira' ? 'sátira' : k}</span>
+        <div class="placar-criterios">${CRITERIOS_NOTA.filter((k) => k in ultNotas.notas).map((k) => { const v = Number(ultNotas.notas[k] ?? 0); return `<div class="placar-linha"><span>${k === 'satira' ? 'sátira' : k === 'dialogo' ? 'diálogo' : k}</span>
           <i class="placar-barra"><i style="width:${v * 10}%;background:${v >= 8 ? 'var(--verde)' : v >= 5 ? '#f59e0b' : '#ef4444'}"></i></i><b>${v}</b></div>`; }).join('')}</div>`
       : '<div class="placar-nota"><b>–</b><span>/10</span><span class="dica"> · a nota aparece quando o revisor falar</span></div>';
 

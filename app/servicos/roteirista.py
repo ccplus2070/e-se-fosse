@@ -22,9 +22,10 @@ from . import elenco_audio, marcas, pilares, serie
 CENARIOS_VALIDOS = ["sala-de-aula", "corredor-escola", "recreio", "rua", "casa", "quarto", "praca"]
 EMOCOES = ["neutro", "feliz", "panico", "surpresa", "triste", "bravo", "empolgado"]
 CAMERAS = ["close", "medio", "aberto"]
-# Diálogo curto é o que dá ritmo: personagem fala em 1 a 4 palavras, narrador lê
-# o título em até 12. O teto de 14 continua sendo o limite da legenda na tela.
-MAX_PALAVRAS_DIALOGO = 4
+# Diálogo de desenho: frases curtas, mas inteiras (até 10 palavras), que respondem
+# à fala anterior. O limite de 1 a 4 palavras virou frase solta sem sentido (ep 12,
+# 02/12/2026). Narrador lê o título em até 12; 14 é o teto da legenda na tela.
+MAX_PALAVRAS_DIALOGO = 10
 MAX_PALAVRAS_NARRADOR = 12
 MAX_PALAVRAS_FALA = 14
 
@@ -69,12 +70,34 @@ REGRAS DO CANAL (obrigatórias)
   entender a graça sem explicação; nada de piada que só gamer entende.
 - O pedido de comentário é UMA palavra em MAIÚSCULA ligada à piada ("Comenta
   PASTEL"), de preferência como brincadeira da própria história.
-- Cada cena tem no máximo 3 personagens e no máximo 3 falas.
-- Diálogo de personagem: 1 a 4 palavras por fala. Fala comprida vira monólogo e
-  mata o ritmo; o desenho se explica pela ação, não pelo texto.
+- Cada cena tem no máximo 3 personagens e de 3 a 5 falas.
+- HISTÓRIA PRIMEIRO, contada pela imagem (o "descricao_visual" de cada cena):
+  * cena 1 mostra a VONTADE do personagem principal com o corpo, sem explicar
+    (barriga roncando, olho grudado no pastel, mão no bolso contando moeda);
+  * o problema do título vira PIADA VISUAL que cresce: a fila dá curvas pelo pátio,
+    a câmera vai até o vendedor e volta, o relógio gira, dia vira noite, crescem barba e teia;
+  * mostre o tempo passando na imagem (relógio rodando, sol e lua, calendário voando);
+  * o final RESPONDE à vontade da cena 1 com uma virada: chega a vez dele e acabou,
+    o último da frente leva o último pastel, a cantina fecha na cara dele.
+  Exemplo de estrutura (não copie o tema): "E se a fila da cantina nunca andasse?" →
+  barriga roncando no fim de uma fila enorme → fila em curvas, câmera vai e volta →
+  relógio girando, dia e noite → finalmente chega a vez → "Acabou!" e a porta fecha.
+- DIÁLOGO DE DESENHO ANIMADO, com TIRADAS e ZOAÇÃO, não frases soltas:
+  * bate-volta: um provoca, o outro devolve com uma tirada esperta; zoar o amigo
+    (sem humilhar) é o que faz rir;
+  * cada fala RESPONDE à fala anterior (pergunta → resposta, ideia → reação, exagero → réplica);
+  * os personagens conversam ENTRE SI sobre o problema da história; ninguém fala sozinho para o nada;
+  * só ouvindo, sem ver a imagem, dá para entender o que está acontecendo e por quê;
+  * cada cena tem UMA piada completa: preparação numa fala, a graça (a tirada) na seguinte;
+  * prefira a resposta inesperada à óbvia ("Já escureceu!" → "Relaxa, amanhã é sábado.");
+  * cada personagem fala do seu jeito (o da ficha): um exagera, outro é o pé no chão, outro reclama.
+- Fala de personagem: frase curta e inteira, de 3 a 10 palavras. Uma reação de 1 ou 2
+  palavras ("Oi?!", "Sério?") só quando responde a algo que acabou de ser dito.
+  Nada de frase pela metade, nem fala que muda de assunto sem motivo.
 - O narrador lê o título e fecha o pedido de comentário: até 12 palavras.
-- A escalada é por DIAS: marque "capitulo": "DIA 1", "DIA 2"… nas cenas, e faça
-  cada dia acontecer num lugar maior (quarto → casa → rua → cidade).
+- A escalada é por DIAS: marque "capitulo": "DIA 1", "DIA 2"… nas cenas. O lugar só
+  muda quando a história explica (alguém diz por que agora estão ali); prefira 2 ou 3
+  lugares no vídeo inteiro a um lugar novo por cena.
 - Cada fala tem no máximo 14 palavras: é o teto da legenda na tela.
 - Quando o enredo altera a voz, marque "tom_voz" como "aguda" ou "grave" em cada
   fala afetada. Omita o campo quando volta ao normal. Toque de campainha é efeito
@@ -531,15 +554,21 @@ def conferir_boas_praticas(roteiro: dict) -> list[str]:
     roteiro["titulos_teste"] = testes[:3]
     if len(roteiro["titulos_teste"]) < 3:
         avisos.append("menos de 3 títulos para o teste A/B")
-    # Diálogo curto: personagem em 1 a 4 palavras. É aviso, não erro — roteiro
-    # antigo continua produzindo; o roteirista novo já é instruído a escrever assim.
+    # Fala de personagem longa demais vira monólogo. É aviso, não erro.
     longas = [f for c in roteiro.get("cenas", []) for f in c.get("falas", [])
               if str(f.get("personagem", "")).lower() != "narrador"
               and len(str(f.get("texto", "")).split()) > MAX_PALAVRAS_DIALOGO]
     if longas:
         maior = max(len(str(f.get("texto", "")).split()) for f in longas)
         avisos.append(f"{len(longas)} fala(s) de personagem acima de {MAX_PALAVRAS_DIALOGO} "
-                      f"palavras (a maior tem {maior}): no desenho, diálogo curto segura o ritmo")
+                      f"palavras (a maior tem {maior}): no desenho, frase curta e inteira segura o ritmo")
+    # Frase solta: quase todas as falas com 1 a 3 palavras é diálogo que não se entende
+    falas_p = [f for c in roteiro.get("cenas", []) for f in c.get("falas", [])
+               if str(f.get("personagem", "")).lower() != "narrador"]
+    curtinhas = [f for f in falas_p if len(str(f.get("texto", "")).split()) <= 3]
+    if len(falas_p) >= 4 and len(curtinhas) > len(falas_p) / 2:
+        avisos.append(f"{len(curtinhas)} de {len(falas_p)} falas com até 3 palavras: parece frase solta, "
+                      "não diálogo. Faça os personagens responderem um ao outro")
     # Escalada em dias, quando a história tem cenas para escalar
     cenas = roteiro.get("cenas", [])
     if len(cenas) >= 3 and not any(str(c.get("capitulo") or "").strip() for c in cenas):
