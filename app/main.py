@@ -468,6 +468,8 @@ def listar_episodios() -> list[dict]:
         ep["nota_ia"] = debate.get("nota_final")          # nota da discussão Gemini x Claude
         ep["debate_ia"] = f"{debate['autor']} × {debate['revisor']}" if debate.get("autor") else ""
         ep["alteracao_ia"] = debate.get("alteracao_pct") if debate.get("reescrita_usada") else (0 if debate else None)
+        ep["decisao_ia"] = debate.get("decisao") or ""
+        ep["mesa_ao_vivo"] = bool(debate.get("ao_vivo"))
         saida.append(ep)
     return saida
 
@@ -903,6 +905,7 @@ def _versao_estatico() -> str:
 
 
 @app.get("/")
+@app.get("/v2")
 def pagina_inicial():
     """Entrega o index com a versão dos arquivos grudada nos links."""
     alvo = ESTATICO / "index.html"

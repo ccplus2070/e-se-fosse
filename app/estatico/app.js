@@ -319,11 +319,19 @@ const estadoEpisodio = (ep, ativo) => {
 // Menu, relógios e batimento
 // =========================================================================
 
-const MENU = [
+const V2 = /^\/v2\/?$/.test(location.pathname);
+const MENU_V1 = [
   ['Estúdio', [['', 'Visão geral', 'casa'], ['ideias', 'Ideias', 'lampada'], ['episodios', 'Episódios', 'filme'], ['agenda', 'Agenda', 'calendario'], ['analises', 'Análises', 'pulso']]],
   ['Acervo', [['galeria', 'Galeria', 'imagem'], ['banco', 'Banco de imagens', 'arquivo'], ['elenco', 'Elenco', 'pessoas'], ['som', 'Som', 'musica']]],
   ['Sistema', [['monitor', 'Monitor', 'pulso'], ['integracao', 'Integração', 'externo'], ['ajustes', 'Ajustes', 'engrenagem']]],
 ];
+const MENU_V2 = [
+  ['Estúdio', [['', 'Hoje', 'casa'], ['ideias', 'Ideias', 'lampada'], ['episodios', 'Episódios', 'filme'], ['agenda', 'Agenda', 'calendario']]],
+  ['Acervo', [['elenco', 'Elenco', 'pessoas'], ['galeria', 'Galeria', 'imagem'], ['banco', 'Banco de imagens', 'arquivo'], ['som', 'Som', 'musica']]],
+  ['Canal', [['analises', 'Análises', 'pulso']]],
+  ['Sistema', [['monitor', 'Monitor', 'pulso'], ['integracao', 'Integração', 'externo'], ['ajustes', 'Ajustes', 'engrenagem']]],
+];
+const MENU = V2 ? MENU_V2 : MENU_V1;
 const NOMES_ROTA = Object.fromEntries(MENU.flatMap(([, itens]) => itens.map(([r, n]) => [r, n])));
 
 const GLOBAL = { ativos: 0, trabalho: null, conectado: null, rota: '', pc: null };
@@ -398,7 +406,8 @@ function montarMenu() {
         ${ic(icone)}<span>${nome}</span>
         ${rota === 'monitor' && GLOBAL.ativos ? '<span class="vivo" title="Produzindo agora"></span>' : ''}
         ${rota === 'ajustes' ? etiquetaPC() : ''}
-      </a>`).join('')}`).join('');
+      </a>`).join('')}`).join('')
+    + `<a class="menu-item menu-versao" href="${V2 ? '/' : '/v2'}">${ic('seta')}<span>${V2 ? 'Voltar ao painel antigo' : 'Experimentar o painel v2'}</span></a>`;
   $('#migalha').innerHTML = `Estúdio <span aria-hidden="true">/</span> <b>${esc(NOMES_ROTA[GLOBAL.rota] || '')}</b>`;
 }
 
@@ -3819,8 +3828,122 @@ ACOES['vetorizar-cabecas'] = async (b) => {
   }
 };
 
+// =========================================================================
+// Painel v2 (/v2): menu agrupado e a tela Hoje com desempenho e desenvolvimento.
+// O painel antigo continua em "/". As outras telas do v2 ainda são as mesmas.
+// =========================================================================
+const num = (n) => (n == null ? '–' : n >= 1000 ? `${(n / 1000).toLocaleString('pt-BR', { maximumFractionDigits: 1 })} mil` : String(n));
+const pct = (n) => (n == null ? '–' : `${Math.round(n <= 1 ? n * 100 : n)}%`);
+function somaPeriodo(videos, campo, de, ate) {
+  const vs = videos.filter((v) => { const t = Date.parse(v.publicado_em || ''); return t >= de && t < ate; });
+  const vals = vs.map((v) => v[campo]).filter((x) => x != null);
+  return vals.length ? vals.reduce((a, b) => a + b, 0) : null;
+}
+function mediaPeriodo(videos, campo, de, ate) {
+  const vs = videos.filter((v) => { const t = Date.parse(v.publicado_em || ''); return t >= de && t < ate; });
+  const vals = vs.map((v) => v[campo]).filter((x) => x != null);
+  return vals.length ? vals.reduce((a, b) => a + b, 0) / vals.length : null;
+}
+function variacao(agora, antes, pontos = false) {
+  if (agora == null || antes == null || (!pontos && !antes)) return '<em class="v2-var">sem comparação ainda</em>';
+  const d = pontos ? Math.round(((agora <= 1 ? agora * 100 : agora) - (antes <= 1 ? antes * 100 : antes))) : Math.round(((agora - antes) / antes) * 100);
+  return `<em class="v2-var ${d >= 0 ? 'sobe' : 'desce'}">${d >= 0 ? '▲' : '▼'} ${Math.abs(d)}${pontos ? ' pts' : '%'} vs 7 dias antes</em>`;
+}
+function etapaDoEpisodio(e, produzindo) {
+  if (e.youtube_id) return 'publicado';
+  if (produzindo.has(e.id)) return 'video';
+  if (e.status === 'pronto') return 'aprovacao';
+  if (e.decisao_ia === 'ideia descartada') return 'descartada';
+  if (e.mesa_ao_vivo || e.nota_ia != null) return 'roteiro';
+  return 'ideia';
+}
+const ETAPAS_V2 = [['ideia', '1', 'Ideias'], ['roteiro', '2', 'Roteiro e mesa'], ['video', '3', 'Vídeo no PC'], ['aprovacao', '4', 'Sua aprovação'], ['publicado', '5', 'Publicados']];
+
+async function telaHojeV2() {
+  const [d, an, eps, tr] = await Promise.all([api('/painel'), api('/analises').catch(() => ({ videos: [] })),
+    api('/episodios').catch(() => []), api('/trabalhos').catch(() => ({ trabalhos: [] }))]);
+  const hora = new Date().getHours();
+  const saudacao = hora < 12 ? 'Bom dia' : hora < 18 ? 'Boa tarde' : 'Boa noite';
+  const agora = Date.now(), dia = 864e5, semana = agora - 7 * dia, antes = agora - 14 * dia;
+  const videos = an.videos || [];
+  const notaDe = Object.fromEntries(eps.map((e) => [e.id, e.nota_ia]));
+  const trabalhos = tr.trabalhos || [];
+  const produzindo = new Set(trabalhos.filter((t) => t.tipo === 'producao' && (t.estado === 'rodando' || t.estado === 'na_fila')).map((t) => t.episodio_id));
+  const etapa = Object.fromEntries(eps.map((e) => [e.id, etapaDoEpisodio(e, produzindo)]));
+  const conta = (k) => eps.filter((e) => etapa[e.id] === k).length;
+  const comNota = eps.filter((e) => e.nota_ia != null);
+  const notaMedia = comNota.length ? (comNota.reduce((a, e) => a + e.nota_ia, 0) / comNota.length) : null;
+  const minimo = 8;
+
+  const kpi = (nome, valor, extra) => `<div class="v2-kpi"><span>${nome}</span><b>${valor}</b>${extra}</div>`;
+  const v7 = somaPeriodo(videos, 'views', semana, agora), v14 = somaPeriodo(videos, 'views', antes, semana);
+  const i7 = somaPeriodo(videos, 'inscritos', semana, agora), i14 = somaPeriodo(videos, 'inscritos', antes, semana);
+  const r7 = mediaPeriodo(videos, 'continuaram_pct', semana, agora), r14 = mediaPeriodo(videos, 'continuaram_pct', antes, semana);
+  const c7 = somaPeriodo(videos, 'comentarios', semana, agora), c14 = somaPeriodo(videos, 'comentarios', antes, semana);
+
+  const pendentes = eps.filter((e) => etapa[e.id] === 'aprovacao');
+  const proximos = new Set((d.proximos || []).map((p) => (p.publicar_em || '').slice(0, 10)));
+  const dias = Array.from({ length: 7 }, (_, k) => { const dt = new Date(agora + k * dia); return { iso: dt.toISOString().slice(0, 10), nome: dt.toLocaleDateString('pt-BR', { weekday: 'short' }).replace('.', '') }; });
+  const recentes = [...videos].sort((a, b) => Date.parse(b.publicado_em || 0) - Date.parse(a.publicado_em || 0)).slice(0, 6);
+  const ativos = trabalhos.filter((t) => t.estado === 'rodando' || t.estado === 'na_fila').slice(0, 4);
+  const falhas = trabalhos.filter((t) => t.estado === 'erro' && Date.parse(t.criado_em || t.inicio || 0) >= semana).length;
+
+  tela.innerHTML = `
+    <header class="cabeca">
+      <div><h1>${saudacao}!</h1><p>${esc(d.canal.nome)} · últimos 7 dias · ${plural(conta('aprovacao'), 'vídeo esperando você', 'vídeos esperando você')}</p></div>
+      <div class="acoes"><a class="btn" href="/">Painel antigo</a><a class="btn primario" href="#/ideias">${ic('mais')}Ideia nova</a></div>
+    </header>
+    <div class="v2-kpis">
+      ${kpi('Visualizações', num(v7), variacao(v7, v14))}
+      ${kpi('Inscritos ganhos', i7 == null ? '–' : `+${num(i7)}`, variacao(i7, i14))}
+      ${kpi('Retenção média', pct(r7), variacao(r7, r14, true))}
+      ${kpi('Comentários', num(c7), variacao(c7, c14))}
+      ${kpi('Nota média da mesa', notaMedia == null ? '–' : notaMedia.toFixed(1).replace('.', ','), `<em class="v2-var">mínimo ${minimo}</em>`)}
+      ${kpi('Agendados na fila', `${d.fila.agendados} de ${d.fila.minimo}`, `<em class="v2-var ${d.fila.agendados >= d.fila.minimo ? 'sobe' : 'desce'}">${d.fila.agendados >= d.fila.minimo ? 'fila cheia' : `faltam ${d.fila.minimo - d.fila.agendados} dias`}</em>`)}
+    </div>
+    <div class="v2-grade">
+      <div class="v2-col">
+        <section class="cartao v2-voce"><div class="cartao-topo"><h2>Precisa de você</h2><span class="tag amarela">${pendentes.length}</span></div>
+          ${pendentes.length ? pendentes.slice(0, 4).map((e) => `<div class="v2-pend"><div><b>${esc(e.titulo || e.tema)}</b>
+            <span class="dica">pronto${e.nota_ia != null ? ` · mesa ${String(e.nota_ia).replace('.', ',')}` : ''}</span></div>
+            <button class="btn p primario" data-acao="abrir-episodio" data-id="${e.id}" data-aba="publicar">Ver e publicar</button></div>`).join('')
+    : '<p class="dica">Nada esperando você agora.</p>'}
+        </section>
+        <section class="cartao"><div class="cartao-topo"><h2>Fila de postagem</h2><a class="btn p fantasma" href="#/agenda">Agenda</a></div>
+          <div class="v2-fila">${dias.map((x) => `<span class="${proximos.has(x.iso) ? 'ok' : 'vazio'}" title="${x.iso}">${esc(x.nome)}</span>`).join('')}</div>
+          <p class="dica" style="margin:8px 0 0">Verde tem vídeo agendado; vermelho, ainda não.</p></section>
+        <section class="cartao"><div class="cartao-topo"><h2>Saúde</h2><a class="btn p fantasma" href="#/ajustes">Ajustes</a></div>
+          <div class="acoes" style="justify-content:flex-start">${etiquetaPC(false)}
+            <span class="tag">roteiro: ${esc(d.provedores.roteiro)}</span><span class="tag">voz: ${esc(d.provedores.voz)}</span><span class="tag">desenho: ${esc(d.provedores.imagem)}</span></div></section>
+      </div>
+      <section class="cartao v2-desempenho"><div class="cartao-topo"><h2>Desempenho dos vídeos</h2><a class="btn p fantasma" href="#/analises">Análises</a></div>
+        ${recentes.length ? `<div class="v2-tabela"><table><thead><tr><th>Vídeo</th><th class="n">Views</th><th>Retenção</th><th class="n">Coment.</th><th class="n">Mesa</th></tr></thead><tbody>
+          ${recentes.map((v) => { const r = v.continuaram_pct == null ? null : (v.continuaram_pct <= 1 ? v.continuaram_pct * 100 : v.continuaram_pct); const n = notaDe[v.episodio_id];
+    return `<tr><td class="v2-tit"><button class="link" data-acao="abrir-episodio" data-id="${v.episodio_id}">${esc(v.titulo)}</button></td><td class="n">${num(v.views)}</td>
+            <td>${r == null ? '–' : `<span class="v2-ret"><i style="width:${Math.min(100, r)}%"></i></span> ${Math.round(r)}%`}</td><td class="n">${num(v.comentarios)}</td>
+            <td class="n">${n == null ? '–' : String(n).replace('.', ',')}</td></tr>`; }).join('')}</tbody></table></div>
+          <p class="dica" style="margin:10px 0 0">A coluna Mesa põe a nota das IAs ao lado do resultado real.</p>`
+    : vazio('pulso', 'Nenhum vídeo medido ainda', 'Quando houver vídeos publicados, as views, a retenção e os comentários aparecem aqui ao lado da nota da mesa.', '<a class="btn p" href="#/analises">Ir para Análises</a>')}
+      </section>
+      <div class="v2-col">
+        <section class="cartao"><div class="cartao-topo"><h2>Esteira de produção</h2><span class="dica">agora</span></div>
+          <div class="v2-esteira">${ETAPAS_V2.map(([k, n, nome]) => `<div class="v2-et ${k === 'aprovacao' ? 'voce' : ''}"><span class="k">${n}</span><span>${nome}</span><b>${conta(k)}</b></div>`).join('')}</div>
+          ${ativos.length ? `<div class="v2-agora">${ativos.map((t) => `<div><span class="tag ${t.estado === 'rodando' ? 'verde' : ''}">${t.estado === 'rodando' ? 'rodando' : 'na fila'}</span>
+            <span class="v2-ep">${esc(t.titulo || t.tipo)}</span>${t.progresso != null ? `<span class="dica">${Math.round(t.progresso * 100)}%</span>` : ''}</div>`).join('')}</div>` : '<p class="dica" style="margin:10px 0 0">Nada rodando agora.</p>'}
+        </section>
+        <section class="cartao"><div class="cartao-topo"><h2>Desenvolvimento</h2></div>
+          <div class="v2-qual">
+            <div><b>${comNota.length ? `${Math.round((comNota.filter((e) => e.nota_ia >= minimo).length / comNota.length) * 100)}%` : '–'}</b>roteiros com nota ${minimo}+</div>
+            <div><b>${conta('descartada')}</b>ideias descartadas pela mesa</div>
+            <div><b>${conta('roteiro')}</b>roteiros prontos para produzir</div>
+            <div><b>${falhas}</b>produções com erro (7 dias)</div>
+          </div></section>
+      </div>
+    </div>`;
+}
+
 const ROTAS = {
-  '': telaInicio, ideias: telaIdeias, episodios: telaEpisodios, agenda: telaAgenda,
+  '': V2 ? telaHojeV2 : telaInicio, ideias: telaIdeias, episodios: telaEpisodios, agenda: telaAgenda,
   // integração: contas conectadas e o manual do Grok (/grok)
   integracao: async () => (await import(`./integracao.js?v=${Date.now()}`)).telaIntegracao({ api, esc, ic, alerta, vazio, avisar, tela, quando }),
   // portal de análises: módulo à parte, carregado na hora (sem cache velho)
