@@ -159,3 +159,22 @@ def test_cli_identifica_agente_e_tarefa(servidor):
     a = httpx.get(f"{servidor}/api/integracao/atividade?horas=1", headers={"host": "127.0.0.1:8810"}).json()
     ult = next(x for x in a["ultimas"] if x["caminho"] == "/api/agente/pilares")
     assert ult["origem"] == "estudio.ps1" and ult["agente"] == "grok" and ult["tarefa"] == "revisão das métricas"
+
+
+def test_trabalho_por_id_monta_a_url_certa(servidor):
+    """`trabalho <id>` chega na rota com o id (antes "$A1?linhas" sumia com a
+    variável e a URL virava /api/agente/trabalhos/=50: 400 ENTRADA_INVALIDA)."""
+    r = cli(servidor, "trabalho", "99999")
+    erro = (r.stderr or b"").decode("utf-8", "replace")
+    assert r.returncode == 1
+    assert "TRABALHO_NAO_EXISTE" in erro and "ENTRADA_INVALIDA" not in erro
+
+
+def test_nenhum_ps1_cola_interrogacao_na_variavel():
+    """No PowerShell "$var?x" lê a variável `var?` (que não existe); use "${var}?x"."""
+    import re
+    padrao = re.compile(r"\$[A-Za-z_][A-Za-z0-9_]*\?")
+    achados = [f"{p.name}:{n}" for p in RAIZ.glob("*.ps1")
+               for n, linha in enumerate(p.read_text("utf-8-sig").splitlines(), 1)
+               if padrao.search(linha)]
+    assert not achados, achados

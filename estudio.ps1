@@ -202,7 +202,7 @@ switch ($Comando) {
         Saida $r { param($d) if (-not $d.eventos) { 'Nada novo.' }; foreach ($e in $d.eventos) { "#$($e.id) $($e.em) [$($e.tipo)] $($e.texto)" } }
     }
     'trabalhos' { Saida (Invoke-Estudio GET "/api/agente/trabalhos$(if ($Estado) { "?estado=$Estado" })") { param($d) foreach ($t in $d.trabalhos) { "#$($t.id) [$($t.estado)] $($t.titulo)$(if ($t.etapa_atual) { " — $($t.etapa_atual)" })" } } }
-    'trabalho' { Exigir $A1 'trabalho <id> [-Linhas 80]'; Saida (Invoke-Estudio GET "/api/agente/trabalhos/$A1?linhas=$Linhas") { param($d) "#$($d.trabalho.id) [$($d.trabalho.estado)] $($d.trabalho.titulo) — $($d.trabalho.etapa_atual)"; foreach ($l in $d.registro) { "  $($l.hora) $($l.texto)" } } }
+    'trabalho' { Exigir $A1 'trabalho <id> [-Linhas 80]'; Saida (Invoke-Estudio GET "/api/agente/trabalhos/${A1}?linhas=$Linhas") { param($d) "#$($d.trabalho.id) [$($d.trabalho.estado)] $($d.trabalho.titulo) — $($d.trabalho.etapa_atual)"; foreach ($l in $d.registro) { "  $($l.hora) $($l.texto)" } } }
     'cancelar' { Exigir $A1 'cancelar <id>'; Saida (Invoke-Estudio POST "/api/agente/trabalhos/$A1/cancelar" @{}) { param($d) "Cancelado: $($d.cancelado)" } }
     'repetir' { Exigir $A1 'repetir <id>'; Saida (Invoke-Estudio POST "/api/agente/trabalhos/$A1/repetir" @{} (Chave-Idem "repetir-$A1")) { param($d) "Novo trabalho #$($d.trabalho.id) (repete #$($d.repete))" } }
     'episodios' { Saida (Invoke-Estudio GET "/api/agente/episodios$(if ($Status) { "?status=$Status" })") { param($d) foreach ($e in $d.episodios) { "#$($e.id) [$($e.status)] $($e.titulo)$(if ($e.publicar_em) { " · $($e.publicar_em)" })" } } }
