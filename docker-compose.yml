@@ -67,6 +67,29 @@ services:
               count: all
               capabilities: [gpu]
 
+  # Voz: Chatterbox (MIT) com a entonação que o roteiro manda, na placa do PC (porta 8192).
+  # O painel do .24 chama pela Tailscale (ESTUDIO_CHATTERBOX_URL); o porteiro liga e desliga.
+  voz:
+    profiles: ["gpu"]
+    build: ./voz
+    image: e-se-fosse/voz
+    container_name: e-se-fosse-voz
+    restart: "no"
+    depends_on: [comfyui]
+    ports:
+      - "127.0.0.1:8192:8192"
+    volumes:
+      - ./comfyui/hf-cache:/root/.cache/huggingface
+    environment:
+      TZ: ${TZ:-America/Sao_Paulo}
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+
   # Motor 2,5D: renderiza os vídeos no estilo "câmera 3D" (recortes do elenco em cenários 3D).
   # O painel do .24 chama pela Tailscale (ESTUDIO_MOTOR25D_URL); o porteiro liga e desliga.
   motor25d:

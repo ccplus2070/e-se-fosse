@@ -52,7 +52,9 @@ PADRAO: dict[str, Any] = {
         #                 padrão dele não é comercial.
         # "voicestudio" = API local compatível com ElevenLabs (grátis)
         # "elevenlabs"  = API oficial (precisa de plano pago para uso comercial)
-        "provedor": "edge",
+        # "chatterbox"  = PADRÃO (decisão do Julio, 02/12/2026): entonação de desenho na placa do PC,
+        #                 dada pelo roteiro; Edge de reserva com o PC desligado.
+        "provedor": "chatterbox",
         "base_url": "http://127.0.0.1:3900",
         "modelo": "chatterbox-pt-br",
         "bloquear_nao_comercial": True,

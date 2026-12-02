@@ -120,6 +120,9 @@ Responda SOMENTE com um JSON válido, sem comentário e sem texto fora do JSON:
      "falas": [{"personagem": "<nome>", "texto": "fala curta",
                 "emocao": "<emoção>",
                 "tom_voz": "<normal|aguda|grave; use quando o enredo muda a voz nesta fala>",
+                "intensidade": "<1 a 5: 1 contido, 3 animado, 5 explosão de desenho animado>",
+                "ritmo": "<lento|normal|rapido>",
+                "enfase": "<a UMA palavra da fala que deve estourar (opcional)>",
                 "acao_visual": "o que o corpo faz, em INGLÊS: eating a banana",
                 "objeto": "<opcional: id do objeto na mão: {OBJETOS} ou um de novos_objetos>",
                 "efeito": "<opcional: {EFEITOS}>"}],
@@ -155,6 +158,12 @@ Responda SOMENTE com um JSON válido, sem comentário e sem texto fora do JSON:
      "tamanho": "pequeno|medio|grande"}
   ]
 }
+
+ENTONAÇÃO (é você quem dirige a voz): cada fala tem "intensidade" de 1 a 5, "ritmo" e "enfase".
+Desenho animado vive de contraste: varie a intensidade entre as falas (não deixe tudo em 3), use 5
+no susto, no grito e no fecho da piada, 1 ou 2 na fala sem graça proposital ou sussurrada, "rapido"
+na correria e na empolgação, "lento" no suspense e no velho rabugento. A "enfase" é UMA palavra da
+própria fala, a que leva o soco da piada. Use "!" e "?" de verdade: a voz sobe e explode com eles.
 
 O campo "arte" diz COMO o personagem está na cena; "acao_visual" diz o que ele FAZ
 em cada fala. O desenho de cada fala junta os dois. Regras do "arte":

@@ -204,8 +204,12 @@ def listar_personagens() -> list[dict]:
         perfil = elenco_audio.escolher_perfil(linha)
         linha["perfil_voz"] = perfil.como_dict()
         linha["tem_referencia_voz"] = (config.VOZES / f"{voz._apelido(linha['nome'])}.wav").is_file()
-        linha["voz_disponivel"] = (voz.VOZES_EDGE[voz.voz_edge_do_perfil(perfil)] if provedor_voz == "edge"
-                                   else "Voz de referência" if linha["tem_referencia_voz"] else None)
+        if provedor_voz == "chatterbox":           # timbre da referência; sem ela, nasce do Edge na 1ª fala
+            linha["voz_disponivel"] = ("Chatterbox · referência própria" if linha["tem_referencia_voz"]
+                                       else "Chatterbox · timbre do Edge (crie a referência)")
+        else:
+            linha["voz_disponivel"] = (voz.VOZES_EDGE[voz.voz_edge_do_perfil(perfil)] if provedor_voz == "edge"
+                                       else "Voz de referência" if linha["tem_referencia_voz"] else None)
         linha["tem_voz"] = bool(linha["voz_disponivel"])
         linha["episodios"] = aparicoes.get(linha["nome"], 0)
         linha.update(_galeria_personagem(linha["nome"]))
@@ -422,7 +426,8 @@ async def ouvir_personagem(pid: int, fala: AmostraPersonagem) -> dict:
     try:
         resultado = await voz.falar(texto, perfil, destino,
                                     voice_id=voz._apelido(dados["nome"]),
-                                    provedor="edge" if perfil.voz_edge else None)
+                                    provedor="edge" if perfil.voz_edge else None,
+                                    entonacao=voz.entonacao_da_fala({"intensidade": 4}))
     except voz.ErroVoz as erro:
         raise HTTPException(503, str(erro))
     return {"url": f"/api/audio/vozes/testes/{destino.name}",

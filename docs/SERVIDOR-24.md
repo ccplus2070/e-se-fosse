@@ -51,3 +51,8 @@ O estilo "câmera 3D" renderiza no Docker do PC (`motor25d/`). No .24, defina no
 ```
 
 No PC: `docker compose --profile gpu up -d --build motor25d` e reinstale o porteiro (`porteiro-docker.ps1 -Instalar`) para ele cuidar do motor também.
+
+
+## Voz (Chatterbox, PC)
+
+No .24: `ESTUDIO_CHATTERBOX_URL: http://100.105.150.118:8192` no override. No PC: `docker compose --profile gpu up -d --build voz` e reinstale o porteiro. Referências de timbre: `dados/vozes/<personagem>.wav` (sem ela, nasce uma do Edge na primeira fala).

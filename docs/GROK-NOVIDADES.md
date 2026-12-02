@@ -4,6 +4,11 @@ O que mudou no estúdio para o agente, do mais novo para o mais antigo. Toda mel
 afeta o Grok (rotas, comandos, regras de uso ou o prompt) entra aqui e aparece no painel
 em Sistema › Integração e no Manual (/grok).
 
+## 2026-12-02 · Voz principal: Chatterbox, com a entonação dada pelo roteiro
+- Cada fala do roteiro aceita `intensidade` (1 contido .. 5 explosão), `ritmo` (lento|normal|rapido) e `enfase` (uma palavra da própria fala). Sem eles, a intensidade vem da emoção.
+- A voz sai no Chatterbox (MIT) na placa do PC; sem o PC, o episódio inteiro sai no Edge (aviso no trabalho). Fala que embola é refeita com menos exagero (conferência de fala).
+- A mesa das IAs pode ajustar `intensidade` e `ritmo` na rodada de direção.
+
 ## 2026-12-02 · Ateliê do elenco (melhora os personagens com o estúdio ocioso)
 - `GET /api/agente/atelie`: o que falta em cada personagem (bocas, ângulos, bocas de lado, ações), a fila e as propostas esperando o Julio.
 - `POST /api/agente/atelie/pedidos` `{personagem, tipo: angulo|boca|sequencia|refazer, alvo, nota}`: pede uma melhoria (sobe para a frente da fila). Ex.: `{"personagem":"Tucano","tipo":"refazer","alvo":"angulo-perfil","nota":"tom de pele igual ao da arte de frente"}`.

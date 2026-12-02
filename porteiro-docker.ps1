@@ -28,7 +28,7 @@ param(
 
 $ErrorActionPreference = 'Continue'
 $NomeTarefa = 'E Se Fosse - Porteiro Docker'
-$Containers = @('e-se-fosse-comfyui', 'e-se-fosse-ouvido', 'e-se-fosse-motor25d')
+$Containers = @('e-se-fosse-comfyui', 'e-se-fosse-ouvido', 'e-se-fosse-motor25d', 'e-se-fosse-voz')
 $Pasta = Join-Path $env:LOCALAPPDATA 'e-se-fosse'
 $Log = Join-Path $Pasta 'porteiro.log'
 $ArqToken = Join-Path $Pasta 'token-agente.txt'
