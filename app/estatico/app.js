@@ -350,15 +350,44 @@ async function checarPC() {
   }
 }
 
+// Ajustes › Docker do PC: o porteiro do PC lê isto a cada minuto (liga só o serviço que cada trabalho
+// precisa e desliga quando fica parado). Aqui dá para forçar "ligado por 1 h" ou "desligado".
+const NOME_SERVICO = { comfyui: 'Desenho (ComfyUI)', voz: 'Voz (Chatterbox)', ouvido: 'Ouvido (Whisper)', motor25d: 'Motor 2,5D' };
 function faixaPC() {
   const pc = GLOBAL.pc;
   if (!pc) return '<div id="aj-pc"></div>';
+  const c = pc.controle || { modo: 'automatico', ocioso_min: 10, atelie_pode_ligar: false };
   const quando = pc.ultima_checagem ? new Date(pc.ultima_checagem).toLocaleTimeString('pt-BR') : '—';
+  const serv = pc.servicos || {};
+  const pedidos = new Set(pc.demanda?.servicos || []);
+  const botaoModo = (m, rotulo) => `<button class="btn p ${c.modo === m ? 'primario' : ''}" data-acao="pc-modo" data-modo="${m}" aria-pressed="${c.modo === m}">${rotulo}</button>`;
+  const ate = c.modo === 'ligado' && c.ligado_ate ? ` até ${new Date(c.ligado_ate).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}` : '';
   return `<section class="cartao" id="aj-pc" style="margin-bottom:16px">
     <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">${etiquetaPC(false)}
-      <b>Docker do PC (ComfyUI)</b><span class="dica">${esc(pc.comfyui || '')} · conferido às ${quando}</span></div>
-    <p class="dica" style="margin:6px 0 0">${esc(pc.explicacao || '')}${pc.ativo && !pc.online ? ' Desenho e vídeo ficam na fila até o PC ligar.' : ''}</p>
+      <b>Docker do PC</b><span class="dica">conferido às ${quando}</span></div>
+    <p class="dica" style="margin:6px 0 10px">O PC liga só o serviço que cada trabalho precisa e desliga sozinho quando fica parado. Parado, o Docker ocupa bastante memória: aqui você manda.</p>
+    <div class="acoes" style="justify-content:flex-start;margin-bottom:10px">
+      ${botaoModo('automatico', 'Automático')}${botaoModo('ligado', 'Ligado por 1 h')}${botaoModo('desligado', 'Desligado')}
+      <span class="dica">${c.modo === 'automatico' ? 'liga quando há trabalho, desliga depois de ' + c.ocioso_min + ' min parado'
+        : c.modo === 'ligado' ? 'tudo ligado' + ate + ', depois volta ao automático'
+        : 'tudo desligado: produção e desenho esperam na fila'}</span>
+    </div>
+    <div class="acoes" style="justify-content:flex-start;margin-bottom:10px">${Object.keys(NOME_SERVICO).map((k) =>
+      `<span class="tag ${serv[k] ? 'verde' : ''}" title="${pedidos.has(k) ? 'pedido agora' : 'sem pedido'}">${serv[k] ? '●' : '○'} ${NOME_SERVICO[k]}${pedidos.has(k) ? ' · pedido' : ''}</span>`).join('')}</div>
+    ${(pc.demanda?.motivos || []).length ? `<p class="dica" style="margin:0 0 10px">Pedidos agora: ${esc(pc.demanda.motivos.join('; '))}</p>` : ''}
+    <div class="linha-campos" style="display:flex;gap:12px;flex-wrap:wrap;align-items:flex-end">
+      <label class="campo" style="width:auto"><span>Desligar depois de (min parado)</span><input id="pc-ocioso" type="number" min="2" max="240" value="${c.ocioso_min}" style="width:90px"></label>
+      <label class="campo" style="width:auto"><span>O Ateliê pode ligar o PC?</span><select id="pc-atelie"><option value="0"${c.atelie_pode_ligar ? '' : ' selected'}>não (só trabalha se já estiver ligado)</option><option value="1"${c.atelie_pode_ligar ? ' selected' : ''}>sim</option></select></label>
+      <button class="btn p" data-acao="pc-salvar">Salvar</button>
+    </div>
   </section>`;
+}
+async function recarregarPC() {
+  const d = await api('/pc').catch(() => null);
+  if (!d) return;
+  GLOBAL.pc = d;
+  const faixa = document.getElementById('aj-pc');
+  if (faixa) faixa.outerHTML = faixaPC();
 }
 
 function montarMenu() {
@@ -517,6 +546,14 @@ async function atualizarMesa() {
 // =========================================================================
 
 const ACOES = {};
+ACOES['pc-modo'] = async (b) => {
+  const r = await ocupado(b, () => api('/pc/controle', { metodo: 'PATCH', corpo: { modo: b.dataset.modo, horas: 1 } }), '…');
+  if (r) { avisar(b.dataset.modo === 'desligado' ? 'O PC desliga o Docker em até 1 minuto.' : b.dataset.modo === 'ligado' ? 'O PC liga tudo em até 1 minuto (por 1 hora).' : 'Docker do PC no automático.', 'bom'); await recarregarPC(); }
+};
+ACOES['pc-salvar'] = async (b) => {
+  const r = await ocupado(b, () => api('/pc/controle', { metodo: 'PATCH', corpo: { ocioso_min: Number($('#pc-ocioso').value), atelie_pode_ligar: $('#pc-atelie').value === '1' } }), 'salvando…');
+  if (r) { avisar('Docker do PC ajustado.', 'bom'); await recarregarPC(); }
+};
 ACOES['mesa-abrir'] = (b) => abrirMesa(b.dataset.eid);
 ACOES['mesa-fechar'] = () => fecharMesa();
 ACOES['banner-minimizar'] = () => { localStorage.setItem('banner-producao-min', '1'); bannerProducao(GLOBAL.trabalho); };

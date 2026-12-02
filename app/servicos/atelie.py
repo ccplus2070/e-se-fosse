@@ -365,6 +365,12 @@ def motivo_parado() -> str:
         return f"fora do horário ({a['horario']})"
     if ler()["feitos_dia"].get(hoje(), 0) >= int(a["limite_dia"]):
         return f"limite do dia atingido ({a['limite_dia']} desenhos)"
+    from . import pc_noturno
+    c = pc_noturno.controle()
+    if c["modo"] == "desligado":
+        return "Docker do PC desligado em Ajustes"
+    if not c["atelie_pode_ligar"] and pc_noturno.ativo() and not pc_noturno.online():
+        return "esperando o PC estar ligado (o Ateliê não liga o PC sozinho: Ajustes › Docker do PC)"
     return ""
 
 
@@ -392,7 +398,7 @@ async def laco(intervalo_s: int = 60) -> None:
                     planejar(list(elenco.values()))
                 if ler()["fila"]:
                     from . import pc_noturno
-                    pc_noturno.pedir_pc("ateliê do elenco")
+                    pc_noturno.pedir_pc("ateliê do elenco", ("comfyui",))
                     await asyncio.to_thread(trabalhar_um, elenco)
         except Exception as erro:                                    # o ateliê nunca derruba o estúdio
             print(f"    ateliê: {str(erro)[:160]}")

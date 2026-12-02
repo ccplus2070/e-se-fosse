@@ -4,6 +4,11 @@ O que mudou no estúdio para o agente, do mais novo para o mais antigo. Toda mel
 afeta o Grok (rotas, comandos, regras de uso ou o prompt) entra aqui e aparece no painel
 em Sistema › Integração e no Manual (/grok).
 
+## 2026-12-02 · Docker do PC com controle no painel (liga só o que precisa)
+- `GET /api/agente/pc/demanda` agora traz `servicos` (comfyui, ouvido, voz, motor25d), `desligar_agora`, `ocioso_min` e `modo`. O porteiro liga só esses serviços.
+- Ajustes › Docker do PC (só o Julio): Automático, Ligado por 1 h ou Desligado; minutos parado antes de desligar; se o Ateliê pode ligar o PC (padrão: não).
+- Com o Docker desligado em Ajustes, produção e desenho esperam na fila: avise o Julio em vez de insistir.
+
 ## 2026-12-02 · Sala de roteiristas (ideias engraçadas votadas pelas IAs)
 - `POST /api/agente/sala` `{pilar, quantas}`: abre a sala (Gemini, DeepSeek e Claude fazem brainstorm e votam nas ideias umas das outras). Roda em segundo plano.
 - `GET /api/agente/sala`: a última rodada, ranqueada: título, premissa, gancho, virada, final, elenco, nota e títulos alternativos.

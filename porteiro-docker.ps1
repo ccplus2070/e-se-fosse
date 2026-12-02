@@ -101,7 +101,10 @@ function ComfyOcupado {
     return $false
 }
 
-$script:UltimaDemanda = Get-Date
+# serviço do estúdio -> container no PC
+$Mapa = @{ 'comfyui' = 'e-se-fosse-comfyui'; 'ouvido' = 'e-se-fosse-ouvido'; 'voz' = 'e-se-fosse-voz'; 'motor25d' = 'e-se-fosse-motor25d' }
+$script:UltimaDemanda = @{}
+foreach ($c in $Containers) { $script:UltimaDemanda[$c] = Get-Date }
 
 function Rodada {
     $token = Ler-Token
@@ -113,28 +116,36 @@ function Rodada {
         # estúdio fora do ar: não liga nem desliga nada
         return
     }
+    $ocioso = if ($d.ocioso_min) { [double]$d.ocioso_min } else { $OciosoMin }
+    # quais containers este pedido precisa (estúdio antigo, sem "servicos": todos)
+    $precisa = @()
     if ($d.precisa) {
-        $script:UltimaDemanda = Get-Date
-        $faltam = @($Containers | Where-Object { -not (Docker-NoAr) -or -not (Rodando $_) })
-        if ($faltam.Count -gt 0) {
-            if (-not (Abrir-Docker)) { return }
-            foreach ($c in $Containers) {
-                if (-not (Rodando $c)) {
-                    docker start $c 2>$null | Out-Null
-                    Escrever-Log ("Liguei {0} ({1})." -f $c, (@($d.motivos) -join '; '))
-                }
-            }
+        if ($d.servicos) { $precisa = @($d.servicos | ForEach-Object { $Mapa[$_] } | Where-Object { $_ }) }
+        else { $precisa = $Containers }
+    }
+    foreach ($c in $precisa) { $script:UltimaDemanda[$c] = Get-Date }
+
+    # liga só o que falta
+    $faltam = @($precisa | Where-Object { -not (Docker-NoAr) -or -not (Rodando $_) })
+    if ($faltam.Count -gt 0) {
+        if (-not (Abrir-Docker)) { return }
+        foreach ($c in $faltam) {
+            docker start $c 2>$null | Out-Null
+            Escrever-Log ("Liguei {0} ({1})." -f $c, (@($d.motivos) -join '; '))
         }
-        return
     }
     if (-not (Docker-NoAr)) { return }
-    $ligados = @($Containers | Where-Object { Rodando $_ })
-    if ($ligados.Count -eq 0) { return }
-    $ocioso = ((Get-Date) - $script:UltimaDemanda).TotalMinutes
-    if ($ocioso -lt $OciosoMin -or (ComfyOcupado)) { return }
-    foreach ($c in $ligados) {
+
+    # desliga o que ninguém pediu há $ocioso minutos (ou já, se Ajustes mandou desligar)
+    $ocupado = ComfyOcupado
+    foreach ($c in @($Containers | Where-Object { Rodando $_ })) {
+        if ($precisa -contains $c) { continue }
+        $parado = ((Get-Date) - $script:UltimaDemanda[$c]).TotalMinutes
+        if (-not $d.desligar_agora -and $parado -lt $ocioso) { continue }
+        if ($ocupado -and ($c -eq 'e-se-fosse-comfyui' -or $c -eq 'e-se-fosse-motor25d')) { continue }
         docker stop $c 2>$null | Out-Null
-        Escrever-Log ("Desliguei {0}: {1:N0} min sem trabalho." -f $c, $ocioso)
+        if ($d.desligar_agora) { Escrever-Log ("Desliguei {0}: Docker do PC desligado em Ajustes." -f $c) }
+        else { Escrever-Log ("Desliguei {0}: {1:N0} min sem trabalho." -f $c, $parado) }
     }
 }
 
