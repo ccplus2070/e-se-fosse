@@ -268,6 +268,7 @@ ETAPAS_25D = [
     ("roteiro", "Roteiro"),
     ("personagens", "Personagens novos"),
     ("arte", "Desenhos do elenco"),
+    ("angulos", "Ângulos do elenco (3D)"),
     ("cenarios", "Cenários, objetos e expressões"),
     ("vozes", "Vozes"),
     ("som", "Som e trilha"),
@@ -428,6 +429,24 @@ async def _produzir_episodio(t: Trabalho, episodio_id: int, *,
             r = await asyncio.to_thread(elenco_dinamico.vetorizar_personagem, nome)
             resumo.append(f"{nome}: {'vetor' if r['vetor'] else 'imagem (' + r['motivo'][:60] + ')'}")
         fila.terminar(t, "arte", ", ".join(resumo))
+
+    # ------------------------------------------- ângulos do elenco (só 2,5D)
+    if estilo == "2-5d":
+        from . import angulos
+        sem_kit = [n for n in usados if n in por_nome and not angulos.tem_kit(n)]
+        if not sem_kit:
+            fila.pular(t, "angulos", "todo o elenco da história já tem os ângulos")
+        else:
+            fila.comecar(t, "angulos", f"desenhando os ângulos de {', '.join(sem_kit)}")
+            feitos_ang = []
+            for i, nome in enumerate(sem_kit):
+                fila.andar(t, "angulos", i / len(sem_kit), f"{nome} ({i + 1}/{len(sem_kit)})")
+                try:
+                    r = await asyncio.to_thread(angulos.gerar, por_nome[nome], None, False, 1)
+                    feitos_ang.append(f"{nome}: {len(r['feitas'])} vista(s)")
+                except Exception as erro:          # sem ComfyUI: o 2,5D segue com a arte de frente
+                    feitos_ang.append(f"{nome}: sem ângulos ({str(erro)[:50]})")
+            fila.terminar(t, "angulos", " · ".join(feitos_ang))
 
     # ------------------------------------------------- cenários da biblioteca
     fila.comecar(t, "cenarios", "conferindo a biblioteca")

@@ -355,7 +355,10 @@ function atuar(t) {
     // troca de expressão dá um "pulinho" (como no desenho animado)
     if (rosto !== at.rostoAtual) { at.rostoAtual = rosto; at.trocouEm = t; }
     const pop = at.trocouEm != null ? Math.sin(entre(t, at.trocouEm, at.trocouEm + 0.18) * Math.PI) * 0.06 : 0;
-    const tex = at.tex[`${rosto}-${b}`] || at.tex[`${rosto}-A`] || at.tex[`neutro-${b}`] || at.tex['neutro-A'];
+    // falando, a boca mexer vale mais que a expressão: sem a boca desta expressão, usa a de "falando"
+    const bocaAberta = (r) => at.tex[`${r}-${b}`] || (b === 'C' ? at.tex[`${r}-D`] : b === 'D' ? at.tex[`${r}-C`] : null);
+    const tex = (b === 'A' ? at.tex[`${rosto}-A`] : (bocaAberta(rosto) || bocaAberta('falando') || bocaAberta('neutro')))
+      || at.tex[`${rosto}-A`] || at.tex[`neutro-${b}`] || at.tex['neutro-A'];
     if (tex && at.mat.map !== tex) { at.mat.map = tex; at.carta.customDepthMaterial.map = tex; at.mat.needsUpdate = true; }
     // respiração + sílaba + ações (pulo, susto, tremida de NPC)
     let sy = 1 + Math.sin(t * 2.3 + at.id.length) * 0.012 + ab * 0.05 + pop, sx = 1 - ab * 0.025 + pop * 0.5, y = 0, x = 0;
@@ -373,7 +376,20 @@ function atuar(t) {
     at.sombra.scale.set(1 - y * 0.8, 0.45 * (1 - y * 0.8), 1);
     // o recorte vira para a câmera só em parte: sobra perspectiva (profundidade)
     const dx = camera.position.x - (at.raiz.position.x + d.x), dz = camera.position.z - (at.raiz.position.z + d.z);
-    at.carta.rotation.y = Math.atan2(dx, dz) * 0.8;
+    const ang = Math.atan2(dx, dz);                       // 0 = câmera de frente para o personagem
+    const graus = Math.abs(ang) * 180 / Math.PI;
+    // kit de ângulos: passou de ~55° para o lado, a arte vira 3/4, perfil, 3/4 de costas ou costas
+    // (o outro lado é espelhado) e o recorte fica de frente para a câmera
+    const vista = graus < 55 ? null : graus < 80 ? 'tres-quartos' : graus < 122 ? 'perfil' : graus < 158 ? 'tres-quartos-costas' : 'costas';
+    const texVista = vista && at.tex[`ang-${vista}`];
+    if (texVista) {
+      if (at.mat.map !== texVista) { at.mat.map = texVista; at.carta.customDepthMaterial.map = texVista; at.mat.needsUpdate = true; }
+      at.carta.rotation.y = ang;
+      at.carta.scale.x = ang > 0 ? -1 : 1;
+    } else {
+      at.carta.rotation.y = ang * 0.8;
+      at.carta.scale.x = 1;
+    }
   }
 }
 
@@ -441,7 +457,7 @@ function estado(i, k, prof = 0) {
     const minX = Math.min(...pts.map((p) => p.x)), maxX = Math.max(...pts.map((p) => p.x));
     const meio = V((minX + maxX) / 2, 0.8, pts.reduce((s, p) => s + p.z, 0) / pts.length);
     const fov = 44;
-    const d = distanciaParaCaber((maxX - minX) / 2 + 0.75, 0.95, fov) * mix(1.0, 1.12, suave(k));
+    const d = distanciaParaCaber((maxX - minX) / 2 + 0.75, 0.95, fov) * mix(1.1, 0.96, suave(k));   // aproxima devagar
     const pos = limitar(cen, V(meio.x + (tm.lado || 0) * 0.5, mix(1.3, 1.55, suave(k)), meio.z + d));
     return { pos, alvo: meio, fov, foco: meio };
   }

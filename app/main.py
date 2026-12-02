@@ -256,6 +256,22 @@ def desenhar_personagem(pid: int) -> dict:
         raise HTTPException(503, str(erro))
 
 
+@app.post("/api/personagens/{pid}/angulos", status_code=202)
+def angulos_personagem(pid: int, refazer: bool = False) -> dict:
+    """Kit de ângulos para o 2,5D (3/4, perfil, costas), no ComfyUI do PC, em segundo plano."""
+    import asyncio as _a
+    from .servicos import angulos, tarefas
+    with banco.conectar() as con:
+        linha = con.execute("SELECT * FROM personagem WHERE id = ?", (pid,)).fetchone()
+    if linha is None:
+        raise HTTPException(404, "Personagem não encontrado.")
+    dados = banco.dic(linha) or {}
+
+    async def fazer():
+        return await _a.to_thread(angulos.gerar, dados, None, refazer)
+    return {"ok": True, "tarefa": tarefas.rodar(f"angulos-{pid}", f"Ângulos de {dados['nome']}", fazer)}
+
+
 class AmostraPersonagem(BaseModel):
     texto: str = Field(min_length=1, max_length=400)
     voz_edge: str | None = None

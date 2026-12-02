@@ -2095,7 +2095,8 @@ function abrirPersonagem(p, aba = 'perfil') {
         <div class="pilha">
           <section class="cartao">
             <div class="cartao-topo"><div><h2>Desenhos</h2><p>${plural(p.total, 'pose', 'poses')} · aparece em ${plural(p.episodios, 'episódio', 'episódios')}</p></div>
-              <button class="btn p" data-acao="arte-personagem">${ic('varinha', 'p')}${p.retrato ? 'Mais poses' : 'Desenhar'}</button></div>
+              <button class="btn p" data-acao="arte-personagem">${ic('varinha', 'p')}${p.retrato ? 'Mais poses' : 'Desenhar'}</button>
+              <button class="btn p" data-acao="angulos-personagem" title="3/4, perfil e costas, para a câmera 3D girar em volta">${ic('girar', 'p')}Ângulos 2,5D</button></div>
             ${p.poses.length ? `<div class="poses">${p.poses.map((q) => `<figure class="pose"><img src="${esc(q.url)}" alt="${esc(q.nome)}" loading="lazy"><figcaption>${esc(q.nome)}</figcaption></figure>`).join('')}</div>`
               : '<p class="dica">Sem desenhos ainda.</p>'}
           </section>
@@ -2164,6 +2165,10 @@ ACOES['salvar-personagem'] = async (b) => {
 ACOES['voz-personagem'] = async (b) => {
   const r = await ocupado(b, () => api(`/personagens/${GAVETA.id}/voz`, { metodo: 'POST' }), 'criando voz…');
   if (r) { avisar(r.estado === 'pendente' ? r.erro : 'Voz pronta.', r.estado === 'pendente' ? 'erro' : 'bom'); reabrirPersonagem(); }
+};
+ACOES['angulos-personagem'] = async (b) => {
+  const r = await ocupado(b, () => api(`/personagens/${GAVETA.id}/angulos`, { metodo: 'POST' }), 'pedindo…');
+  if (r) avisar('Desenhando os ângulos no PC (1 a 3 min). Eles entram sozinhos nos vídeos 2,5D.', 'bom');
 };
 ACOES['arte-personagem'] = async (b) => {
   const r = await ocupado(b, () => api(`/personagens/${GAVETA.id}/arte`, { metodo: 'POST' }), 'desenhando…');
@@ -2508,8 +2513,6 @@ function desenharAjustes() {
         ${chave('gemini_gratis', 'Gemini (plano grátis)', 'Chave de um projeto SEM cobrança no AI Studio. Usada primeiro para roteiro e revisão; desenho continua na chave acima.')}
         ${chave('deepseek', 'DeepSeek', 'Roteirista ou revisor barato. Chave em platform.deepseek.com.')}
         ${chave('anthropic', 'Anthropic', 'Só se o roteirista for “Anthropic API”.')}
-        ${chave('elevenlabs', 'ElevenLabs', 'Só se a voz for ElevenLabs. O plano grátis não permite uso comercial.')}
-        ${chave('voicestudio', 'VoiceStudio', 'Só se o seu VoiceStudio local pedir chave.')}
       </div>
       ${alerta('info', 'youtube', 'O YouTube não usa chave: salve a credencial OAuth (App para computador) como <code>dados/youtube-client.json</code> e autorize no primeiro envio.')}
     </section>`;

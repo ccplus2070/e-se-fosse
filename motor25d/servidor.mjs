@@ -90,8 +90,23 @@ async function renderizar(id) {
   est.estado = 'montando';
   const video = path.join(pasta, 'video.mp4');
   const audio = pacote.audio && nomeSeguro(pacote.audio) ? path.join(pasta, pacote.audio) : null;
+  // sons sincronizados (whoosh do chicote, pancada da onomatopeia, passos): entram por cima da mixagem
+  const sons = (pacote.sons || []).filter((s) => nomeSeguro(s.arquivo || '') && fs.existsSync(path.join(pasta, s.arquivo)));
+  const temAudio = audio && fs.existsSync(audio);
+  const entradas = [], filtros = [];
+  if (temAudio && sons.length) {
+    sons.forEach((s, i) => {
+      entradas.push('-i', path.join(pasta, s.arquivo));
+      const ms = Math.max(0, Math.round((s.t || 0) * 1000));
+      filtros.push(`[${i + 2}:a]aformat=channel_layouts=stereo,adelay=${ms}|${ms},volume=${Number(s.volume ?? 0.5).toFixed(2)}[s${i}]`);
+    });
+    filtros.push(`[1:a]aformat=channel_layouts=stereo[base]`);
+    filtros.push(`[base]${sons.map((_, i) => `[s${i}]`).join('')}amix=inputs=${sons.length + 1}:normalize=0:duration=first[a]`);
+  }
   await ffmpeg(['-framerate', String(fps), '-i', path.join(quadros, 'q%05d.jpg'),
-    ...(audio && fs.existsSync(audio) ? ['-i', audio, '-c:a', 'aac', '-b:a', '192k', '-shortest'] : []),
+    ...(temAudio ? ['-i', audio] : []), ...entradas,
+    ...(filtros.length ? ['-filter_complex', filtros.join(';'), '-map', '0:v', '-map', '[a]'] : []),
+    ...(temAudio ? ['-c:a', 'aac', '-b:a', '192k', '-shortest'] : []),
     '-c:v', 'libx264', '-preset', 'medium', '-crf', '23', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', video]);
   fs.rmSync(quadros, { recursive: true, force: true });
   est.estado = 'pronto'; est.segundos = Math.round((Date.now() - est.inicio) / 1000);
