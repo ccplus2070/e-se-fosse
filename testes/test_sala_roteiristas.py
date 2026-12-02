@@ -58,3 +58,50 @@ def test_catalogo_compara_conflito_sem_forcar_resultado():
     assert sala.comparar_catalogo(ideia, ["Recreio infinito"]) == []
     pares = sala.comparar_catalogo(ideia, ["Recreio infinito", "A campainha troca vozes"])
     assert len(pares) == 1 and "campainha" in pares[0]["termos"]
+
+
+def test_ia_que_nao_responde_sai_e_a_sala_segue(tmp_path, monkeypatch):
+    """O Gemini ficou 11 min pendurado e travou a sala inteira: agora sai por prazo e as outras seguem."""
+    monkeypatch.setattr(sala.config, "DADOS", tmp_path)
+    monkeypatch.setattr(sala, "TEMPO_IA", 0.05)
+    monkeypatch.setattr(dr, "_tem_chave", lambda p: p in ("gemini", "deepseek"))
+
+    async def pedir(prompt, prov=None, modelo=None):
+        if prov == "gemini":
+            await asyncio.sleep(5)
+        if "jurado" in prompt:
+            ids = [linha.split("]")[0][1:] for linha in prompt.splitlines() if linha.startswith("[")]
+            return {"notas": [{"id": i, "humor": 7, "gancho": 7, "originalidade": 7, "cabe": 7} for i in ids]}
+        return _ideias(prov)
+    monkeypatch.setattr(roteirista, "_pedir", pedir)
+    s = asyncio.run(sala.rodar("Escola", 2, ELENCO, []))
+    assert s["fora"] == ["Gemini"] and not s["ao_vivo"] and s["ideias"]
+    assert any("não respondeu" in m["texto"] for m in s["mensagens"])
+
+
+def test_sala_ao_vivo_sem_tarefa_e_encerrada(tmp_path, monkeypatch):
+    monkeypatch.setattr(sala.config, "DADOS", tmp_path)
+    presa = {"id": "x", "ao_vivo": True, "mensagens": [], "ideias": []}
+    assert sala.encerrar_se_parada(dict(presa), rodando=True)["ao_vivo"] is True
+    s = sala.encerrar_se_parada(dict(presa, mensagens=[]), rodando=False)
+    assert s["ao_vivo"] is False and "interrompida" in s["mensagens"][-1]["texto"]
+    assert sala.ler_atual()["ao_vivo"] is False
+
+
+def test_vez_marca_quem_responde_e_quando_fecha(tmp_path, monkeypatch):
+    """O desenho da sala precisa saber de quem é a vez, até quando, e até quando a sala fecha."""
+    monkeypatch.setattr(sala.config, "DADOS", tmp_path)
+    monkeypatch.setattr(dr, "_tem_chave", lambda p: p in ("gemini", "deepseek"))
+    vistos = []
+
+    async def pedir(prompt, prov=None, modelo=None):
+        vistos.append(dict(sala.ler_atual()["vez"]))
+        if "jurado" in prompt:
+            ids = [linha.split("]")[0][1:] for linha in prompt.splitlines() if linha.startswith("[")]
+            return {"notas": [{"id": i, "humor": 7, "gancho": 7, "originalidade": 7, "cabe": 7} for i in ids]}
+        return _ideias(prov)
+    monkeypatch.setattr(roteirista, "_pedir", pedir)
+    s = asyncio.run(sala.rodar("Escola", 2, ELENCO, []))
+    assert [(v["quem"], v["fase"]) for v in vistos] == [
+        ("Gemini", "ideias"), ("DeepSeek", "ideias"), ("Gemini", "votos"), ("DeepSeek", "votos")]
+    assert s["vez"] is None and s["tempo_ia"] == sala.TEMPO_IA and s["fecha_ate"]

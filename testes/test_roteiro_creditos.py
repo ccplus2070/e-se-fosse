@@ -18,7 +18,7 @@ def test_402_vira_aviso_de_credito(monkeypatch):
             self.models = Modelos()
 
     genai = types.SimpleNamespace(Client=Cliente)
-    tipos = types.SimpleNamespace(GenerateContentConfig=lambda **k: None)
+    tipos = types.SimpleNamespace(GenerateContentConfig=lambda **k: None, HttpOptions=lambda **k: None)
     monkeypatch.setitem(sys.modules, "google.genai", types.SimpleNamespace(**genai.__dict__, types=tipos))
     monkeypatch.setitem(sys.modules, "google.genai.types", tipos)
     monkeypatch.setattr(roteirista.config, "segredo", lambda k: "x")

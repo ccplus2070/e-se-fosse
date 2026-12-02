@@ -635,3 +635,16 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
 .mesa-ias .mesa-msg.sistema .mesa-bolha { background: var(--fundo, rgba(0,0,0,.03)); border-radius: 10px; padding: 6px 10px; font-size: 12.5px; }
 .banner-producao .bp-pe { display: flex; gap: 10px; align-items: center; margin-top: 6px; }
 @media (max-width: 640px) { .mesa-ias { width: 100vw; } }
+
+/* Sala de roteiristas desenhada: convidados dentro/fora, boca falando e balão */
+.sala-desenho .sala-convidado b { color: #2b2118; }
+.sala-desenho .sala-convidado .dica, .sala-desenho [style*="f1efe9"] .dica, .sala-desenho [style*="fff8e7"] .dica { color: #6b5640; }
+.sala-convidado { animation: subir .35s ease-out; }
+.sala-convidado.respondendo svg { animation: balancar 1.6s ease-in-out infinite; }
+.sala-convidado.saiu { opacity: .7; }
+.sala-boca { animation: falar .35s ease-in-out infinite alternate; transform-origin: 40px 50px; }
+.sala-balao { background: #fff; color: #2b2118; border: 1px solid #e5d3b3; border-radius: 12px; padding: 2px 10px; font-size: 12px; position: relative; }
+.sala-balao::after { content: ""; position: absolute; left: 50%; bottom: -6px; border: 6px solid transparent; border-top-color: #fff; border-bottom: 0; transform: translateX(-50%); }
+@keyframes falar { from { transform: scaleY(.25); } to { transform: scaleY(1.1); } }
+@keyframes balancar { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-4px); } }
+@media (prefers-reduced-motion: reduce) { .sala-boca, .sala-convidado.respondendo svg, .sala-convidado { animation: none; } }
