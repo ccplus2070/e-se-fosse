@@ -126,10 +126,36 @@ def plano_da_serie(eid: int) -> dict[str, Any] | None:
         return None
 
 
+def memoria_anterior(ep: dict) -> list[dict]:
+    """Lê a versão revisada de cada capítulo anterior, inclusive em séries antigas."""
+    if not ep.get("serie") or not ep.get("serie_numero"):
+        return []
+    with banco.conectar() as con:
+        linhas = con.execute(
+            "SELECT e.serie_numero, COALESCE(r.roteiro, e.roteiro) AS texto FROM episodio e "
+            "LEFT JOIN episodio_roteiro r ON r.episodio_id=e.id WHERE e.formato='novelinha' "
+            "AND e.serie_numero < ? AND (e.serie_id=? AND (? <> '' OR e.serie=?)) "
+            "ORDER BY e.serie_numero, e.id",
+            (ep["serie_numero"], ep.get("serie_id") or "", ep.get("serie_id") or "", ep["serie"]))
+        anteriores = linhas.fetchall()
+    memoria = []
+    for numero, texto in anteriores:
+        try:
+            roteiro = json.loads(texto or "{}")
+        except ValueError:
+            continue
+        if not isinstance(roteiro, dict) or not roteiro.get("cenas"):
+            continue
+        memoria.append({"capitulo": numero, "continuidade": roteiro.get("continuidade"),
+                        "gancho": roteiro.get("gancho", "")})
+    return memoria
+
+
 def novelinha_do_episodio(eid: int, ep: dict[str, Any]) -> dict[str, Any] | None:
     """O plano da série para o roteirista — None em sketch ou sem a bíblia no disco."""
     plano = plano_da_serie(eid) if ep.get("serie") else None
-    return {"plano": plano, "numero": int(ep.get("serie_numero") or 1)} if plano else None
+    return {"plano": plano, "numero": int(ep.get("serie_numero") or 1),
+            "memoria": memoria_anterior(ep)} if plano else None
 
 
 def pasta_do_episodio(eid: int) -> Path | None:

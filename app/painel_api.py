@@ -246,6 +246,7 @@ def detalhe_episodio(eid: int) -> dict:
     from .servicos.fila import fila
 
     ep = _episodio(eid)
+    from .servicos import episodios
     revisado = direcao.ler_roteiro(eid)
     produzido = _ler_json_txt(ep.get("roteiro"), {}) or {}
     pasta = _pasta_do_episodio(eid)
@@ -261,6 +262,7 @@ def detalhe_episodio(eid: int) -> dict:
     return {
         **{k: v for k, v in ep.items() if k != "roteiro"},
         "roteiro": roteiro or None,
+        "memoria_anterior": episodios.memoria_anterior(ep),
         "roteiro_origem": "revisado" if revisado else ("produzido" if produzido else ""),
         "debate_roteiro": _debate(eid),
         "roteiro_tarefa": {k: v for k, v in tarefas.estado(f"roteiro-{eid}").items() if k != "resultado"},

@@ -14,6 +14,16 @@ from __future__ import annotations
 
 from typing import Any
 
+def memoria_valida(valor: Any) -> bool:
+    if not isinstance(valor, dict):
+        return False
+    sabem, pendencias = valor.get("sabem"), valor.get("pendencias")
+    return (isinstance(sabem, dict) and bool(sabem)
+            and all(isinstance(v, str) and v.strip() for v in sabem.values())
+            and isinstance(pendencias, list)
+            and all(isinstance(v, str) and v.strip() for v in pendencias))
+
+
 MAX_EPISODIOS = 5
 MIN_EPISODIOS = 2
 # O gancho é falado nos últimos segundos do vídeo, não lido: a mesma conta vale
