@@ -29,10 +29,8 @@ from __future__ import annotations
 import argparse
 import asyncio
 import json
-import sys
 import time
-from datetime import datetime, timedelta, timezone
-from pathlib import Path
+from datetime import datetime
 
 from app import banco, config
 from app.servicos import imagem_ia, producao, produtor, radar, roteirista, serie, voz

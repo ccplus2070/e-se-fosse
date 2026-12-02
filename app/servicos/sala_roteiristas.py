@@ -58,12 +58,12 @@ def historico(n: int = 8) -> list[dict[str, Any]]:
 
 def _gravar(sala: dict[str, Any]) -> None:
     pasta().mkdir(parents=True, exist_ok=True)
-    (pasta() / "atual.json").write_text(json.dumps(sala, ensure_ascii=False, indent=1), "utf-8")
+    config.gravar_json((pasta() / "atual.json"), sala, ensure_ascii=False, indent=1)
 
 
 def _falar(sala: dict[str, Any], quem: str, papel: str, texto: str, **extra: Any) -> None:
     sala["mensagens"].append({"quem": quem, "papel": papel, "texto": texto,
-                              "em": datetime.now().isoformat(timespec="seconds"), **extra})
+                              "em": datetime.now().astimezone().isoformat(timespec="seconds"), **extra})
     _gravar(sala)
 
 
@@ -151,7 +151,7 @@ async def rodar(pilar: str = "Escola", quantas: int = 6, elenco: list[dict[str, 
     nomes = {p["nome"] for p in elenco}
     sala = {"id": datetime.now().strftime("%Y%m%d-%H%M%S"), "pilar": pilar, "quantas": quantas,
             "participantes": [dr.NOME.get(p, p) for p in provedores], "fora": [], "mensagens": [],
-            "ideias": [], "ao_vivo": True, "criado_em": datetime.now().isoformat(timespec="seconds")}
+            "ideias": [], "ao_vivo": True, "criado_em": datetime.now().astimezone().isoformat(timespec="seconds")}
     _falar(sala, "Estúdio", "abertura", f"Sala aberta: {', '.join(sala['participantes'])}. Pilar {pilar}. "
            f"Cada um traz ideias, depois todo mundo vota nas dos outros.")
     por_ia = max(2, -(-quantas * 3 // (2 * len(provedores))))          # ~1,5x o pedido, dividido entre as IAs
@@ -208,7 +208,7 @@ async def rodar(pilar: str = "Escola", quantas: int = 6, elenco: list[dict[str, 
     sala["ao_vivo"] = False
     melhor = sala["ideias"][0]
     _falar(sala, "Estúdio", "fim", f"Ranking pronto. A mais votada: “{melhor['titulo']}” (nota {melhor['nota']:g}).")
-    (pasta() / f"sala-{sala['id']}.json").write_text(json.dumps(sala, ensure_ascii=False, indent=1), "utf-8")
+    config.gravar_json((pasta() / f"sala-{sala['id']}.json"), sala, ensure_ascii=False, indent=1)
     return sala
 
 
@@ -229,7 +229,7 @@ def briefing_texto(b: dict[str, Any]) -> str:
 def guardar_briefing(eid: int, ideia: dict[str, Any]) -> None:
     alvo = config.EPISODIOS / str(eid) / "briefing.json"
     alvo.parent.mkdir(parents=True, exist_ok=True)
-    alvo.write_text(json.dumps(ideia, ensure_ascii=False, indent=1), "utf-8")
+    config.gravar_json(alvo, ideia, ensure_ascii=False, indent=1)
 
 
 def ler_briefing(eid: int) -> str:

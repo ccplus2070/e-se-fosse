@@ -31,7 +31,6 @@ from typing import Any, Iterable
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
-from .. import config
 from . import arte
 
 TAXA = 44100

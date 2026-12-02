@@ -9,3 +9,14 @@ segredos
 comfyui
 comparacao
 implantar.config
+# serviços do PC (têm imagem própria) e material de teste/protótipo: fora da imagem do estúdio
+motor25d
+voz
+ouvido
+prototipo-25d
+experimentos
+docs/pedidos
+testes
+*.mp4
+*.wav
+r.json

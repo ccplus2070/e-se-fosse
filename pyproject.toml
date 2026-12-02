@@ -1,0 +1,15 @@
+# Configuração do lint (ruff). Começa só com o que é ERRO de verdade (sintaxe, nome indefinido,
+# import quebrado, comparação inválida) e vai apertando aos poucos: o CI bloqueia o que piorar.
+[tool.ruff]
+target-version = "py312"
+line-length = 120
+extend-exclude = ["comfyui", "dados", "segredos", "motor25d", "voz", "ouvido"]
+
+[tool.ruff.lint]
+select = ["E9", "F63", "F7", "F82", "F401", "F811", "F841"]
+
+[tool.ruff.lint.per-file-ignores]
+"testes/*" = ["F841"]
+
+[tool.pytest.ini_options]
+testpaths = ["testes"]

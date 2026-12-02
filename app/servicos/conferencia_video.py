@@ -18,6 +18,8 @@ que fazer. Quem decide continua sendo o checkpoint da prévia.
 """
 from __future__ import annotations
 
+from .. import config
+
 import json
 import re
 import subprocess
@@ -254,7 +256,7 @@ def conferir(linha: list[dict[str, Any]], mp4: Path | None = None, mix: Path | N
 
 def gravar(pasta_saida: Path, resultado: dict[str, Any]) -> Path:
     destino = pasta_saida / "conferencia.json"
-    destino.write_text(json.dumps(resultado, ensure_ascii=False, indent=2), "utf-8")
+    config.gravar_json(destino, resultado, ensure_ascii=False, indent=2)
     return destino
 
 

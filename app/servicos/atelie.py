@@ -176,7 +176,7 @@ def pedir(personagem: str, tipo: str, alvo: str, origem: str = "painel", nota: s
                 gravar(d)
             return t
     t = {"id": uuid.uuid4().hex[:10], "personagem": personagem, "tipo": tipo, "alvo": alvo, "origem": origem,
-         "nota": nota[:300], "criado_em": datetime.now().isoformat(timespec="seconds")}
+         "nota": nota[:300], "criado_em": datetime.now().astimezone().isoformat(timespec="seconds")}
     # pedido de gente (painel/IA) passa na frente do automático
     if origem == "automatico":
         d["fila"].append(t)
@@ -268,7 +268,7 @@ def _gerar_um(personagem: dict[str, Any], tarefa: dict[str, Any], tentativas: in
         saida.append({"id": pid, "personagem": personagem["nome"], "tipo": tipo, "alvo": tarefa["alvo"],
                       "destino": f"{destino}.png", "arquivo": arq.name, "estado": "proposta",
                       "nota": melhor[1]["nota"], "fiscal": melhor[1], "tarefa": tarefa["id"],
-                      "criado_em": datetime.now().isoformat(timespec="seconds")})
+                      "criado_em": datetime.now().astimezone().isoformat(timespec="seconds")})
     return saida
 
 
@@ -287,7 +287,7 @@ def trabalhar_um(elenco: dict[str, dict[str, Any]]) -> dict[str, Any] | None:
         propostas = _gerar_um(pers, tarefa, int(ajustes()["tentativas"]))
     except Exception as erro:
         d = ler()
-        d["historico"].insert(0, {**tarefa, "erro": str(erro)[:200], "em": datetime.now().isoformat(timespec="seconds")})
+        d["historico"].insert(0, {**tarefa, "erro": str(erro)[:200], "em": datetime.now().astimezone().isoformat(timespec="seconds")})
         d["historico"] = d["historico"][:100]
         gravar(d)
         return {"tarefa": tarefa, "erro": str(erro)[:200]}
@@ -300,7 +300,7 @@ def trabalhar_um(elenco: dict[str, dict[str, Any]]) -> dict[str, Any] | None:
     for p in propostas:
         d["propostas"].insert(0, p)
     d["historico"].insert(0, {**tarefa, "propostas": [p["id"] for p in propostas],
-                              "em": datetime.now().isoformat(timespec="seconds")})
+                              "em": datetime.now().astimezone().isoformat(timespec="seconds")})
     d["historico"] = d["historico"][:100]
     gravar(d)
     if a["auto_aprovar"]:
@@ -332,7 +332,7 @@ def decidir(pid: str, acao: str, por: str = "painel") -> dict[str, Any]:
         p["estado"] = "descartada"
     else:
         raise ValueError("acao deve ser aprovar, descartar ou refazer")
-    p["decidido_por"], p["decidido_em"] = por, datetime.now().isoformat(timespec="seconds")
+    p["decidido_por"], p["decidido_em"] = por, datetime.now().astimezone().isoformat(timespec="seconds")
     gravar(d)
     if acao == "refazer":                                    # grava a decisão ANTES de pôr de volta na fila
         pedir(p["personagem"], p["tipo"], p["alvo"], origem=por)

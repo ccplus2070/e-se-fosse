@@ -55,7 +55,6 @@ def _erro_estudio(_pedido, exc: ErroEstudio) -> JSONResponse:
     return JSONResponse(exc.corpo(), status_code=exc.status)
 
 
-@app.on_event("startup")
 async def _gerentes() -> None:
     """Gerentes do estúdio: rodam sozinhos a cada intervalo (padrão 48 h), sempre só propondo."""
     import asyncio
@@ -66,7 +65,6 @@ async def _gerentes() -> None:
     asyncio.get_running_loop().create_task(consultoria.laco())
 
 
-@app.on_event("startup")
 async def _atelie_do_elenco() -> None:
     """Ateliê: com o estúdio ocioso, melhora os personagens (desenho no PC) e deixa como proposta."""
     import asyncio
@@ -77,7 +75,6 @@ async def _atelie_do_elenco() -> None:
     asyncio.get_running_loop().create_task(atelie.laco())
 
 
-@app.on_event("startup")
 async def _pc_da_noite() -> None:
     """Servidor 24 h: confere a cada minuto se o PC (ComfyUI) está na rede para desenho e vídeo."""
     import asyncio
@@ -88,7 +85,6 @@ async def _pc_da_noite() -> None:
     asyncio.get_running_loop().create_task(pc_noturno.laco())
 
 
-@app.on_event("startup")
 def _iniciar() -> None:
     from .servicos import registro
     seguranca.conferir_inicio()      # ESTUDIO_LAN sem token: não sobe
@@ -111,6 +107,22 @@ def _iniciar() -> None:
 # --------------------------------------------------------------------------- #
 # Modelos de entrada
 # --------------------------------------------------------------------------- #
+
+from contextlib import asynccontextmanager
+
+
+@asynccontextmanager
+async def _vida(_app):
+    """Ao ligar (substitui o on_event, que sai do FastAPI): prepara o estúdio e solta as rotinas."""
+    _iniciar()
+    await _gerentes()
+    await _atelie_do_elenco()
+    await _pc_da_noite()
+    yield
+
+
+app.router.lifespan_context = _vida
+
 
 class NovoPersonagem(BaseModel):
     nome: str

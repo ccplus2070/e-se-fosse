@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import re
 import unicodedata
-from dataclasses import dataclass, asdict, field
+from dataclasses import dataclass, asdict
 from typing import Any
 
 TOM_DE_FALA = {"aguda": 5, "grave": -5}

@@ -17,12 +17,10 @@ de licença NÃO comercial e são recusados, mesmo que estejam instalados.
 """
 from __future__ import annotations
 
-import copy
 import io
 import json
 import time
 import uuid
-from pathlib import Path
 from typing import Any
 
 import httpx
@@ -249,7 +247,7 @@ def caminho_disponivel(permitir_sdxl: bool | None = None, final: bool = True) ->
                            f"entre poses que o Qwen-Image-Edit."}
     return {"ok": False, "modo": None,
             "detalhe": "ComfyUI no ar, mas sem nenhum modelo de imagem instalado. "
-                       "Instale o FLUX.2 [klein] 4B."}
+                       "Instale o FLUX.2 [klein] 4B." + (f" ({detalhe_qwen})" if detalhe_qwen else "")}
 
 
 # --------------------------------------------------------------------------- #

@@ -10,8 +10,10 @@ RUN apt-get update \
 
 WORKDIR /app
 
-COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
+# constraints.txt trava as versões (o PC, o .24 e o CI montam a mesma coisa).
+# Para atualizar: rode o pip install sem -c num python:3.12-slim e grave o pip freeze em constraints.txt.
+COPY requirements.txt constraints.txt ./
+RUN pip install --no-cache-dir -r requirements.txt -c constraints.txt
 
 # o código inteiro (app/, scripts e roteiros); dados/ e segredos/ vêm de volumes
 COPY . .

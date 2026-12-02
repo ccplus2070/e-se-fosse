@@ -108,7 +108,7 @@ def carregar() -> dict[str, dict[str, Any]]:
 def registrar(som: Som) -> dict[str, Any]:
     dados = carregar()
     dados[f"{som.tipo}/{som.nome}"] = asdict(som)
-    CATALOGO.write_text(json.dumps(dados, ensure_ascii=False, indent=2), "utf-8")
+    config.gravar_json(CATALOGO, dados, ensure_ascii=False, indent=2)
     return asdict(som)
 
 

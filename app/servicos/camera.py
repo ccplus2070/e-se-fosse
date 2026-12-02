@@ -15,9 +15,8 @@ no segundo t?" e desenha.
 from __future__ import annotations
 
 import math
-import re
 import unicodedata
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Any
 
 from PIL import Image

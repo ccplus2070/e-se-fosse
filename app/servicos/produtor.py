@@ -8,7 +8,6 @@ import asyncio
 import hashlib
 import json
 import math
-import random
 import tempfile
 import unicodedata
 import wave
@@ -1470,7 +1469,7 @@ async def _produzir(roteiro: dict, pasta: Path, personagens: dict[str, dict],
     pasta.mkdir(parents=True, exist_ok=True)
     saida = pasta / "saida"
     saida.mkdir(exist_ok=True)
-    (pasta / "roteiro.json").write_text(json.dumps(roteiro, ensure_ascii=False, indent=2), "utf-8")
+    config.gravar_json((pasta / "roteiro.json"), roteiro, ensure_ascii=False, indent=2)
 
     await asyncio.to_thread(som_sintetico.gerar_tudo, config.TRILHAS)
 
@@ -1511,7 +1510,7 @@ async def _produzir(roteiro: dict, pasta: Path, personagens: dict[str, dict],
         for i, nome in enumerate(formatos):
             pacote, arquivos = await asyncio.to_thread(diretor25d.montar_pacote, roteiro, linha, personagens,
                                                        trilha, tamanhos[nome])
-            (pasta / f"pacote-25d-{nome}.json").write_text(json.dumps(pacote, ensure_ascii=False), "utf-8")
+            config.gravar_json((pasta / f"pacote-25d-{nome}.json"), pacote, ensure_ascii=False)
             feitos["tomadas"] = len(pacote["tomadas"])
             if ao_andar and i == 0:
                 await ao_andar(0.0, f"câmera 3D: {len(pacote['tomadas'])} tomadas em "

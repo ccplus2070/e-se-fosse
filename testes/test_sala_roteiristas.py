@@ -1,5 +1,4 @@
 import asyncio
-import json
 
 from app.servicos import debate_roteiro as dr
 from app.servicos import roteirista, sala_roteiristas as sala

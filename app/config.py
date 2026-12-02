@@ -200,6 +200,19 @@ def _json_valido(caminho: Path) -> dict | None:
     return dados if isinstance(dados, dict) else None
 
 
+def gravar_json(caminho: Path, dados: Any, **kw: Any) -> None:
+    """Grava JSON de forma atômica (temporário + os.replace): quem lê no meio nunca vê arquivo pela metade.
+
+    Use para todo JSON que o painel lê enquanto a produção grava (conversa ao vivo, laudos, roteiro).
+    """
+    caminho = Path(caminho)
+    caminho.parent.mkdir(parents=True, exist_ok=True)
+    kw.setdefault("ensure_ascii", False)
+    tmp = caminho.with_name(f".{caminho.name}.{os.getpid()}.tmp")
+    tmp.write_text(json.dumps(dados, **kw), "utf-8")
+    os.replace(tmp, caminho)
+
+
 def _escrever_atomico(caminho: Path, dados: dict) -> None:
     """Grava num temporário ao lado e troca de uma vez com os.replace.
 
@@ -355,13 +368,14 @@ def guardar_segredo(nome: str, valor: str) -> bool:
             return True
         except Exception:
             pass
-    # Docker (ou Windows sem cofre): arquivo com permissão 600
+    # Docker (ou Windows sem cofre): arquivo de segredos. No Linux (o .24) o chmod 600 deixa só o
+    # dono ler; no Windows o chmod quase não tem efeito (não restringe outros usuários): lá o caminho
+    # seguro é o cofre do Windows (keyring), tentado acima.
     try:
-        import os
         SEGREDOS.parent.mkdir(parents=True, exist_ok=True)
         dados = _ler_arquivo_segredos()
         dados[nome] = valor
-        SEGREDOS.write_text(json.dumps(dados, indent=2), "utf-8")
+        gravar_json(SEGREDOS, dados, indent=2)
         try:
             os.chmod(SEGREDOS, 0o600)
         except OSError:

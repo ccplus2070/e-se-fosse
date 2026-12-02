@@ -1,5 +1,4 @@
 """Uma voz por personagem: o elenco não compartilha as três vozes pt-BR do Edge."""
-import pytest
 
 from app.servicos import voz
 

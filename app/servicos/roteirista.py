@@ -14,8 +14,6 @@ import asyncio
 import json
 import re
 import shutil
-import subprocess
-from pathlib import Path
 from typing import Any
 
 from .. import config
@@ -797,7 +795,6 @@ async def escrever(tema: str, personagens: list[dict[str, Any]], *, pilar: str =
                    anteriores: list[str] | None = None,
                    novelinha: dict[str, Any] | None = None,
                    tentativas: int = 3, correcao: str = "", briefing: str = "") -> dict[str, Any]:
-    cfg = config.carregar()["roteiro"]
     prompt = montar_prompt(tema, personagens, pilar=pilar, cenas=cenas,
                            tipo=tipo, anteriores=anteriores, novelinha=novelinha)
     if briefing:

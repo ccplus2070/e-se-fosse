@@ -24,12 +24,12 @@ Diretor de arte, e o laudo diz isso. Nada aqui finge que viu o que não viu.
 from __future__ import annotations
 
 import importlib
-import json
 import shutil
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable
 
+import numpy as np
 from PIL import Image
 
 from .. import config
@@ -82,7 +82,7 @@ def _amostra(img: Image.Image, lado: int = 160) -> Image.Image:
 
 def _fracao_branca(img: Image.Image) -> float:
     a = _amostra(img)
-    px = [p for p in a.getdata() if p[3] > 0]
+    px = [tuple(p) for p in np.asarray(a.convert("RGBA")).reshape(-1, 4) if p[3] > 0]   # getdata sai na Pillow 14
     return sum(_quase_branco(p) for p in px) / max(1, len(px))
 
 
@@ -390,7 +390,7 @@ def desenhar_episodio(roteiro: dict[str, Any], personagens: dict[str, dict], pas
             }
             destino = pasta / "desenhos" / "laudo-desenhista.json"
             destino.parent.mkdir(parents=True, exist_ok=True)
-            destino.write_text(json.dumps(laudo, ensure_ascii=False, indent=2, default=str), "utf-8")
+            config.gravar_json(destino, laudo, ensure_ascii=False, indent=2, default=str)
             return laudo
     finally:
         imagem_ia.RENDER_FINAL.reset(marca)
