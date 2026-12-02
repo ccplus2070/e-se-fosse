@@ -104,8 +104,6 @@ def pedir_producao(eid: int, rascunho: bool = True, longo: bool = False,
     if estilo != (ep.get("estilo") or "2d"):
         with banco.conectar() as con:
             con.execute("UPDATE episodio SET estilo = ? WHERE id = ?", (estilo, eid))
-    if estilo == "2-5d":
-        longo = False                   # o 2,5D começa só no Short vertical
     parametros = {"episodio_id": eid, "rascunho": bool(rascunho), "longo": bool(longo), "estilo": estilo}
     etapas = producao.ETAPAS_25D if estilo == "2-5d" else None
     t = fila.novo(ep["titulo"] or ep["tema"], episodio_id=eid, tipo="producao",

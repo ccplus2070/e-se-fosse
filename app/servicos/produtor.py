@@ -434,6 +434,7 @@ async def _gerar_vozes_com(roteiro: dict, personagens: dict[str, dict], pasta: P
     if _texto_do_cta(roteiro) and "Narrador" not in elenco_voz:
         elenco_voz["Narrador"] = {"nome": "Narrador", "papel": "narrador"}
     vozes = voz.vozes_do_elenco(elenco_voz)
+    tons = voz.tons_do_elenco(vozes)
 
     async def gerar(nome: str, original: str, emocao: str, cena_id: int,
                     movimento: str = "fala", final: bool = False, tom_voz: str | None = None) -> dict:
@@ -444,6 +445,7 @@ async def _gerar_vozes_com(roteiro: dict, personagens: dict[str, dict], pasta: P
         perfil = elenco_audio.ajustar_por_emocao(perfil, emocao)
         if escolha.get("provedor") == "edge" and vozes.get(nome):
             perfil.voz_edge = vozes[nome]      # a voz fixa do elenco, não a do sexo
+            perfil.altura = round(perfil.altura + tons.get(nome, 0.0), 2)   # timbre próprio na voz dividida
         texto = original
         if perfil.especie != "humano":
             texto = elenco_audio.fala_de_animal(texto, perfil.especie)["texto"]
@@ -1443,7 +1445,7 @@ async def _produzir(roteiro: dict, pasta: Path, personagens: dict[str, dict],
     if momentos is None:
         momentos = desenho_por_fala_ligado()
     if estilo == "2-5d":
-        momentos, desenhar, formatos = False, False, ("short",)
+        momentos, desenhar = False, False
     if formatos is None:
         # Roteiro curto só vira Short. O 16:9 seria o MESMO vídeo de 50 s e o
         # YouTube trata como conteúdo duplicado. O longo precisa de roteiro
@@ -1486,15 +1488,26 @@ async def _produzir(roteiro: dict, pasta: Path, personagens: dict[str, dict],
     pares = {"short": RASCUNHO_SHORT if rascunho else SHORT,
              "longo": RASCUNHO_LONGO if rascunho else LONGO}
     if estilo == "2-5d":
+        # o mesmo roteiro, enquadramento calculado para cada formato: Short (9:16) e YouTube (16:9)
         from . import diretor25d, motor25d
-        pacote, arquivos = await asyncio.to_thread(diretor25d.montar_pacote, roteiro, linha, personagens, trilha)
-        (pasta / "pacote-25d.json").write_text(json.dumps(pacote, ensure_ascii=False), "utf-8")
-        feitos["tomadas"] = len(pacote["tomadas"])
-        if ao_andar:
-            await ao_andar(0.0, f"câmera 3D: {len(pacote['tomadas'])} tomadas em {len(pacote['cenarios'])} cenário(s)")
-        r = await motor25d.renderizar(pacote, arquivos, saida / "short.mp4", ao_andar=ao_andar)
-        feitos["short"] = str(saida / "short.mp4")
-        feitos["render_s"] = r.get("segundos")
+        tamanhos = {"short": (720, 1280) if rascunho else (1080, 1920),
+                    "longo": (1280, 720) if rascunho else (1920, 1080)}
+        feitos["render_s"] = 0
+        for i, nome in enumerate(formatos):
+            pacote, arquivos = await asyncio.to_thread(diretor25d.montar_pacote, roteiro, linha, personagens,
+                                                       trilha, tamanhos[nome])
+            (pasta / f"pacote-25d-{nome}.json").write_text(json.dumps(pacote, ensure_ascii=False), "utf-8")
+            feitos["tomadas"] = len(pacote["tomadas"])
+            if ao_andar and i == 0:
+                await ao_andar(0.0, f"câmera 3D: {len(pacote['tomadas'])} tomadas em "
+                                    f"{len(pacote['cenarios'])} cenário(s)")
+
+            async def andar_formato(fr, txt, i=i, nome=nome, n=len(formatos)):
+                if ao_andar:
+                    await ao_andar((i + fr) / n if fr > 0 else fr, f"{nome}: {txt}" if n > 1 else txt)
+            r = await motor25d.renderizar(pacote, arquivos, saida / f"{nome}.mp4", ao_andar=andar_formato)
+            feitos[nome] = str(saida / f"{nome}.mp4")
+            feitos["render_s"] += r.get("segundos") or 0
         formatos = ()
     for nome in formatos:
         f = pares[nome]
@@ -1532,7 +1545,8 @@ async def _produzir(roteiro: dict, pasta: Path, personagens: dict[str, dict],
 
     # quadro0 separado, que é a capa no feed (no 2,5D: um quadro do próprio vídeo)
     if estilo == "2-5d":
-        await asyncio.to_thread(_quadro_do_video, Path(feitos["short"]), 0.5, saida / "quadro0.png")
+        await asyncio.to_thread(_quadro_do_video, Path(feitos.get("short") or feitos.get("longo")), 0.5,
+                                saida / "quadro0.png")
     else:
         f0 = pares.get("short", SHORT)
         q0 = await asyncio.to_thread(

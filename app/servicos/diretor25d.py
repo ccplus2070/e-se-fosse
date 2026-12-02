@@ -35,6 +35,11 @@ ROSTOS_POSSIVEIS = ["neutro", "falando", "feliz", "panico", "surpresa", "triste"
 LUGARES = {1: [(0.0, 0.5)], 2: [(-0.8, 0.6), (0.85, 0.2)], 3: [(-1.45, 0.4), (0.05, 0.85), (1.45, 0.25)],
            4: [(-1.95, 0.35), (-0.65, 0.85), (0.65, 0.3), (1.95, 0.75)]}
 SALA_3D = {"sala-de-aula"}
+EXTERNOS = ("recreio", "rua", "praca", "patio", "quadra", "parque", "jardim", "campo", "praia", "floresta", "quintal")
+# efeito do roteiro -> onomatopeia na tela (+ tremor quando é forte)
+ONOMATOPEIA_DO_EFEITO = {"explosao": ("BUM!", 0.06), "choque": ("ZZZT!", 0.03), "fumaca": ("PUF!", 0.0),
+                         "tonto": ("PLAFT!", 0.02), "agua": ("SPLASH!", 0.02), "brilho": ("PLIM!", 0.0),
+                         "coracao": ("AWN!", 0.0), "suor": ("GLUP!", 0.0)}
 MOVIMENTO_ACAO = {"pular": "pulo", "pulo": "pulo", "comemorar": "pulo", "susto": "susto", "assustar": "susto",
                   "tremer": "tremida", "choque": "tremida", "tonto": "tremida", "cair": "susto", "tropecar": "susto",
                   "andar": "andar", "correr": "andar", "entrar": "andar", "sair": "andar"}
@@ -204,13 +209,15 @@ def montar_pacote(roteiro: dict[str, Any], linha: list[dict[str, Any]], personag
         hora = str(cena.get("hora") or "dia")
         chave = f"{cid}-{hora}"
         if chave not in cenarios:
+            externo = any(x in cid for x in EXTERNOS) or str(cena.get("ambiente_sonoro") or "") in ("recreio", "rua", "praca")
             if cid in SALA_3D:
-                lousa = [str(cena.get("palavra_chave") or roteiro.get("titulo", "E SE FOSSE?"))[:20].upper()]
-                cenarios[chave] = {"tipo": "sala-de-aula", "lousa": lousa}
+                lousa = [str(cena.get("palavra_chave") or roteiro.get("titulo", "E SE FOSSE?")).upper()]
+                cenarios[chave] = {"tipo": "sala-de-aula", "lousa": lousa, "ambiente": "interno"}
             else:
                 img = _imagem_cenario(cid, hora)
                 if img is None:
-                    cenarios[chave] = {"tipo": "sala-de-aula", "lousa": [roteiro.get("titulo", "")[:20].upper()]}
+                    cenarios[chave] = {"tipo": "sala-de-aula", "lousa": [roteiro.get("titulo", "").upper()],
+                                       "ambiente": "interno"}
                 else:
                     nome_img = f"fundo-{chave}.png"
                     arquivos[nome_img] = img
@@ -220,7 +227,8 @@ def montar_pacote(roteiro: dict[str, Any], linha: list[dict[str, Any]], personag
                     except Exception:
                         w, h = 16, 9
                     cenarios[chave] = {"tipo": "palco", "imagem": nome_img, "proporcao": round(w / h, 4),
-                                       "horizonte": _horizonte(img), "chao": _cor_do_chao(img)}
+                                       "horizonte": _horizonte(img), "chao": _cor_do_chao(img),
+                                       "ambiente": "externo" if externo else "interno"}
         presentes = [apelido(n) for n in quem_esta(bloco)]
         lugares = LUGARES.get(len(presentes), LUGARES[4])
         palco = cenarios[chave]["tipo"] == "palco"
@@ -290,6 +298,34 @@ def montar_pacote(roteiro: dict[str, Any], linha: list[dict[str, Any]], personag
     for aid in atores:                                     # o específico vale antes do rosto base da cena
         rostos[aid] = sorted(rostos[aid], key=lambda r: r["ini"]) + base[aid]
 
+    # ------------------------------------------------ efeitos de desenho animado
+    efeitos: list[dict] = []
+    for c in cenas:
+        bloco, cena = c["_bloco"], c["_bloco"]["cena"]
+        falas_c = bloco.get("falas") or []
+        if cena.get("onomatopeia") and falas_c:           # a onomatopeia estoura na fala da piada (a última)
+            alvo = falas_c[-1] if cena.get("piada") else falas_c[len(falas_c) // 2]
+            efeitos.append({"tipo": "onomatopeia", "texto": str(cena["onomatopeia"])[:12],
+                            "ini": round(alvo["inicio"], 3), "fim": round(alvo["inicio"] + 1.1, 3)})
+        for f in falas_c:
+            emo = str(f.get("emocao", "")).lower()
+            if emo in ("panico", "susto"):
+                efeitos.append({"tipo": "tremor", "ini": round(f["inicio"] - 0.1, 3),
+                                "fim": round(f["inicio"] + 0.35, 3), "forca": 0.025})
+            ef = str(f.get("efeito") or "").lower()
+            if ef in ONOMATOPEIA_DO_EFEITO:
+                txt, forca = ONOMATOPEIA_DO_EFEITO[ef]
+                efeitos.append({"tipo": "onomatopeia", "texto": txt, "ini": round(f["inicio"], 3),
+                                "fim": round(f["inicio"] + 0.9, 3), "x": 0.32 if len(efeitos) % 2 else 0.68,
+                                "y": 0.3, "cor": "#7fd3ff" if ef in ("agua", "choque") else "#ffd23f"})
+                if forca:
+                    efeitos.append({"tipo": "tremor", "ini": round(f["inicio"], 3), "fim": round(f["inicio"] + 0.4, 3),
+                                    "forca": forca})
+        if cena.get("piada") and falas_c and any(str(p.get("emocao", "")).lower() in RISO
+                                                 for p in cena.get("personagens") or []):
+            efeitos.append({"tipo": "confete", "ini": round(falas_c[-1]["fim"], 3),
+                            "fim": round(min(c["fim"], falas_c[-1]["fim"] + 2.5), 3)})
+
     # ------------------------------------------------ tomadas (a linguagem de câmera)
     tomadas = _tomadas(cenas, falas_todas, total)
 
@@ -315,15 +351,21 @@ def montar_pacote(roteiro: dict[str, Any], linha: list[dict[str, Any]], personag
         "total": total, "audio": "mix.wav", "cenarios": cenarios, "atores": atores,
         "cenas": [{k: v for k, v in c.items() if not k.startswith("_")} for c in cenas],
         "rostos": rostos, "boca": boca, "acoes": acoes, "tomadas": tomadas,
-        "legendas": legendas, "titulo": titulo,
+        "legendas": legendas, "titulo": titulo, "efeitos": efeitos,
     }
     return pacote, arquivos
 
 
+# Ângulos da fala parada: o corte entre ângulos BEM diferentes dá o ritmo, não a câmera balançando.
+# (fator sobre o lado de quem escuta; 0 = de frente, 1 = 3/4, 1,6 = quase perfil)
+VARIACAO_ANGULO = [1.0, 0.2, 1.6, 0.6]
+PLANOS_ROTACAO = ["medio", "close", "medio", "aberto"]
+
+
 def _tomadas(cenas: list[dict], falas: list[dict], total: float) -> list[dict]:
     tomadas: list[dict] = []
-    lado = 0.35
     chicotes = 0
+    vez: dict[str, int] = {}                       # quantas tomadas cada um já teve (para variar o ângulo)
 
     def por(tm: dict) -> None:
         if tomadas and tm["ini"] < tomadas[-1]["fim"]:
@@ -349,7 +391,7 @@ def _tomadas(cenas: list[dict], falas: list[dict], total: float) -> list[dict]:
             fim_1a = float(minhas[0]["fim"]) if minhas else c["fim"]
             por({"ini": ini_cena, "fim": min(primeira_fala + 0.7, fim_1a), "tipo": "dois", "atores": c["_presentes"][:2]})
         elif primeira_fala - ini_cena > 0.3:
-            por({"ini": ini_cena, "fim": primeira_fala - 0.05, "tipo": "fala", "ator": primeiro, "plano": "aberto", "lado": 0.0, "giro": 0.2})
+            por({"ini": ini_cena, "fim": primeira_fala - 0.05, "tipo": "fala", "ator": primeiro, "plano": "aberto", "lado": 0.0, "giro": 0.0})
         anterior = None
         for k, f in enumerate(minhas):
             aid = f["_ator"]
@@ -370,22 +412,30 @@ def _tomadas(cenas: list[dict], falas: list[dict], total: float) -> list[dict]:
                 chicotes += 1
             elif anterior and anterior != aid:
                 chicotes += 1 if chicotes % 2 else 0
-            if anterior != aid:
-                lado = -lado                                  # plano e contraplano
+            # plano e contraplano de verdade: a câmera fica do lado de quem ESCUTA, olhando para quem fala
+            pos = c["posicoes"]
+            ouvinte = next((o for o in ([anterior] + c["_presentes"]) if o and o != aid and o in pos), None)
+            base = 0.55 if (ouvinte and pos[ouvinte][0] > pos.get(aid, [0])[0]) else -0.55
+            n = vez.get(aid, 0)
+            vez[aid] = n + 1
+            lado = base * VARIACAO_ANGULO[n % len(VARIACAO_ANGULO)]
+            plano = plano_cena if n == 0 else PLANOS_ROTACAO[n % len(PLANOS_ROTACAO)]
             ultima_piada = cena.get("piada") and prox is None
             if ultima_piada:
-                por({"ini": ini - 0.1, "fim": fim_tomada, "tipo": "impacto", "ator": aid, "lado": lado * 0.3})
+                por({"ini": ini - 0.1, "fim": fim_tomada, "tipo": "impacto", "ator": aid, "lado": lado * 0.4})
             elif emo in EMOCAO_FORTE:
+                # a única hora em que a câmera gira de verdade: volta grande em quem entrou em pânico
                 por({"ini": ini - 0.1, "fim": fim_tomada, "tipo": "orbita", "ator": aid, "plano": "medio",
-                     "lado": lado, "giro": -0.9 if lado > 0 else 0.9})
-            elif fim - ini > 2.6:                             # fala longa: dois ângulos
+                     "lado": lado, "giro": -1.7 if lado > 0 else 1.7})
+            elif fim - ini > 2.6:                             # fala longa: corta para um segundo ângulo
                 meio = ini + (fim - ini) * 0.5
-                por({"ini": ini - 0.1, "fim": meio, "tipo": "fala", "ator": aid, "plano": plano_cena, "lado": lado, "giro": 0.2})
+                por({"ini": ini - 0.1, "fim": meio, "tipo": "fala", "ator": aid, "plano": plano, "lado": lado, "giro": 0.0})
                 por({"ini": meio, "fim": fim_tomada, "tipo": "fala", "ator": aid,
-                     "plano": "close" if plano_cena != "close" else "medio", "lado": -lado * 0.6, "giro": -0.15})
-            else:
-                por({"ini": ini - 0.1, "fim": fim_tomada, "tipo": "fala", "ator": aid,
-                     "plano": "close" if anterior == aid else plano_cena, "lado": lado, "giro": 0.22 if lado < 0 else -0.22})
+                     "plano": "close" if plano != "close" else "aberto", "lado": -lado * 0.5, "giro": 0.0})
+                vez[aid] += 1
+            else:                                             # fala comum: câmera parada
+                por({"ini": ini - 0.1, "fim": fim_tomada, "tipo": "fala", "ator": aid, "plano": plano,
+                     "lado": lado, "giro": 0.0})
             anterior = aid
         if not minhas:
             por({"ini": ini_cena, "fim": c["fim"], "tipo": "dois" if len(c["_presentes"]) >= 2 else "fala",

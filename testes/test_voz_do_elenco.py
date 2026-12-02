@@ -11,11 +11,13 @@ ELENCO = {
 }
 
 
-def test_cada_personagem_ganha_uma_voz_diferente():
+def test_automatico_so_usa_voz_brasileira_e_diferencia_pelo_tom():
     mapa = voz.vozes_do_elenco(ELENCO)
     assert set(mapa) == set(ELENCO)
-    assert len(set(mapa.values())) == len(ELENCO), mapa
-    assert all(v in voz.VOZES_EDGE for v in mapa.values())
+    assert all(v in ("pt-BR-AntonioNeural", "pt-BR-FranciscaNeural") for v in mapa.values()), mapa
+    tons = voz.tons_do_elenco(mapa)
+    pares = {(mapa[n], tons[n]) for n in mapa}
+    assert len(pares) == len(ELENCO)              # ninguém com a mesma voz E o mesmo tom
 
 
 def test_voz_escolhida_no_painel_vence():
@@ -26,17 +28,15 @@ def test_voz_escolhida_no_painel_vence():
     assert list(mapa.values()).count("en-US-EmmaMultilingualNeural") == 1
 
 
-def test_menina_comeca_pela_voz_mais_aguda():
-    # menina começa na Thalita (a única que soa criança); menino usa a voz
-    # masculina com o tom levantado pelo perfil, como já era antes.
+def test_menina_usa_voz_brasileira_nunca_multilingue():
+    # a Thalita (multilíngue) escorregava para o espanhol: o agudo de criança vem do tom do perfil
     mapa = voz.vozes_do_elenco({"Mel": {"nome": "Mel", "papel": "menina de 9 anos"}})
-    assert mapa["Mel"] == "pt-BR-ThalitaMultilingualNeural"
+    assert mapa["Mel"] == "pt-BR-FranciscaNeural"
 
 
 def test_narrador_tambem_recebe_voz_fixa():
     mapa = voz.vozes_do_elenco({**ELENCO, "Narrador": {"nome": "Narrador", "papel": "narrador"}})
-    assert mapa["Narrador"] in voz.VOZES_EDGE
-    assert len(set(mapa.values())) == len(mapa)
+    assert mapa["Narrador"] in voz.VOZES_EDGE and "Multilingual" not in mapa["Narrador"]
 
 
 def test_elenco_maior_que_a_paleta_nao_fica_sem_voz():

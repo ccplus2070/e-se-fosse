@@ -1498,7 +1498,7 @@ async function abaProducao(corpo, d) {
         <span class="dica">Estilo do vídeo</span>
         ${segmentos('prod-estilo', ESTILOS, d.estilo || '2d')}
       </div>
-      <p class="dica" id="prod-estilo-dica" style="margin:-4px 0 12px">${(d.estilo || '2d') === '2-5d' ? 'Mesmo roteiro, vozes e som; o vídeo sai do motor 2,5D no PC (Short vertical, ~20 s de render por segundo de vídeo).' : 'O desenho de sempre: Desenhista, cenas e montagem.'}</p>
+      <p class="dica" id="prod-estilo-dica" style="margin:-4px 0 12px">${(d.estilo || '2d') === '2-5d' ? 'Mesmo roteiro, vozes e som; o vídeo sai do motor 2,5D no PC (Short vertical e, com o vídeo longo ligado, também o 16:9 do YouTube; ~20 s de render por segundo).' : 'O desenho de sempre: Desenhista, cenas e montagem.'}</p>
       <div class="pilha" style="gap:10px;margin-bottom:16px">
         ${interruptor('prod-rascunho', 'Rascunho (720p, bem mais rápido)', true)}
         ${interruptor('prod-longo', 'Vídeo longo (14 cenas, 5–6 min)', false, revisado ? 'disabled' : '')}
@@ -1513,7 +1513,7 @@ async function abaProducao(corpo, d) {
 ACOES['prod-iniciar'] = (b) => {
   const estilo = $('[data-seg="prod-estilo"] [aria-pressed="true"]')?.dataset.valor || GAVETA.dados?.estilo || '2d';
   return ocupado(b, () => produzirEpisodio(GAVETA.id, {
-    rascunho: $('#prod-rascunho').checked, longo: estilo !== '2-5d' && $('#prod-longo').checked && !$('#prod-longo').disabled,
+    rascunho: $('#prod-rascunho').checked, longo: $('#prod-longo').checked && !$('#prod-longo').disabled,
     estilo,
   }), 'enviando…');
 };
@@ -1524,9 +1524,7 @@ document.addEventListener('click', (e) => {
   $$('[data-seg="prod-estilo"] button').forEach((x) => x.setAttribute('aria-pressed', String(x === bt)));
   const v = bt.dataset.valor;
   const dica = $('#prod-estilo-dica');
-  if (dica) dica.textContent = v === '2-5d' ? 'Mesmo roteiro, vozes e som; o vídeo sai do motor 2,5D no PC (Short vertical, ~20 s de render por segundo de vídeo).' : 'O desenho de sempre: Desenhista, cenas e montagem.';
-  const longo = $('#prod-longo');
-  if (longo && v === '2-5d') { longo.checked = false; }
+  if (dica) dica.textContent = v === '2-5d' ? 'Mesmo roteiro, vozes e som; o vídeo sai do motor 2,5D no PC (Short vertical e, com o vídeo longo ligado, também o 16:9 do YouTube; ~20 s de render por segundo).' : 'O desenho de sempre: Desenhista, cenas e montagem.';
 });
 
 // ------------------------------------------------------------------ publicar

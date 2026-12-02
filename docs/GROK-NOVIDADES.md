@@ -5,8 +5,10 @@ afeta o Grok (rotas, comandos, regras de uso ou o prompt) entra aqui e aparece n
 em Sistema › Integração e no Manual (/grok).
 
 ## 2026-12-01 · Estilo do vídeo: 2D clássico ou 2,5D (câmera 3D)
+- O 2,5D também faz o vídeo longo 16:9 do YouTube (com `longo: true`); o enquadramento se adapta ao formato.
+- Vozes: o automático usa só as vozes brasileiras (Antonio e Francisca), com tons diferentes por personagem; as multilíngues escorregavam para o espanhol e ficaram só como escolha manual. Voz de idoso não desce mais que -30 Hz.
 - `POST /api/agente/episodios` aceita `"estilo": "2d" | "2-5d"` (padrão `2d`); a resposta traz o `estilo`.
-- `POST /api/agente/episodios/{id}/produzir` aceita `"estilo"` (sem ele, usa o do episódio). No 2,5D o vídeo é só o Short vertical (o longo continua no 2D).
+- `POST /api/agente/episodios/{id}/produzir` aceita `"estilo"` (sem ele, usa o do episódio). Funciona no Short e no longo.
 - O roteiro, as aprovações e a mesa das IAs são os mesmos nos dois estilos. No 2,5D, as etapas do trabalho são: … vozes, som, **Câmera 3D**, **Render 2,5D (PC)**, capas, agendamento.
 - O render 2,5D precisa do PC ligado (o porteiro liga o motor sozinho). PC desligado: o trabalho espera na fila.
 
