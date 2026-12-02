@@ -354,6 +354,8 @@ document.body.appendChild(tela);
 const g2 = tela.getContext('2d');
 function textoGrosso(txt, x, y, tam, cor, borda = 20) {
   g2.font = `900 ${tam}px "DejaVu Sans", sans-serif`;
+  const largura = g2.measureText(txt).width + borda;          // encolhe para caber (nunca corta palavra)
+  if (largura > L * 0.9) { tam = Math.floor(tam * (L * 0.9) / largura); borda = Math.max(10, borda * tam / 104); g2.font = `900 ${tam}px "DejaVu Sans", sans-serif`; }
   g2.textAlign = 'center'; g2.lineJoin = 'round';
   g2.lineWidth = borda; g2.strokeStyle = '#111'; g2.strokeText(txt, x, y);
   g2.fillStyle = cor; g2.fillText(txt, x, y);
