@@ -270,6 +270,27 @@ def _soltar() -> None:
         _arquivo().unlink(missing_ok=True)
 
 
+async def em_thread(funcao, /, *args, **kwargs):
+    """asyncio.to_thread que leva a trava junto para a thread.
+
+    Dentro de um trabalho_pesado, cancelar a task não para a thread (ffmpeg,
+    desenho, vetorização...). Sem isto a trava sumia no cancelamento enquanto
+    a thread ainda usava a placa, e o próximo render começava junto. Com isto a
+    thread segura a trava até terminar de verdade e a fila espera essa sobra.
+    Fora de um trabalho_pesado é só asyncio.to_thread.
+    """
+    if _contagem <= 0 or not _dentro.get():
+        return await asyncio.to_thread(funcao, *args, **kwargs)
+    lido = _ler()
+    descricao = ((lido[0].get("descricao") if lido else None) or "trabalho pesado") +         " (parte em segundo plano)"
+
+    def _rodar():
+        with trabalho_pesado(descricao):
+            return funcao(*args, **kwargs)
+
+    return await asyncio.to_thread(_rodar)
+
+
 @contextmanager
 def trabalho_pesado(descricao: str) -> Iterator[None]:
     """Segura a máquina para um trabalho pesado.

@@ -217,3 +217,68 @@ def test_trava_velha_e_ignorada():
     os.utime(alvo, (velho, velho))
     with trava.trabalho_pesado("painel"):
         pass
+
+
+def test_cancelar_durante_ffmpeg_nao_solta_a_trava_antes_da_thread_acabar():
+    """Parte em segundo plano SEM trava própria (ffmpeg da montagem): com
+    trava.em_thread a thread segura a trava até terminar, e o próximo trabalho
+    pesado espera em vez de renderizar junto."""
+    import asyncio
+    import threading
+    from app.servicos import fila as fila_mod
+
+    alvo = config.DADOS / ".trabalho-pesado.lock"
+    entrou, soltar = threading.Event(), threading.Event()
+    juntos = []
+
+    def ffmpeg_falso():
+        entrou.set()
+        soltar.wait(10)
+
+    async def producao_falsa(t):
+        with trava.trabalho_pesado("episódio 8 (painel)"):
+            await trava.em_thread(ffmpeg_falso)
+        return {}
+
+    async def segunda(t):
+        juntos.append(not soltar.is_set())     # começou com o ffmpeg ainda rodando?
+        with trava.trabalho_pesado("episódio 8 de novo"):
+            return {"ok": True}
+
+    async def cenario():
+        f = fila_mod.Fila()
+        t1 = f.novo("primeiro", etapas=[("tema", "Tema")])
+        f.enfileirar(t1, producao_falsa)
+        while not entrou.is_set():
+            await asyncio.sleep(0.01)
+        f.comecar(t1, "tema")
+        assert f.cancelar(t1.id)
+        await asyncio.sleep(0.1)
+        assert alvo.exists()                  # o ffmpeg ainda roda: a trava fica
+        t2 = f.novo("segundo", etapas=[("tema", "Tema")])
+        f.enfileirar(t2, segunda)
+        await asyncio.sleep(0.3)
+        assert t2.estado == "na_fila"
+        soltar.set()
+        for _ in range(100):
+            if t2.estado == "pronto":
+                break
+            await asyncio.sleep(0.05)
+        return t1, t2
+
+    t1, t2 = asyncio.run(cenario())
+    assert t1.estado == "cancelado"
+    assert t2.estado == "pronto", t2.erro
+    assert juntos == [False]
+    assert not alvo.exists()
+
+
+def test_em_thread_fora_da_trava_e_so_to_thread():
+    import asyncio
+    alvo = config.DADOS / ".trabalho-pesado.lock"
+
+    def olhar():
+        return alvo.exists()
+
+    assert asyncio.run(trava.em_thread(olhar)) is False
+    assert not alvo.exists()

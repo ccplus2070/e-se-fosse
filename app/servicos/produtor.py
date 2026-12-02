@@ -491,7 +491,7 @@ async def _gerar_vozes_com(roteiro: dict, personagens: dict[str, dict], pasta: P
                     montagem.mp3_para_wav(mp3, base)
                     if _energia_da_fala(base).max() < 0.08:
                         raise voz.ErroVoz(f"A fala {indice + 1} de {nome} veio sem áudio audível.")
-                    conf = await asyncio.to_thread(conferencia_fala.conferir, base, texto, perfil.velocidade)
+                    conf = await trava.em_thread(conferencia_fala.conferir, base, texto, perfil.velocidade)
                     if tentativa:
                         conf["nova_tentativa"] = True
                     if chatter:
@@ -500,7 +500,7 @@ async def _gerar_vozes_com(roteiro: dict, personagens: dict[str, dict], pasta: P
                     elif not conf.get("cortada") or escolha.get("provedor") != "edge":
                         break
                 if tom != "normal":
-                    await asyncio.to_thread(montagem.alterar_tom_wav, base, base, elenco_audio.TOM_DE_FALA[tom])
+                    await trava.em_thread(montagem.alterar_tom_wav, base, base, elenco_audio.TOM_DE_FALA[tom])
                     if _energia_da_fala(base).max() < 0.08:
                         raise voz.ErroVoz(f"O efeito de voz deixou a fala {indice + 1} de {nome} inaudível.")
                 base.replace(wav)
@@ -1502,18 +1502,18 @@ async def _produzir(roteiro: dict, pasta: Path, personagens: dict[str, dict],
     saida.mkdir(exist_ok=True)
     config.gravar_json((pasta / "roteiro.json"), roteiro, ensure_ascii=False, indent=2)
 
-    await asyncio.to_thread(som_sintetico.gerar_tudo, config.TRILHAS)
+    await trava.em_thread(som_sintetico.gerar_tudo, config.TRILHAS)
 
     indexar_capitulos(roteiro)
     if momentos:
-        feitos_mom = await asyncio.to_thread(
+        feitos_mom = await trava.em_thread(
             gerar_momentos, roteiro, personagens, pasta, episodio_id=episodio_id)
         print(f"    diretor: {feitos_mom['gerados']} ações desenhadas"
               + (f" ({feitos_mom['erros']} sem arte)" if feitos_mom["erros"] else ""))
     elif desenhar:
         from . import desenhista
         try:
-            laudo = await asyncio.to_thread(desenhista.desenhar_episodio, roteiro, personagens,
+            laudo = await trava.em_thread(desenhista.desenhar_episodio, roteiro, personagens,
                                             pasta, episodio_id, rascunho)
         except imagem_ia.ErroLicencaImagem:
             raise                      # a mensagem já diz qual modelo instalar
@@ -1526,7 +1526,7 @@ async def _produzir(roteiro: dict, pasta: Path, personagens: dict[str, dict],
     linha = montar_linha(roteiro, falas)
     # Daqui para baixo é trabalho pesado de CPU. Em outra linha de execução,
     # para o painel continuar respondendo e a linha do tempo não congelar.
-    trilha = await asyncio.to_thread(
+    trilha = await trava.em_thread(
         render_audio, roteiro, linha, personagens, pasta / "audio" / "mix.wav")
 
     feitos: dict[str, Any] = {"duracao": round(linha[-1]["fim"], 2), "falas": len(falas)}
@@ -1540,7 +1540,7 @@ async def _produzir(roteiro: dict, pasta: Path, personagens: dict[str, dict],
         feitos["render_s"] = 0
         formatos = formatos_25d
         for i, nome in enumerate(formatos):
-            pacote, arquivos = await asyncio.to_thread(diretor25d.montar_pacote, roteiro, linha, personagens,
+            pacote, arquivos = await trava.em_thread(diretor25d.montar_pacote, roteiro, linha, personagens,
                                                        trilha, tamanhos[nome])
             config.gravar_json((pasta / f"pacote-25d-{nome}.json"), pacote, ensure_ascii=False)
             feitos["tomadas"] = len(pacote["tomadas"])
@@ -1563,7 +1563,7 @@ async def _produzir(roteiro: dict, pasta: Path, personagens: dict[str, dict],
         quadros = render_formato(roteiro, linha, personagens, f,
                                  episodio_id=episodio_id, pasta=pasta)
         destino = saida / f"{nome}.mp4"
-        await asyncio.to_thread(montagem.montar_video, quadros, trilha, destino)
+        await trava.em_thread(montagem.montar_video, quadros, trilha, destino)
         feitos[nome] = str(destino)
 
     if apenas_video:
@@ -1590,7 +1590,7 @@ async def _produzir(roteiro: dict, pasta: Path, personagens: dict[str, dict],
     if "short" in feitos:
         from . import conferencia_video
         try:
-            laudo = await asyncio.to_thread(
+            laudo = await trava.em_thread(
                 conferencia_video.conferir, linha, Path(feitos["short"]), trilha)
             conferencia_video.gravar(saida, laudo)
             feitos["conferencia"] = {"avisos": laudo["avisos"],
@@ -1601,16 +1601,16 @@ async def _produzir(roteiro: dict, pasta: Path, personagens: dict[str, dict],
         except Exception as erro:
             print(f"    conferência não rodou ({str(erro)[:80]})")
 
-    capas = await asyncio.to_thread(gerar_capas, roteiro, saida)
+    capas = await trava.em_thread(gerar_capas, roteiro, saida)
     feitos["capas"] = [str(c) for c in capas]
 
     # quadro0 separado, que é a capa no feed (no 2,5D: um quadro do próprio vídeo)
     if estilo == "2-5d":
-        await asyncio.to_thread(_quadro_do_video, Path(feitos.get("short") or feitos.get("longo")), 0.5,
+        await trava.em_thread(_quadro_do_video, Path(feitos.get("short") or feitos.get("longo")), 0.5,
                                 saida / "quadro0.png")
     else:
         f0 = pares.get("short", SHORT)
-        q0 = await asyncio.to_thread(
+        q0 = await trava.em_thread(
             lambda: next(render_formato(roteiro, linha[:1], personagens, f0,
                                         episodio_id=episodio_id, pasta=pasta)))
         q0.save(saida / "quadro0.png")
