@@ -1274,7 +1274,7 @@ function cartaoComecar(d) {
   </section>`;
 }
 
-const NOME_ETAPA = { roteiro: 'Roteiro', arte: 'Desenhos', previa: 'Prévia (rascunho assistido)', publicacao: 'Publicação' };
+const NOME_ETAPA = { roteiro: 'Roteiro', arte: 'Desenhos', previa: 'Prévia (vídeo assistido)', publicacao: 'Publicação' };
 const COR_CP = { aprovado: 'verde', reprovado: 'vermelha', pendente: 'amarela', bloqueado: '' };
 
 async function carregarAprovacoes(eid) {

@@ -14,6 +14,7 @@ A ideia escolhida vira episódio com o "briefing" guardado: o roteirista escreve
 """
 from __future__ import annotations
 
+import asyncio
 import json
 import re
 import uuid
@@ -59,6 +60,26 @@ def historico(n: int = 8) -> list[dict[str, Any]]:
 def _gravar(sala: dict[str, Any]) -> None:
     pasta().mkdir(parents=True, exist_ok=True)
     config.gravar_json((pasta() / "atual.json"), sala, ensure_ascii=False, indent=1)
+
+
+TEMPO_IA = 150          # segundos por IA em cada rodada; quem passar disso sai da sala e as outras seguem
+
+
+async def _pedir_com_prazo(prompt: str, prov: str, modelo: str | None) -> dict[str, Any]:
+    from .roteirista import _pedir
+    try:
+        return await asyncio.wait_for(_pedir(prompt, prov, modelo), TEMPO_IA)
+    except asyncio.TimeoutError as erro:
+        raise RuntimeError(f"não respondeu em {TEMPO_IA} s") from erro
+
+
+def encerrar_se_parada(sala: dict[str, Any] | None, rodando: bool) -> dict[str, Any] | None:
+    """Sala marcada "ao vivo" sem tarefa rodando (o servidor reiniciou ou a tarefa caiu): encerra,
+    para o botão "Chamar a sala" não ficar travado para sempre."""
+    if sala and sala.get("ao_vivo") and not rodando:
+        sala["ao_vivo"] = False
+        _falar(sala, "Estúdio", "fim", "A sala foi interrompida antes do fim. Chame de novo.")
+    return sala
 
 
 def _falar(sala: dict[str, Any], quem: str, papel: str, texto: str, **extra: Any) -> None:
@@ -143,7 +164,6 @@ def _nota(v: dict[str, Any]) -> float:
 async def rodar(pilar: str = "Escola", quantas: int = 6, elenco: list[dict[str, Any]] | None = None,
                 anteriores: list[str] | None = None) -> dict[str, Any]:
     from . import debate_roteiro as dr
-    from .roteirista import _pedir
     provedores = [p for p in dr.ORDEM_REVISORES if dr._tem_chave(p)]
     if not provedores:
         raise RuntimeError("Nenhuma IA com chave. Guarde uma chave em Ajustes › Chaves.")
@@ -159,8 +179,8 @@ async def rodar(pilar: str = "Escola", quantas: int = 6, elenco: list[dict[str, 
     for prov in provedores:
         nome = dr.NOME.get(prov, prov)
         try:
-            bruto = await _pedir(_prompt_brainstorm(pilar, elenco, anteriores or [], por_ia), prov,
-                                 dr.MODELO_REVISOR.get(prov))
+            bruto = await _pedir_com_prazo(_prompt_brainstorm(pilar, elenco, anteriores or [], por_ia), prov,
+                                           dr.MODELO_REVISOR.get(prov))
         except Exception as erro:
             sala["fora"].append(nome)
             _falar(sala, nome, "saiu", f"{nome} saiu da sala ({str(erro)[:120]}).")
@@ -181,7 +201,7 @@ async def rodar(pilar: str = "Escola", quantas: int = 6, elenco: list[dict[str, 
             continue
         alheias = [i for i in ideias if i["autor"] != nome] or ideias
         try:
-            bruto = await _pedir(_prompt_juri(alheias, nome), prov, dr.MODELO_REVISOR.get(prov))
+            bruto = await _pedir_com_prazo(_prompt_juri(alheias, nome), prov, dr.MODELO_REVISOR.get(prov))
         except Exception as erro:
             sala["fora"].append(nome)
             _falar(sala, nome, "saiu", f"{nome} saiu do júri ({str(erro)[:120]}).")

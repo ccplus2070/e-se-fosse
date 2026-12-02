@@ -524,8 +524,9 @@ async def chamar_sala(p: PedidoSala) -> dict:
 @rota.get("/sala")
 def ver_sala() -> dict:
     from .servicos import sala_roteiristas, tarefas
-    return {"atual": sala_roteiristas.ler_atual(), "tarefa": tarefas.estado("sala-roteiristas")
-            if hasattr(tarefas, "estado") else None,
+    tarefa = tarefas.estado("sala-roteiristas")
+    atual = sala_roteiristas.encerrar_se_parada(sala_roteiristas.ler_atual(), tarefa.get("estado") == "rodando")
+    return {"atual": atual, "tarefa": tarefa,
             "anteriores": [{"id": s["id"], "pilar": s.get("pilar"), "ideias": s.get("ideias", [])}
                            for s in sala_roteiristas.historico(6)]}
 

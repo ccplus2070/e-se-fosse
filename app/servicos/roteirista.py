@@ -380,7 +380,7 @@ async def _gemini_com(chave: str, prompt: str, modelo: str) -> dict:
     except ImportError as erro:
         raise ErroRoteiro("pip install google-genai") from erro
 
-    cliente = genai.Client(api_key=chave)
+    cliente = genai.Client(api_key=chave, http_options=types.HttpOptions(timeout=240_000))   # ms
     try:
         r = await asyncio.to_thread(
             cliente.models.generate_content,
