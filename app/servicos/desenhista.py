@@ -331,8 +331,8 @@ def planejar_episodio(roteiro: dict[str, Any], personagens: dict[str, dict],
             fundo = imagem_ia.limpar_prompt_arte(_fundo_da_cena(cena), nomes)
             pedidos.append(Pedido(
                 "cenario",
-                f"{imagem_ia.ESTILO} Background only, absolutely no people and no animals: {fundo}. "
-                "Full bleed, no border. Only 4 to 6 big simple objects, flat colors, no white areas. "
+                f"{imagem_ia.ESTILO_CENARIO} An empty stage set, deserted, before anyone arrives: {fundo}. "
+                "Full bleed, no border. Only 3 to 5 big simple objects, flat colors, no white areas. "
                 "Keep the lower middle area empty. Any sign or word is in BRAZILIAN PORTUGUESE.",
                 alvo_fundo, proporcao="16:9",
                 contexto={"cena": cid, "enredo": cena.get("descricao_visual", "")},

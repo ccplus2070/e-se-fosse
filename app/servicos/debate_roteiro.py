@@ -34,6 +34,7 @@ CRITERIOS = {
     "ritmo": "cada cena sobe o problema? tem trecho parado?",
     "final": "o desfecho surpreende e dá vontade de comentar ou rever?",
     "personagens": "cada um age como a ficha diz?",
+    "dialogo": "as falas respondem umas às outras, dá para entender a história só ouvindo, e é engraçado?",
 }
 NOME = {"gemini": "Gemini", "api": "Claude", "cli": "Claude", "deepseek": "DeepSeek"}
 MODELO_REVISOR = {"gemini": "gemini-3.8-flash", "api": "claude-sonnet-5-5", "deepseek": "deepseek-chat"}
@@ -99,8 +100,10 @@ def montar_prompt(roteiro: dict[str, Any], tema: str, pilar: str, personagens: l
            if conversa else "")
         + f"Dê nota de 0 a 10 para cada critério:\n{criterios}\n\n"
         "Se a sátira ofender alguém de verdade ou quebrar uma regra do canal, a nota de sátira é no máximo 3.\n"
+        "Frases soltas que não conversam entre si, ou que não dá para entender sem ver o desenho, "
+        "levam diálogo no máximo 4. Nunca peça para encurtar falas para 1 a 4 palavras.\n"
         "Responda SOMENTE com JSON válido:\n"
-        '{"notas": {"gancho": 0, "satira": 0, "ritmo": 0, "final": 0, "personagens": 0},\n'
+        '{"notas": {"gancho": 0, "satira": 0, "ritmo": 0, "final": 0, "personagens": 0, "dialogo": 0},\n'
         ' "comentario": "2 a 3 frases, falando direto com o roteirista, sobre o que funciona e o que não",\n'
         ' "dicas": ["até 3 dicas concretas, citando cena/fala"]}')
 
