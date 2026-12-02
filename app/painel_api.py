@@ -526,7 +526,7 @@ def ver_sala() -> dict:
     from .servicos import sala_roteiristas, tarefas
     tarefa = tarefas.estado("sala-roteiristas")
     atual = sala_roteiristas.encerrar_se_parada(sala_roteiristas.ler_atual(), tarefa.get("estado") == "rodando")
-    return {"atual": atual, "tarefa": tarefa,
+    return {"atual": atual, "tarefa": tarefa, "agora": datetime.now().astimezone().isoformat(timespec="seconds"),
             "anteriores": [{"id": s["id"], "pilar": s.get("pilar"), "ideias": s.get("ideias", [])}
                            for s in sala_roteiristas.historico(6)]}
 

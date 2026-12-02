@@ -860,6 +860,87 @@ ACOES['criar-ideia'] = async (b) => {
 // ------------------------------------------------------------------ Sala de roteiristas
 // As IAs fazem brainstorm de ideias engraçadas, votam nas dos colegas e sugerem títulos melhores.
 const COR_SALA = { Gemini: 'azul', Claude: 'roxa', DeepSeek: 'amarela', 'Estúdio': 'verde' };
+const COR_CONVIDADO = { Gemini: '#3b82f6', DeepSeek: '#f59e0b', Claude: '#8b5cf6' };
+let SALA_TIMER = null;
+const ANEL = 2 * Math.PI * 34;               // circunferência do relógio em volta de quem está respondendo
+
+// Um convidado (rosto simples desenhado): boca abre e fecha enquanto ele responde.
+function convidado(nome, estado, s, desvio) {
+  const cor = estado === 'saiu' ? '#9ca3af' : (COR_CONVIDADO[nome] || '#10b981');
+  const falando = estado === 'respondendo';
+  const tam = falando ? 76 : 56;
+  const anel = falando && s.vez?.ate ? `<circle cx="40" cy="40" r="34" fill="none" stroke="${cor}" stroke-width="5" stroke-linecap="round"
+      stroke-dasharray="${ANEL}" stroke-dashoffset="0" transform="rotate(-90 40 40)"
+      data-anel-ate="${Date.parse(s.vez.ate) + desvio}" data-anel-total="${s.tempo_ia || 150}"/>` : '';
+  const boca = falando ? '<ellipse class="sala-boca" cx="40" cy="50" rx="7" ry="5" fill="#3b1d12"/>'
+    : estado === 'saiu' ? '<path d="M32 53 q8 -6 16 0" stroke="#3b1d12" stroke-width="3" fill="none" stroke-linecap="round"/>'
+      : '<path d="M32 48 q8 7 16 0" stroke="#3b1d12" stroke-width="3" fill="none" stroke-linecap="round"/>';
+  const selo = { respondeu: '<span class="tag verde">✓ respondeu</span>', saiu: '<span class="tag vermelha">saiu: não respondeu</span>',
+    esperando: '<span class="tag">esperando a vez</span>',
+    respondendo: `<span class="tag amarela"><span class="ponto"></span> respondendo · <b data-conta-ate="${Date.parse(s.vez?.ate || 0) + desvio}">…</b></span>` }[estado] || '';
+  return `<div class="sala-convidado ${estado}" style="display:flex;flex-direction:column;align-items:center;gap:4px;min-width:96px">
+    ${falando ? '<div class="sala-balao">pensando…</div>' : ''}
+    <svg viewBox="0 0 80 80" width="${tam}" height="${tam}" aria-hidden="true">
+      <circle cx="40" cy="40" r="27" fill="${cor}"/>
+      <circle cx="31" cy="36" r="4.5" fill="#fff"/><circle cx="49" cy="36" r="4.5" fill="#fff"/>
+      <circle cx="${estado === 'esperando' ? 29.5 : 32}" cy="37" r="2.2" fill="#111"/><circle cx="${estado === 'esperando' ? 47.5 : 50}" cy="37" r="2.2" fill="#111"/>
+      ${boca}${anel}
+    </svg>
+    <b style="font-size:13px">${esc(nome)}</b>${selo}</div>`;
+}
+
+// A sala desenhada: quem está respondendo fica dentro, quem ainda não foi chamado espera do lado de fora.
+function salaDesenhada(s, r) {
+  if (!s) return '';
+  const desvio = r.agora ? Date.now() - Date.parse(r.agora) : 0;     // relógio do servidor x do navegador
+  const fase = s.vez?.fase || ((s.mensagens || []).some((m) => m.papel === 'juri') ? 'votos' : 'ideias');
+  const papelFase = fase === 'votos' ? 'juri' : 'brainstorm';
+  const estado = (p) => {
+    if ((s.fora || []).includes(p)) return 'saiu';
+    if (!s.ao_vivo) return 'respondeu';
+    if (s.vez?.quem === p) return 'respondendo';
+    return (s.mensagens || []).some((m) => m.quem === p && m.papel === papelFase) ? 'respondeu' : 'esperando';
+  };
+  const ps = s.participantes || [];
+  const dentro = ps.filter((p) => ['respondendo', 'respondeu'].includes(estado(p)));
+  const fora = ps.filter((p) => !dentro.includes(p));
+  const titulo = !s.ao_vivo ? 'Sala fechada' : fase === 'votos' ? 'Rodada 2 de 2: cada um vota nas ideias dos outros' : 'Rodada 1 de 2: cada um traz ideias';
+  return `<div class="cartao secao sala-desenho">
+    <div class="acoes" style="justify-content:flex-start;margin-bottom:10px">
+      <h2 style="margin:0">${titulo}</h2>
+      ${s.ao_vivo && s.fecha_ate ? `<span class="tag">a sala fecha em até <b data-conta-ate="${Date.parse(s.fecha_ate) + desvio}">…</b></span>` : ''}
+      ${s.ao_vivo ? `<span class="dica">cada convidado tem ${s.tempo_ia || 150} s; quem passar sai e os outros seguem</span>` : ''}
+    </div>
+    <div style="display:flex;align-items:stretch;min-height:190px;border-radius:14px;overflow:hidden;border:1px solid var(--borda)">
+      <div style="flex:0 0 32%;padding:12px;background:#f1efe9 repeating-linear-gradient(90deg,rgba(0,0,0,.035) 0 22px,transparent 22px 44px)">
+        <div class="dica" style="margin-bottom:8px">Lado de fora</div>
+        <div style="display:flex;flex-wrap:wrap;gap:10px;justify-content:center">${fora.map((p) => convidado(p, estado(p), s, desvio)).join('') || '<span class="dica">ninguém</span>'}</div>
+      </div>
+      <div style="flex:0 0 14px;background:#8b5e3c;position:relative" title="porta">
+        <div style="position:absolute;left:0;right:0;top:38%;height:62px;background:${s.ao_vivo ? '#f5deb3' : '#5c3b22'};border-radius:3px 3px 0 0"></div>
+      </div>
+      <div style="flex:1;padding:12px;background:linear-gradient(#fff8e7 0 70%,#e9d3a8 70%)">
+        <div class="dica" style="margin-bottom:8px">Dentro da sala</div>
+        <div style="display:flex;flex-wrap:wrap;gap:16px;justify-content:center;align-items:flex-end">${dentro.map((p) => convidado(p, estado(p), s, desvio)).join('') || '<span class="dica">a sala ainda está vazia</span>'}</div>
+      </div>
+    </div>
+  </div>`;
+}
+
+// contagem regressiva (texto e anel) a cada segundo, sem buscar o servidor
+setInterval(() => {
+  const agora = Date.now();
+  document.querySelectorAll('[data-conta-ate]').forEach((el) => {
+    const f = Math.max(0, Math.round((Number(el.dataset.contaAte) - agora) / 1000));
+    el.textContent = `${Math.floor(f / 60)}:${String(f % 60).padStart(2, '0')}`;
+  });
+  document.querySelectorAll('[data-anel-ate]').forEach((c) => {
+    const total = Number(c.dataset.anelTotal) * 1000;
+    const falta = Math.max(0, Number(c.dataset.anelAte) - agora);
+    c.style.strokeDashoffset = String(ANEL * (1 - falta / total));
+  });
+}, 1000);
+
 async function desenharSala(corpo) {
   const r = await api('/sala').catch(() => ({ atual: null, anteriores: [] }));
   const s = r.atual;
@@ -904,6 +985,7 @@ async function desenharSala(corpo) {
         <span class="dica">Estilo ao criar: ${ESTILO_NOVO === '2-5d' ? '2,5D' : '2D'} (troque acima, no tema)</span>
       </div>
     </div>
+    ${salaDesenhada(s, r)}
     ${s ? `<div class="grade grade-2 secao" style="align-items:start">
       <div>${(s.ideias || []).length ? s.ideias.map(ideia).join('') : `<p class="dica">${rodando ? 'As ideias aparecem aqui quando a votação terminar.' : 'Sem ideias nesta rodada.'}</p>`}</div>
       <div class="cartao"><h2 style="margin-bottom:6px">Conversa ${rodando ? '<span class="tag amarela"><span class="ponto"></span> ao vivo</span>' : ''}</h2>
@@ -922,7 +1004,8 @@ async function desenharSala(corpo) {
     const ep = await ocupado(b, () => api(`/sala/ideias/${b.dataset.id}/criar`, { metodo: 'POST', corpo: { titulo: b.dataset.titulo, outra_virada: !!b.dataset.outra, estilo: ESTILO_NOVO } }), 'criando…');
     if (ep) { avisar('Episódio criado com a ideia da sala. Escreva o roteiro: ele parte do gancho, da virada e do final.', 'bom'); abrirEpisodio(ep.id, 'resumo'); }
   };
-  if (rodando) relogio(() => { if ($('#ideias-corpo') && IDEIAS.aba === 'ia') desenharSala($('#ideias-corpo')); }, 4000);
+  clearTimeout(SALA_TIMER);
+  if (rodando) SALA_TIMER = setTimeout(() => { if ($('#ideias-corpo') && IDEIAS.aba === 'ia') desenharSala($('#ideias-corpo')); }, 3000);
 }
 
 async function desenharAbaIdeias() {
