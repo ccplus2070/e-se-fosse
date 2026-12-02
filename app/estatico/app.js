@@ -1317,6 +1317,7 @@ async function desenharAbaIdeias() {
         </section>
       </div>
       <div class="pilha">
+        <section class="cartao" id="licoes-x"><p class="carregando">Lendo as lições do X…</p></section>
         <section class="cartao">
           <div class="cartao-topo"><h2>Temas do radar</h2></div>
           <div id="radar-ideias">${r.ideias.length ? r.ideias.map((i) => cartaoIdeiaRadar(i)).join('') : '<p class="dica">Clique em “Virar temas nossos”: a IA copia o formato que funcionou, nunca o vídeo.</p>'}</div>
@@ -1339,6 +1340,7 @@ async function desenharAbaIdeias() {
     const e = await api('/tarefas/moldes').catch(() => null);
     if (e && e.estado !== 'rodando') { avisar(e.estado === 'pronto' ? 'Moldes prontos.' : `Moldes: ${e.erro}`, e.estado === 'pronto' ? 'bom' : 'erro'); desenharAbaIdeias(); }
   }, 3000);
+  desenharLicoesX();
   ACOES['radar-moldes'] = async (b) => {
     await ocupado(b, () => api('/radar/moldes', { metodo: 'POST' }), 'começando…');
     avisar('Lendo a legenda dos virais e quebrando o roteiro (1 a 2 min).');
@@ -3176,6 +3178,7 @@ function desenharAjustes() {
         ${chave('gemini_gratis', 'Gemini (plano grátis)', 'Chave de um projeto SEM cobrança no AI Studio. Usada primeiro para roteiro e revisão; desenho continua na chave acima.')}
         ${chave('deepseek', 'DeepSeek', 'Roteirista ou revisor barato. Chave em platform.deepseek.com.')}
         ${chave('anthropic', 'Anthropic', 'Só se o roteirista for “Anthropic API”.')}
+        ${chave('xai', 'xAI (Grok)', 'Lê posts do X no Radar (Lições do X). Chave em console.x.ai; cerca de US$ 5 por mil posts lidos.')}
       </div>
       ${alerta('info', 'youtube', 'O YouTube não usa chave: salve a credencial OAuth (App para computador) como <code>dados/youtube-client.json</code> e autorize no primeiro envio.')}
     </section>`;
@@ -3941,6 +3944,48 @@ async function telaHojeV2() {
       </div>
     </div>`;
 }
+// Lições do X: técnicas de engajamento lidas de criadores (xAI), testadas no nosso estilo
+const ESTADO_LICAO = { nova: ['nova', ''], testando: ['testando', 'amarela'], aprovada: ['aprovada', 'verde'], descartada: ['descartada', ''] };
+async function desenharLicoesX() {
+  const caixa = document.getElementById('licoes-x');
+  if (!caixa) return;
+  const d = await api('/radar/licoes-x').catch(() => null);
+  if (!d) { caixa.innerHTML = '<p class="dica">Não consegui ler as lições do X.</p>'; return; }
+  const rodando = d.coleta.estado === 'rodando';
+  const visiveis = d.licoes.filter((l) => l.estado !== 'descartada');
+  caixa.innerHTML = `
+    <div class="cartao-topo"><div><h2>Lições do X</h2>
+      <p>Posts de quem ensina engajamento. O estúdio tira a técnica e testa no nosso desenho; nunca copia o post. Até ${d.max_teste} em teste por vez.</p></div></div>
+    ${!d.tem_chave ? alerta('', 'alerta', 'Falta a chave da xAI. Guarde em <a href="#/ajustes">Ajustes › Chaves</a> (xAI / Grok).') : ''}
+    ${d.coleta.estado === 'falhou' ? alerta('erro', 'alerta', esc(d.coleta.erro)) : ''}
+    <div class="linha-campos"><input id="x-perfis" value="${esc(d.perfis.map((p) => '@' + p).join(', '))}" placeholder="@perfil, @outro ou link do x.com"></div>
+    <div class="acoes" style="justify-content:flex-start;margin:8px 0 12px">
+      <button class="btn p" data-acao="x-perfis">Salvar perfis</button>
+      <button class="btn p primario" data-acao="x-coletar" ${rodando || !d.tem_chave ? 'disabled' : ''}>${rodando ? `<span class="girando">${ic('girar', 'p')}</span>lendo o X…` : `${ic('radar', 'p')}Ler o X agora`}</button>
+    </div>
+    <div class="lista">${visiveis.map((l) => `<div class="lista-item" style="align-items:flex-start">
+      <div class="corpo"><strong>${esc(l.tecnica)} <span class="tag ${ESTADO_LICAO[l.estado]?.[1] || ''}">${esc(ESTADO_LICAO[l.estado]?.[0] || l.estado)}</span></strong>
+        <span class="dica" style="white-space:normal">${esc(l.como_no_nosso_estilo || l.por_que)}</span>
+        <span class="dica">${l.perfil ? '@' + esc(l.perfil) : ''}${l.link ? ` · <a href="${esc(l.link)}" target="_blank" rel="noopener">post</a>` : ''}</span></div>
+      <div class="acoes">${l.estado !== 'testando' ? `<button class="btn p" data-acao="x-estado" data-id="${esc(l.id)}" data-estado="testando">Testar</button>` : ''}
+        ${l.estado !== 'aprovada' ? `<button class="btn p" data-acao="x-estado" data-id="${esc(l.id)}" data-estado="aprovada">Aprovar</button>` : ''}
+        <button class="btn-icone" data-acao="x-estado" data-id="${esc(l.id)}" data-estado="descartada" aria-label="Descartar">${ic('lixo')}</button></div></div>`).join('')
+      || '<p class="dica">Nenhuma lição ainda. Clique em “Ler o X agora”.</p>'}</div>`;
+  if (rodando) setTimeout(desenharLicoesX, 4000);
+}
+ACOES['x-perfis'] = async (b) => {
+  const perfis = $('#x-perfis').value.split(/[\s,;]+/).filter(Boolean);
+  await ocupado(b, () => api('/radar/licoes-x/perfis', { metodo: 'PUT', corpo: { perfis } }));
+  avisar('Perfis salvos.', 'bom'); desenharLicoesX();
+};
+ACOES['x-coletar'] = async (b) => {
+  await ocupado(b, () => api('/radar/licoes-x/coletar', { metodo: 'POST' }), 'começando…');
+  avisar('Lendo os posts do X (1 a 2 min).'); desenharLicoesX();
+};
+ACOES['x-estado'] = async (b) => {
+  await ocupado(b, () => api(`/radar/licoes-x/${encodeURIComponent(b.dataset.id)}`, { metodo: 'POST', corpo: { estado: b.dataset.estado } }));
+  desenharLicoesX();
+};
 
 const ROTAS = {
   '': V2 ? telaHojeV2 : telaInicio, ideias: telaIdeias, episodios: telaEpisodios, agenda: telaAgenda,

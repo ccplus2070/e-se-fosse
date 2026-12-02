@@ -615,6 +615,45 @@ async def quebrar_moldes() -> dict:
     return tarefas.rodar("moldes", "Moldes dos virais", lambda: moldes.quebrar_varios())
 
 
+class PerfisX(BaseModel):
+    perfis: list[str]
+
+
+class EstadoLicao(BaseModel):
+    estado: str
+
+
+@rota.get("/radar/licoes-x")
+def ver_licoes_x() -> dict:
+    from .servicos import licoes_x
+    return {"licoes": licoes_x.listar(), "perfis": licoes_x.perfis(),
+            "tem_chave": bool(config.segredo("xai")), "coleta": tarefas.estado("licoes-x"),
+            "max_teste": licoes_x.MAX_EM_TESTE}
+
+
+@rota.put("/radar/licoes-x/perfis")
+def salvar_perfis_x(p: PerfisX) -> dict:
+    from .servicos import licoes_x
+    return {"perfis": licoes_x.salvar_perfis(p.perfis)}
+
+
+@rota.post("/radar/licoes-x/coletar")
+async def coletar_licoes_x() -> dict:
+    from .servicos import licoes_x
+    if not config.segredo("xai"):
+        raise HTTPException(400, "Falta a chave da xAI. Guarde em Ajustes › Chaves (xAI / Grok).")
+    return tarefas.rodar("licoes-x", "Lições do X", lambda: licoes_x.coletar())
+
+
+@rota.post("/radar/licoes-x/{lid}")
+def mudar_licao_x(lid: str, e: EstadoLicao) -> dict:
+    from .servicos import licoes_x
+    try:
+        return licoes_x.mudar_estado(lid, e.estado)
+    except licoes_x.ErroX as erro:
+        raise HTTPException(400, str(erro)) from None
+
+
 @rota.post("/radar/coletar")
 async def coletar_radar() -> dict:
     from .servicos import radar

@@ -353,6 +353,7 @@ def montar_prompt(tema: str, personagens: list[dict[str, Any]], *,
         f"{historico}\n{ORIGINALIDADE}\n\n"
         f"PILAR: {pilar}\n{orientacao}\nTEMA: {pedido}\n\n{forma}\n\n"
         + (_bloco_serie(novelinha) + "\n" if novelinha else "")
+        + _bloco_licoes_x()
         + "Antes de entregar, releia o episódio como uma sequência de causa e consequência. "
         "Mostre o desejo do protagonista no gancho. Cada tentativa muda a situação seguinte. "
         "Faça a virada aproveitar algo apresentado antes. Dê a cada personagem uma intenção "
@@ -361,6 +362,14 @@ def montar_prompt(tema: str, personagens: list[dict[str, Any]], *,
         "posicione o detalhe importante do cenário perto da ação. Use efeito de tela e som "
         "no instante em que reforçam uma ação visível.\n"
         + _estrutura())
+
+
+def _bloco_licoes_x() -> str:
+    try:
+        from . import licoes_x
+        return licoes_x.bloco_prompt()
+    except Exception:
+        return ""
 
 
 def _estrutura() -> str:
@@ -989,6 +998,11 @@ async def escrever(tema: str, personagens: list[dict[str, Any]], *, pilar: str =
         if rel["ok"]:
             roteiro["pilar"] = pilar
             roteiro["_revisao"] = rel
+            try:
+                from . import licoes_x
+                roteiro["tecnicas_teste"] = licoes_x.ids_em_teste()
+            except Exception:
+                pass
             return await _debater(roteiro, prompt, tema, pilar, personagens, nomes, novelinha)
         ultimo = "; ".join(rel["erros"])
         reprovado = True
