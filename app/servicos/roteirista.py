@@ -489,6 +489,48 @@ async def _pelo_deepseek(prompt: str, modelo: str) -> dict:
     return _extrair_json(texto)
 
 
+async def _pelo_grok(prompt: str, modelo: str) -> dict:
+    """Grok (xAI): Responses API, a mesma chave do Radar (Ajustes › Chaves › xAI). Sem modo JSON
+    confirmado na documentação: o JSON é tirado do texto, como nos outros."""
+    chave = config.segredo("xai")
+    if not chave:
+        raise ErroRoteiro("Falta a chave da xAI (Grok). Ajustes › Chaves.")
+    import httpx
+    try:
+        async with httpx.AsyncClient(timeout=300) as cliente:
+            r = await cliente.post("https://api.x.ai/v1/responses",
+                                   headers={"Authorization": f"Bearer {chave}"},
+                                   json={"model": modelo, "input": [{"role": "user", "content": prompt}],
+                                         "max_output_tokens": 8192, "store": False})
+    except httpx.HTTPError as erro:
+        raise ErroRoteiro(f"Grok fora do ar: {type(erro).__name__}") from erro
+    if r.status_code in (402, 429) and "credit" in r.text.lower():
+        raise ErroRoteiro("Os créditos da xAI acabaram. Recarregue em console.x.ai.")
+    if r.status_code >= 400:
+        raise ErroRoteiro(f"Grok falhou: {r.status_code} {r.text[:200]}")
+    try:
+        dados = r.json()
+    except ValueError as erro:
+        raise ErroRoteiro("Grok não retornou uma resposta utilizável.") from erro
+    texto = "".join(c.get("text") or "" for item in dados.get("output") or [] if item.get("type") == "message"
+                    for c in item.get("content") or [] if c.get("type") == "output_text")
+    _anotar_gasto_grok(dados, modelo)
+    return _extrair_json(texto or str(dados.get("output_text") or ""))
+
+
+def _anotar_gasto_grok(dados: dict, modelo: str) -> None:
+    """A xAI devolve o custo em nano-dólares (usage.cost_in_nano_usd); sem ele, estima pelo preço."""
+    try:
+        from . import gastos
+        uso = dados.get("usage") or {}
+        custo = uso.get("cost_in_nano_usd")
+        custo = (float(custo) / 1e9 if custo is not None else
+                 int(uso.get("input_tokens") or 0) * 2e-6 + int(uso.get("output_tokens") or 0) * 6e-6)
+        gastos.registrar_gasto("xai", modelo, custo, detalhe="roteiro/revisão")
+    except Exception:
+        pass
+
+
 async def _pela_api(prompt: str, modelo: str) -> dict:
     chave = config.segredo("anthropic")
     if not chave:
@@ -902,6 +944,7 @@ MODELO_PADRAO = {
     "api": "claude-opus-5-5",
     "gemini": "gemini-3.8-flash",
     "deepseek": "deepseek-chat",
+    "grok": "grok-4.7",
 }
 
 
@@ -919,6 +962,8 @@ async def _pedir(prompt: str, provedor: str | None = None, modelo: str | None = 
         modelo = MODELO_PADRAO[provedor]
     if provedor == "deepseek" and not modelo.startswith("deepseek"):
         modelo = MODELO_PADRAO["deepseek"]
+    if provedor == "grok" and not modelo.startswith("grok"):
+        modelo = MODELO_PADRAO["grok"]
 
     if provedor == "gemini":
         return await _pelo_gemini(prompt, modelo)
@@ -926,6 +971,8 @@ async def _pedir(prompt: str, provedor: str | None = None, modelo: str | None = 
         return await _pela_api(prompt, modelo)
     if provedor == "deepseek":
         return await _pelo_deepseek(prompt, modelo)
+    if provedor == "grok":
+        return await _pelo_grok(prompt, modelo)
     return await _pelo_cli(prompt, modelo)
 
 

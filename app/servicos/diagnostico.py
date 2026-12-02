@@ -167,6 +167,11 @@ def _roteiro() -> list[dict[str, Any]]:
                        "chave guardada · barato" if tem_d else "sem chave (opcional)",
                        id="deepseek", usavel=tem_d))
 
+    tem_x = config.tem_segredo("xai")
+    itens.append(_item("Grok (xAI)", "ok" if tem_x else "falta",
+                       "chave guardada · a mesma do Radar do X" if tem_x else "sem chave (opcional)",
+                       id="grok", usavel=tem_x))
+
     tem_a = config.tem_segredo("anthropic")
     itens.append(_item("Anthropic API", "ok" if tem_a else "falta",
                        "chave guardada" if tem_a else "sem chave (opcional)",

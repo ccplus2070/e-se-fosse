@@ -1088,8 +1088,8 @@ ACOES['criar-ideia'] = async (b) => {
 
 // ------------------------------------------------------------------ Sala de roteiristas
 // As IAs fazem brainstorm de ideias engraçadas, votam nas dos colegas e sugerem títulos melhores.
-const COR_SALA = { Gemini: 'azul', Claude: 'roxa', DeepSeek: 'amarela', 'Estúdio': 'verde' };
-const COR_CONVIDADO = { Gemini: '#3b82f6', DeepSeek: '#f59e0b', Claude: '#8b5cf6' };
+const COR_SALA = { Gemini: 'azul', Claude: 'roxa', DeepSeek: 'amarela', Grok: '', 'Estúdio': 'verde' };
+const COR_CONVIDADO = { Gemini: '#3b82f6', DeepSeek: '#f59e0b', Claude: '#8b5cf6', Grok: '#111827' };
 let SALA_TIMER = null;
 const ANEL = 2 * Math.PI * 34;               // circunferência do relógio em volta de quem está respondendo
 
@@ -1852,7 +1852,7 @@ async function abaRoteiro(corpo, d) {
 }
 
 // Gemini x Claude: a conversa em que uma IA escreve e a outra revisa o roteiro.
-const COR_QUEM = { Gemini: 'azul', Claude: 'roxa', DeepSeek: 'amarela', 'Estúdio': 'verde' };
+const COR_QUEM = { Gemini: 'azul', Claude: 'roxa', DeepSeek: 'amarela', Grok: '', 'Estúdio': 'verde' };
 function htmlDebate(db) {
   if (!db || !(db.mensagens || []).length) {
     return `<section class="cartao" style="margin:12px 0"><h2>Discussão do roteiro</h2>
@@ -3185,7 +3185,7 @@ function desenharAjustes() {
         ${chave('gemini_gratis', 'Gemini (plano grátis)', 'Chave de um projeto SEM cobrança no AI Studio. Usada primeiro para roteiro e revisão; desenho continua na chave acima.')}
         ${chave('deepseek', 'DeepSeek', 'Roteirista ou revisor barato. Chave em platform.deepseek.com.')}
         ${chave('anthropic', 'Anthropic', 'Só se o roteirista for “Anthropic API”.')}
-        ${chave('xai', 'xAI (Grok)', 'Lê posts do X no Radar (Lições do X). Chave em console.x.ai; cerca de US$ 5 por mil posts lidos.')}
+        ${chave('xai', 'xAI (Grok)', 'Grok como roteirista ou revisor, e a pesquisa ampla do Radar do X. Chave em console.x.ai.')}
       </div>
       ${alerta('info', 'youtube', 'O YouTube não usa chave: salve a credencial OAuth (App para computador) como <code>dados/youtube-client.json</code> e autorize no primeiro envio.')}
     </section>`;

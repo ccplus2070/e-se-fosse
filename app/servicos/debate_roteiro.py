@@ -37,9 +37,10 @@ CRITERIOS = {
     "dialogo": "as falas respondem umas às outras, dá para entender a história só ouvindo, e é engraçado?",
     "originalidade": "a escada, o fecho, a palavra do comentário e as piadas fogem dos últimos episódios?",
 }
-NOME = {"gemini": "Gemini", "api": "Claude", "cli": "Claude", "deepseek": "DeepSeek"}
-MODELO_REVISOR = {"gemini": "gemini-3.8-flash", "api": "claude-sonnet-5-5", "deepseek": "deepseek-chat"}
-ORDEM_REVISORES = ["gemini", "deepseek", "api"]
+NOME = {"gemini": "Gemini", "api": "Claude", "cli": "Claude", "deepseek": "DeepSeek", "grok": "Grok"}
+MODELO_REVISOR = {"gemini": "gemini-3.8-flash", "api": "claude-sonnet-5-5", "deepseek": "deepseek-chat", "grok": "grok-4.3"}
+ORDEM_REVISORES = ["gemini", "deepseek", "api", "grok"]
+MAX_REVISORES = 2
 
 
 def arquivo(eid: int) -> Path:
@@ -73,7 +74,7 @@ def revisor_para(provedor: str) -> str | None:
 def _tem_chave(prov: str) -> bool:
     if prov == "gemini":
         return bool(config.segredo("gemini_gratis") or config.segredo("gemini"))
-    return bool(config.segredo({"api": "anthropic"}.get(prov, prov)))
+    return bool(config.segredo({"api": "anthropic", "grok": "xai"}.get(prov, prov)))
 
 
 def revisores_para(provedor: str) -> list[str]:
@@ -82,7 +83,8 @@ def revisores_para(provedor: str) -> list[str]:
     if str(cfg.get("revisor", "auto")).lower() in ("nao", "não", "off", "false", "0"):
         return []
     autor = "api" if provedor == "cli" else provedor
-    return [p for p in ORDEM_REVISORES if p != autor and _tem_chave(p)]
+    # a mesa é quem escreveu + até 2 revisores (o Grok entra quando um dos outros não tem chave)
+    return [p for p in ORDEM_REVISORES if p != autor and _tem_chave(p)][:MAX_REVISORES]
 
 
 def montar_prompt(roteiro: dict[str, Any], tema: str, pilar: str, personagens: list[dict[str, Any]],
