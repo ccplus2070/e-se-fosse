@@ -675,28 +675,30 @@ function desenharReuniao(ate) {
   const placar = REUNIAO.tipo === 'sala'
     ? (!revendo && d.ideias?.length ? `<b>Ranking</b>${d.ideias.slice(0, 3).map((i, n) => `<div class="placar-linha"><span>#${n + 1} ${esc(i.titulo)}</span><b>${i.nota}</b></div>`).join('')}`
       : `<b>Ideias na mesa</b><div class="dica">${msgs.filter((m) => m.papel === 'brainstorm').reduce((t, m) => t + (m.ideias || []).length, 0)} até agora</div>`)
-    : ultNotas ? `<div class="placar-nota"><b>${notaGeral ?? '–'}</b><span>/10</span>${d.nota_minima ? `<span class="dica"> · mínimo ${d.nota_minima}</span>` : ''}</div>
-        ${CRITERIOS_NOTA.map((k) => { const v = Number(ultNotas.notas[k] ?? 0); return `<div class="placar-linha"><span>${k === 'satira' ? 'sátira' : k}</span>
-          <i class="placar-barra"><i style="width:${v * 10}%;background:${v >= 7 ? 'var(--verde)' : v >= 5 ? '#f59e0b' : '#ef4444'}"></i></i><b>${v}</b></div>`; }).join('')}
-        <div class="dica" style="margin-top:4px">nota de ${esc(ultNotas.quem)}</div>`
-      : '<b>Placar</b><div class="dica">a nota aparece quando o revisor falar</div>';
+    : ultNotas ? `<div class="placar-nota"><b>${notaGeral ?? '–'}</b><span>/10</span>${d.nota_minima ? `<span class="dica"> · mínimo ${d.nota_minima}</span>` : ''}
+          ${aoVivo ? '<span class="placar-vivo">● atualizando ao vivo</span>' : ''}
+          <span class="dica placar-quem">nota de ${esc(ultNotas.quem)} · tentativa ${Math.min(2, 1 + msgs.slice(0, msgs.indexOf(ultNotas)).filter((m) => m.reescrita).length)} de 2</span></div>
+        <div class="placar-criterios">${CRITERIOS_NOTA.map((k) => { const v = Number(ultNotas.notas[k] ?? 0); return `<div class="placar-linha"><span>${k === 'satira' ? 'sátira' : k}</span>
+          <i class="placar-barra"><i style="width:${v * 10}%;background:${v >= 8 ? 'var(--verde)' : v >= 5 ? '#f59e0b' : '#ef4444'}"></i></i><b>${v}</b></div>`; }).join('')}</div>`
+      : '<div class="placar-nota"><b>–</b><span>/10</span><span class="dica"> · a nota aparece quando o revisor falar</span></div>';
 
   // lugares em volta da mesa
-  const dentro = d.participantes.filter((p) => !saiu.has(p));
+  const dentro = d.participantes;
   const n = Math.max(dentro.length, 1);
   const lugares = dentro.map((p, k) => {
     const ang = (2 * Math.PI * k) / n - Math.PI / 2;
     const x = 50 + 34 * Math.cos(ang), y = 54 + 17 * Math.sin(ang);
+    if (saiu.has(p)) return `<div class="lugar vaga" style="left:${x}%;top:${y}%"><i class="cadeira-vaga">vaga</i></div>`;
     const est = p === pensando ? 'pensando' : p === falando ? 'falando' : 'ouvindo';
     return `<div class="lugar ${est}" style="left:${x}%;top:${y}%">
-      ${est === 'pensando' ? '<div class="sala-balao">pensando…</div>' : est === 'falando' ? '<div class="sala-balao">💬</div>' : ''}
+      ${est === 'pensando' ? `<div class="sala-balao">⏱ <b data-conta-ate="${Date.parse(d.vez?.ate || '') + (d.desvio || 0)}">…</b></div>` : est === 'falando' ? '<div class="sala-balao">💬</div>' : ''}
       ${rostoIA(p, est === 'pensando' ? 'pensando' : est, est === 'ouvindo' ? 58 : 74)}
       <b>${esc(p)}</b><span class="dica">${esc(papelNaMesa(p, msgs))}</span></div>`;
   }).join('');
   const foraHtml = [...saiu].filter((p) => d.participantes.includes(p)).map((p) => {
     const m = msgs.find((x) => x.papel === 'saiu' && x.quem === p) || d.mensagens.find((x) => x.papel === 'saiu' && x.quem === p);
-    return `<div class="lugar-fora" title="${esc(m?.texto || '')}">${rostoIA(p, 'fora', 48)}<b>${esc(p)}</b>
-      <span class="tag vermelha">saiu</span><span class="dica">${esc(motivoSaida(m?.texto))}</span></div>`;
+    return `<div class="lugar-fora" title="${esc(m?.texto || '')}">${rostoIA(p, 'fora', 40)}<span><b>${esc(p)}</b>
+      <span class="dica">saiu: ${esc(motivoSaida(m?.texto))}</span></span></div>`;
   }).join('');
 
   const legenda = fala ? `<div class="legenda" style="border-color:${COR_CONVIDADO[fala.quem] || 'var(--borda)'}">
@@ -705,10 +707,9 @@ function desenharReuniao(ate) {
     : `<div class="legenda"><span class="dica">${esc(ultima?.texto || 'A reunião ainda não começou.')}</span></div>`;
 
   $('#reuniao-sala').innerHTML = `
-    <div class="sala-fora"><div class="dica">Lado de fora</div>${foraHtml || '<span class="dica">ninguém</span>'}</div>
-    <div class="sala-porta ${aoVivo ? 'aberta' : ''}"></div>
+    <div class="placar">${placar}</div>
     <div class="sala-dentro">
-      <div class="placar">${placar}</div>
+      ${foraHtml ? `<div class="fora-canto">${foraHtml}</div>` : ''}
       ${ultima?.quem === 'Estúdio' ? `<div class="aviso-estudio">${esc(ultima.texto)}</div>` : ''}
       <div class="mesa-grande" aria-hidden="true"><i></i><i></i><i></i></div>
       ${lugares}

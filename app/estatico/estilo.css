@@ -709,3 +709,24 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
 .reuniao-sala .lugar.falando svg { filter:drop-shadow(0 0 4px #ffce32); }
 @media(max-width:700px){.reuniao-sala .sala-fora{flex-basis:65px}.reuniao-sala .lugar svg{width:38px;height:38px}.reuniao-sala .lugar .dica{display:none}}
 @media(prefers-reduced-motion:reduce){.reuniao-sala .lugar svg{animation:none}}
+
+/* Reunião (dez/2026): placar em cima, sem lousa, atualizando ao vivo; sala menor; quem saiu fica apagado no canto */
+.reuniao-sala { flex-direction: column; gap: 10px; padding: 10px; background: var(--superficie); }
+.reuniao-sala .placar { position: static; width: auto; background: #fff; color: #2b2118; border: 1px solid #e5d3b3; border-radius: 14px; padding: 10px 14px; font-size: 12px; }
+.reuniao-sala .placar .dica { color: #6b5640; }
+.reuniao-sala .placar-nota { display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; }
+.placar-vivo { color: #16a34a; font-weight: 700; animation: piscar-vivo 1.4s infinite; }
+@keyframes piscar-vivo { 50% { opacity: .45; } }
+.placar-quem { margin-left: auto; }
+.placar-criterios { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; margin-top: 6px; }
+.placar-criterios .placar-linha { margin: 0; }
+.placar-criterios .placar-linha span { flex: 0 1 auto; }
+.reuniao-sala .placar-barra { background: #efe4cf; height: 8px; }
+.reuniao-sala .sala-dentro { border-radius: 14px; flex: 1; min-height: 0; }
+.fora-canto { position: absolute; left: 12px; top: 10px; display: flex; flex-direction: column; gap: 6px; z-index: 2; }
+.fora-canto .lugar-fora { flex-direction: row; align-items: center; gap: 6px; text-align: left; opacity: .6; filter: grayscale(1); }
+.fora-canto .lugar-fora > span { display: flex; flex-direction: column; }
+.cadeira-vaga { display: grid; place-items: center; width: 54px; height: 54px; border: 3px dashed #b8a27a; border-radius: 50%; font-style: normal; font-size: 12px; color: #8a7556; background: #fff9eb99; }
+@media (max-width: 900px) { .placar-criterios { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (prefers-reduced-motion: reduce) { .placar-vivo { animation: none; } }
+.reuniao-sala .legenda { max-height: 22%; font-size: 13px; }
