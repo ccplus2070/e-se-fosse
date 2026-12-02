@@ -110,7 +110,11 @@ def conectar() -> Iterator[sqlite3.Connection]:
 
 # Esquema 4 (API do agente): eventos persistentes, idempotência, checkpoints
 # humanos, pedidos de publicação, métricas e a tabela trabalho usada de verdade.
-ESQUEMA_VERSAO = 10
+ESQUEMA_VERSAO = 11
+
+# Esquema 11: nível do personagem e o lugar a que ele pertence (o peixeiro é da
+# feira). "fixo" é o elenco do canal; os outros nascem das histórias.
+CATEGORIAS = ("fixo", "coadjuvante", "apoio", "figurante")
 
 ESQUEMA_8 = """
 CREATE TABLE IF NOT EXISTS movimento_arte (
@@ -240,6 +244,8 @@ _COLUNAS_EPISODIO = {
 _COLUNAS_PERSONAGEM = {
     "arte_tipo": "TEXT NOT NULL DEFAULT 'imagem'",
     "voz_edge": "TEXT NOT NULL DEFAULT ''",
+    "categoria": "TEXT NOT NULL DEFAULT 'fixo'",
+    "lugar": "TEXT NOT NULL DEFAULT ''",
 }
 
 
@@ -252,6 +258,9 @@ def _migrar(con: sqlite3.Connection) -> None:
             if coluna not in existentes:
                 con.execute(f"ALTER TABLE {tabela} ADD COLUMN {coluna} {tipo}")
     _preencher_serie_id(con)
+    # o Seu Tião nasceu de uma história (ep7) antes de existir categoria
+    con.execute("UPDATE personagem SET categoria = 'coadjuvante', lugar = 'escola' "
+                "WHERE nome = 'Seu Tião' AND categoria = 'fixo' AND lugar = ''")
     con.execute("INSERT INTO meta (chave, valor) VALUES ('esquema_banco', ?) "
                 "ON CONFLICT(chave) DO UPDATE SET valor = excluded.valor", (str(ESQUEMA_VERSAO),))
 
