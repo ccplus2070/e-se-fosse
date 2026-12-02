@@ -138,18 +138,30 @@ def _engajamento(p: dict[str, Any]) -> float:
 async def posts_do_perfil(cliente: Any, perfil: str, dias: int, agora: datetime | None = None) -> list[dict[str, Any]]:
     """Os posts recentes de um perfil pela FxTwitter (sem respostas). Perfil inexistente: ErroX."""
     desde = int(((agora or datetime.now().astimezone()) - timedelta(days=dias)).timestamp())
-    r = await cliente.get(FX.format(perfil=perfil), params={"count": 40, "since": desde})
-    if r.status_code == 204:
-        return []
-    try:
-        dados = r.json()
-    except ValueError:
-        dados = {}
-    if r.status_code >= 400 or dados.get("code") not in (200, None):
-        raise ErroX(f"@{perfil}: {dados.get('message') or 'não encontrado'} (FxTwitter {r.status_code})")
+    # A FxTwitter oscila: a mesma conta às vezes volta 404 e no pedido seguinte vem. Sem o "since"
+    # ela respondeu melhor; a data é filtrada aqui. Até 3 tentativas, com pausa curta.
+    import asyncio
+    dados: dict[str, Any] = {}
+    status = 0
+    for tentativa in range(3):
+        r = await cliente.get(FX.format(perfil=perfil), params={"count": 40})
+        status = r.status_code
+        try:
+            dados = r.json()
+        except ValueError:
+            dados = {}
+        if status < 400 and dados.get("code") in (200, None):
+            break
+        if tentativa < 2:
+            await asyncio.sleep(1.5 * (tentativa + 1))
+    else:
+        raise ErroX(f"@{perfil}: {dados.get('message') or 'não encontrado'} (FxTwitter {status})")
     saida = []
     for p in dados.get("results") or []:
         if not isinstance(p, dict) or p.get("type") != "status" or not str(p.get("text") or "").strip():
+            continue
+        quando = p.get("created_timestamp")
+        if isinstance(quando, (int, float)) and quando < desde:
             continue
         saida.append({"perfil": perfil, "link": p.get("url") or "", "texto": str(p["text"])[:600],
                       "likes": p.get("likes") or 0, "replies": p.get("replies") or 0,
