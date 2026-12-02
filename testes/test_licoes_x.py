@@ -61,8 +61,8 @@ def test_coletar_grava_sem_repetir_e_anota_gasto(monkeypatch):
 
     import httpx
     monkeypatch.setattr(httpx, "AsyncClient", Cliente)
-    r1 = asyncio.run(licoes_x.coletar())
-    r2 = asyncio.run(licoes_x.coletar())
+    r1 = asyncio.run(licoes_x.coletar(modo="ampla"))
+    r2 = asyncio.run(licoes_x.coletar(modo="ampla"))
     assert r1["novas"] == 2 and r2["novas"] == 0 and len(gastos) == 2 and gastos[0][0] == "xai"
 
 
@@ -76,3 +76,17 @@ def test_estados_limite_e_prompt():
     assert licoes_x.ids_em_teste() == ["0", "1", "2"]
     prompt = roteirista.montar_prompt("um tema", [{"nome": "Léo", "papel": "menino"}])
     assert "TÉCNICAS DE ENGAJAMENTO" in prompt and "T0" in prompt and "T4" not in prompt
+
+
+def test_pesquisa_ampla_nao_filtra_perfil_e_usa_termos():
+    p = licoes_x.montar_pedido([], 7, hoje=date(2026, 12, 2), lista_termos=["retenção em Shorts"])
+    tool = p["tools"][0]
+    assert "allowed_x_handles" not in tool and tool["type"] == "x_search"
+    assert "retenção em Shorts" in p["input"][0]["content"] and "X inteiro" in p["input"][0]["content"]
+
+
+def test_termos_salvos_e_modo_invalido(monkeypatch):
+    assert licoes_x.salvar_termos(["  a ", "a", "b"]) == ["a", "b"] and licoes_x.termos() == ["a", "b"]
+    monkeypatch.setattr(config, "segredo", lambda n: "k")
+    with pytest.raises(licoes_x.ErroX, match="Modo"):
+        asyncio.run(licoes_x.coletar(modo="tudo"))

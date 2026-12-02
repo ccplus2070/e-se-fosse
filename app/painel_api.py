@@ -616,7 +616,8 @@ async def quebrar_moldes() -> dict:
 
 
 class PerfisX(BaseModel):
-    perfis: list[str]
+    perfis: list[str] | None = None
+    termos: list[str] | None = None
 
 
 class EstadoLicao(BaseModel):
@@ -626,7 +627,7 @@ class EstadoLicao(BaseModel):
 @rota.get("/radar/licoes-x")
 def ver_licoes_x() -> dict:
     from .servicos import licoes_x
-    return {"licoes": licoes_x.listar(), "perfis": licoes_x.perfis(),
+    return {"licoes": licoes_x.listar(), "perfis": licoes_x.perfis(), "termos": licoes_x.termos(),
             "tem_chave": bool(config.segredo("xai")), "coleta": tarefas.estado("licoes-x"),
             "max_teste": licoes_x.MAX_EM_TESTE}
 
@@ -634,15 +635,23 @@ def ver_licoes_x() -> dict:
 @rota.put("/radar/licoes-x/perfis")
 def salvar_perfis_x(p: PerfisX) -> dict:
     from .servicos import licoes_x
-    return {"perfis": licoes_x.salvar_perfis(p.perfis)}
+    saida = {}
+    if p.perfis is not None:
+        saida["perfis"] = licoes_x.salvar_perfis(p.perfis)
+    if p.termos is not None:
+        saida["termos"] = licoes_x.salvar_termos(p.termos)
+    return saida
 
 
 @rota.post("/radar/licoes-x/coletar")
-async def coletar_licoes_x() -> dict:
+async def coletar_licoes_x(modo: str = "perfis") -> dict:
     from .servicos import licoes_x
-    if not config.segredo("xai"):
-        raise HTTPException(400, "Falta a chave da xAI. Guarde em Ajustes › Chaves (xAI / Grok).")
-    return tarefas.rodar("licoes-x", "Lições do X", lambda: licoes_x.coletar())
+    if modo == "ampla" and not config.segredo("xai"):
+        raise HTTPException(400, "A pesquisa ampla precisa da chave da xAI. Guarde em Ajustes › Chaves (xAI / Grok).")
+    if modo not in licoes_x.MODOS:
+        raise HTTPException(400, "Use modo=perfis ou modo=ampla.")
+    nome = "Lições do X (pesquisa ampla)" if modo == "ampla" else "Lições do X"
+    return tarefas.rodar("licoes-x", nome, lambda: licoes_x.coletar(modo=modo))
 
 
 @rota.post("/radar/licoes-x/{lid}")
