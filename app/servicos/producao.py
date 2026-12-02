@@ -46,6 +46,40 @@ def _elenco() -> list[dict]:
         return [dict(p) for p in con.execute("SELECT * FROM personagem").fetchall()]
 
 
+async def cadastrar_novos(novos: list[dict], personagens: list[dict],
+                          andar=None, avisar=None) -> list[dict]:
+    """Cadastra quem a história criou, com categoria e lugar. Figurante não
+    fala: fica sem voz. Acrescenta os registros em `personagens` e os devolve."""
+    existentes = {p["nome"] for p in personagens}
+    criados = []
+    for i, novo in enumerate(novos):
+        if novo["nome"] in existentes:
+            continue
+        with banco.conectar() as con:
+            cur = con.execute(
+                "INSERT INTO personagem (nome, papel, descricao, nunca_faz, bordoes, "
+                "prompt_arte, cor, criado_em, categoria, lugar) VALUES (?,?,?,?,?,?,?,?,?,?)",
+                (novo["nome"], novo.get("papel", ""), novo.get("descricao", ""),
+                 novo.get("nunca_faz", ""), novo.get("bordoes", ""), novo.get("prompt_arte", ""),
+                 "#8CC8FF", banco.agora(), novo.get("categoria") or "coadjuvante",
+                 novo.get("lugar") or ""))
+            reg = dict(con.execute("SELECT * FROM personagem WHERE id = ?",
+                                   (cur.lastrowid,)).fetchone())
+        personagens.append(reg)
+        existentes.add(reg["nome"])
+        criados.append(reg)
+        if reg["categoria"] != "figurante":
+            try:
+                await voz.escalar_personagem(reg)
+            except Exception as erro:      # segue (a voz nasce na etapa de vozes), mas avisa
+                if avisar:
+                    avisar(f"Voz de {reg['nome']} não ficou pronta agora ({str(erro)[:80]}); "
+                           "será criada na etapa de vozes.")
+        if andar:
+            andar((i + 1) / len(novos), reg["nome"])
+    return criados
+
+
 def _resumo_historia(titulo: str, dados: dict, tema: str = "") -> str:
     partes = [titulo]
     if tema and tema != titulo:
@@ -374,27 +408,11 @@ async def _produzir_episodio(t: Trabalho, episodio_id: int, *,
         fila.pular(t, "personagens", "nenhum personagem novo")
     else:
         fila.comecar(t, "personagens", f"{len(novos)} novo(s)")
-        for i, novo in enumerate(novos):
-            if novo["nome"] in por_nome:
-                continue
-            ts = banco.agora()
-            with banco.conectar() as con:
-                cur = con.execute(
-                    "INSERT INTO personagem (nome, papel, descricao, nunca_faz, bordoes, "
-                    "prompt_arte, cor, criado_em) VALUES (?,?,?,?,?,?,?,?)",
-                    (novo["nome"], novo["papel"], novo["descricao"], novo["nunca_faz"],
-                     novo["bordoes"], novo["prompt_arte"], "#8CC8FF", ts))
-                reg = dict(con.execute("SELECT * FROM personagem WHERE id = ?",
-                                       (cur.lastrowid,)).fetchone())
-            por_nome[novo["nome"]] = reg
-            personagens.append(reg)
-            try:
-                await voz.escalar_personagem(reg)
-            except Exception as erro:          # segue (a voz nasce na etapa de vozes), mas avisa no Monitor
-                from . import registro
-                registro.anotar(f"Voz de {novo['nome']} não ficou pronta agora ({str(erro)[:80]}); "
-                                "será criada na etapa de vozes.", "aviso", f"#{t.id}")
-            fila.andar(t, "personagens", (i + 1) / len(novos), f"criado {novo['nome']}")
+        from . import registro
+        await cadastrar_novos(novos, personagens,
+                              lambda fr, nome: fila.andar(t, "personagens", fr, f"criado {nome}"),
+                              lambda texto: registro.anotar(texto, "aviso", f"#{t.id}"))
+        por_nome = {p["nome"]: p for p in personagens}
         fila.terminar(t, "personagens", ", ".join(p["nome"] for p in novos))
 
     # ---------------------------------------------------------------- arte
@@ -461,6 +479,9 @@ async def _produzir_episodio(t: Trabalho, episodio_id: int, *,
         cen = await trava.em_thread(
             elenco_dinamico.preparar_cenarios, roteiro, episodio_id, None,
             lambda fr, txt: fila.andar(t, "cenarios", fr * 0.5, txt))
+        # gente ao fundo (figurantes em multidão): uma camada por lugar, desenhada uma vez
+        mult = await trava.em_thread(elenco_dinamico.preparar_multidoes, roteiro, episodio_id)
+        cen["erros"] += mult["erros"]
         # objetos na mão: desenha e vetoriza só o que a biblioteca ainda não tem
         fila.andar(t, "cenarios", 0.6, "objetos")
         obj = await trava.em_thread(elenco_dinamico.preparar_objetos, roteiro, episodio_id)

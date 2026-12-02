@@ -761,6 +761,91 @@ def _ator_vetorial(nome: str, i: int, t: float, bloco: dict, cena: dict,
             "escala": pos["escala"], "vetor": True}
 
 
+ALTURA_FIGURANTE = 0.6      # figurante ≈ 60% da altura do elenco: fica ao fundo
+
+
+def figurantes_da_cena(cena: dict, close: bool) -> list[dict]:
+    """Os figurantes desenhados como bonecos (grupo e criado). No close não há
+    ninguém ao fundo; a multidão é uma camada à parte."""
+    if close:
+        return []
+    return [i for i in cena.get("figurantes") or []
+            if isinstance(i, dict) and i.get("modo") in ("grupo", "criado")]
+
+
+def atores_figurantes(cena: dict, *, t: float, dentro: float, enquadramento: float,
+                      ocupados_x: list[float], episodio_id: int | None,
+                      close: bool = False) -> list[dict[str, Any]]:
+    """Atores dos figurantes da cena, para entrar ANTES do elenco na lista (o
+    compor_quadro desenha na ordem: quem vem antes fica atrás)."""
+    from .vetor import figurantes
+    semente = int(episodio_id or 0) * 100 + int(cena.get("id") or 0)
+    saida: list[dict[str, Any]] = []
+    k = 0
+    for item in figurantes_da_cena(cena, close):
+        if item["modo"] == "grupo":
+            nomes = [figurantes.nome(semente, k + j) for j in range(int(item.get("quantidade") or 1))]
+        else:
+            nomes = [item["nome"]]
+        lugares = figurantes.posicoes(item.get("acao", "parados"), len(nomes),
+                                      ocupados_x + [a["x_rel"] for a in saida], dentro)
+        for nome, lugar in zip(nomes, lugares):
+            ficha = figurantes.ficha(nome) or {}
+            porte = figurantes.PORTES.get(ficha.get("porte", "adulto"), 1.0)
+            altura_rel = enquadramento * ALTURA_FIGURANTE * porte * _FOLGA_VETOR
+            altura_px = max(128, min(1024, (int(1920 * altura_rel) // 48 + 1) * 48))
+            movimento, segundos = figurantes.movimento_em(k, t, item.get("acao", "parados"))
+            try:
+                if figurantes.eh_figurante(nome):
+                    imagem = figurantes.imagem(nome, movimento, segundos, altura_px)
+                else:          # figurante criado pela história: o boneco dele
+                    from .vetor import render as vetor_render
+                    imagem = vetor_render.imagem(nome, movimento, segundos, "neutro",
+                                                 altura=altura_px, _sem_smear=True)
+            except Exception:          # sem versão vetorial: fica de fora, a cena segue
+                k += 1
+                continue
+            if lugar.get("espelhar"):
+                imagem = imagem.transpose(Image.FLIP_LEFT_RIGHT)
+            caixa = imagem.getbbox() or (0, 0, imagem.width, imagem.height)
+            saida.append({"imagem": imagem, "altura_rel": altura_rel, "x_rel": lugar["x_rel"],
+                          "y_rel": lugar["y_rel"], "escala": lugar["escala"], "pode_sair": True,
+                          "caixa": (caixa[0] / imagem.width, caixa[1] / imagem.height,
+                                    caixa[2] / imagem.width, caixa[3] / imagem.height),
+                          "figurante": True})
+            k += 1
+    return saida
+
+
+_cache_multidao: dict[tuple, Image.Image | None] = {}
+
+
+def ator_multidao(caminho: Path, t: float, *, horizontal: bool) -> dict[str, Any] | None:
+    """A camada de multidão como ator: atrás de todos, balançando de leve (sobe e
+    desce em ~3 s). No vídeo deitado a faixa é repetida espelhada para cobrir a
+    largura. Sem o arquivo, None (a cena segue sem a camada)."""
+    chave = (str(caminho), horizontal)
+    if chave not in _cache_multidao:
+        if not Path(caminho).exists():
+            return None
+        img = Image.open(caminho).convert("RGBA")
+        if horizontal:
+            largo = Image.new("RGBA", (img.width * 2, img.height), (0, 0, 0, 0))
+            largo.alpha_composite(img, (0, 0))
+            largo.alpha_composite(img.transpose(Image.FLIP_LEFT_RIGHT), (img.width, 0))
+            img = largo
+        if len(_cache_multidao) > 16:
+            _cache_multidao.clear()
+        _cache_multidao[chave] = img
+    img = _cache_multidao[chave]
+    if img is None:
+        return None
+    # altura em que a faixa (16:9, ou 32:9 repetida) cobre a largura do quadro
+    return {"imagem": img, "altura_rel": 0.52 if horizontal else 0.34, "x_rel": 0.5,
+            "y_rel": 0.70 + 0.004 * math.sin(2 * math.pi * t / 3.0),
+            "pode_sair": True, "figurante": True}
+
+
 LOOP = 0.35          # segundos finais que emendam no primeiro quadro (loop do Short)
 RESPIRO_ENTRE_FALAS = 0.28   # respiro entre duas falas do mesmo personagem
 BATIDA_DE_REACAO = 0.6       # cara de quem vai falar, antes de abrir a boca (0,5–0,8 s)
@@ -1069,6 +1154,23 @@ def render_formato(roteiro: dict, linha: list[dict], personagens: dict[str, dict
                                    "altura_rel": tamanho, "x_rel": ator["x_rel"],
                                    "y_rel": ator["y_rel"] - altura * nivel + tamanho / 2,
                                    "pode_sair": True})
+
+        # gente ao fundo: entra ANTES do elenco (o compor_quadro desenha em ordem):
+        # multidão, depois os bonecos, depois o elenco
+        if cena.get("figurantes") and not fechar_no_falante:
+            ocupados_x = [a["x_rel"] for a in atores if a.get("etiqueta")]
+            fundo_gente = atores_figurantes(cena, t=t, dentro=dentro, enquadramento=enquadramento,
+                                            ocupados_x=ocupados_x, episodio_id=episodio_id)
+            from . import elenco_dinamico
+            for item in cena["figurantes"]:
+                if isinstance(item, dict) and item.get("modo") == "multidao":
+                    camada = ator_multidao(elenco_dinamico.caminho_multidao(
+                        cena.get("cenario") or "rua", cena.get("hora") or "dia",
+                        item.get("densidade") or "cheia"), t, horizontal=not f.vertical)
+                    if camada:
+                        fundo_gente.insert(0, camada)
+                    break
+            atores[0:0] = fundo_gente
 
         from .vetor import movimentos, objetos
         for item in objetos_cena:

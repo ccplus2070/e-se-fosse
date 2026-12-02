@@ -246,6 +246,9 @@ def personalizados() -> dict[str, dict[str, Any]]:
 
 def spec(nome: str) -> dict[str, Any] | None:
     """Ficha vetorial do personagem (personalizada vence a do elenco fixo)."""
+    from . import figurantes
+    if figurantes.eh_figurante(nome):
+        return figurantes.ficha(nome)
     feita = personalizados().get(nome)
     if feita:
         return {**feita, "origem": feita.get("origem", "vetorizado")}

@@ -22,6 +22,19 @@ from . import elenco_audio, marcas, pilares, serie
 CENARIOS_VALIDOS = ["sala-de-aula", "corredor-escola", "recreio", "rua", "casa", "quarto", "praca"]
 EMOCOES = ["neutro", "feliz", "panico", "surpresa", "triste", "bravo", "empolgado"]
 CAMERAS = ["close", "medio", "aberto"]
+
+# Elenco de apoio e figurantes. O fixo é o elenco do canal; coadjuvante e apoio
+# nascem das histórias e ficam guardados com o lugar (o peixeiro é da feira);
+# figurante não fala. Em cada cena o roteiro escolhe como pôr gente ao fundo.
+PROTAGONISTA = "Léo"
+CATEGORIAS_NOVAS = ("coadjuvante", "apoio", "figurante")
+MAX_NOVOS_FALANTES = 2
+MAX_FIGURANTES_CRIADOS = 2
+MODOS_FIGURANTE = ("grupo", "multidao", "criado")
+ACOES_FIGURANTE = ("parados", "fila", "passando", "plateia", "conversando")
+DENSIDADES_MULTIDAO = ("pouca", "cheia")
+MAX_GRUPO = 4
+MAX_FALANTES = {"short": 4, "longo": 6}
 # Diálogo de desenho: frases curtas, mas inteiras (até 10 palavras), que respondem
 # à fala anterior. O limite de 1 a 4 palavras virou frase solta sem sentido (ep 12,
 # 02/12/2026). Narrador lê o título em até 12; 14 é o teto da legenda na tela.
@@ -153,6 +166,10 @@ Responda SOMENTE com um JSON válido, sem comentário e sem texto fora do JSON:
      "personagens": [{"nome": "<nome>", "emocao": "<um de: %(emocoes)s>"}],
      "acoes": [{"personagem": "<nome>", "movimento": "andar", "inicio": 0.1,
                 "fim": 0.55, "dx": 0.25}],
+     "figurantes": [{"modo": "grupo|multidao|criado", "quantidade": 3,
+                     "acao": "parados|fila|passando|plateia|conversando",
+                     "densidade": "<só na multidao: pouca|cheia>",
+                     "nome": "<só no criado: o nome declarado em novos_personagens>"}],
      "objetos_cena": [{"objeto": "<id da biblioteca>", "inicio": 0.2, "fim": 0.8,
                        "x": 0.4, "y": 0.8, "x_final": 0.65, "y_final": 0.9}],
      "falas": [{"personagem": "<nome>", "texto": "fala curta",
@@ -184,7 +201,8 @@ Responda SOMENTE com um JSON válido, sem comentário e sem texto fora do JSON:
              "objeto": "<opcional: id de objeto da cena, quando for o foco>"}],
   "hashtags": ["#animação", "#escola", "#humor"],
   "novos_personagens": [
-    {"nome": "<nome novo>", "papel": "<papel curto>",
+    {"nome": "<nome novo>", "categoria": "coadjuvante|apoio|figurante",
+     "lugar": "<onde ele vive: feira, escola, padaria...>", "papel": "<papel curto>",
      "descricao": "<personalidade em uma frase>",
      "nunca_faz": "<limite do personagem>",
      "bordoes": "<fala típica>",
@@ -220,9 +238,31 @@ em cada fala. O desenho de cada fala junta os dois. Regras do "arte":
 - Nunca escreva o nome de um personagem nosso em "desenho" nem em "acao_visual":
   o desenhista entende "Tucano" como o pássaro tucano.
 
-Se a história precisar de alguém que NÃO está no elenco, declare em "novos_personagens"
-(no máximo 2 por episódio) e use o nome normalmente nas cenas. O painel cadastra,
-desenha, vetoriza no traço do canal e dá voz automaticamente. Se não precisar, deixe a lista vazia.
+QUEM ESTÁ NA HISTÓRIA: o lugar e o enredo decidem quem aparece. Se o Léo vai comprar peixe,
+aparece o peixeiro; se ele conversa com uma senhora na fila, ela entra; e a fila tem gente.
+Não ponha um personagem fixo num papel que pede outra pessoa (vendedor, motorista, cliente,
+avó, porteiro): crie essa pessoa em "novos_personagens" com a "categoria":
+- "coadjuvante": a história precisa dele para andar (o peixeiro). Tem falas e voz.
+- "apoio": participação pequena que o enredo usa (a senhora da fila). Uma ou duas falas.
+- "figurante": não fala; só aparece (o cliente que leva o último peixe).
+No máximo 2 coadjuvante/apoio e 2 figurantes por episódio. Diga o "lugar" de cada um: quem
+já existe num lugar volta quando a história voltar lá. O painel cadastra, desenha, vetoriza
+no traço do canal e dá voz automaticamente. Se não precisar, deixe a lista vazia.
+
+FIGURANTES (gente ao fundo, sem falas, mexendo um pouco): em cada cena, "figurantes" diz
+como o lugar fica vivo. Escolha o modo:
+- "grupo": poucas pessoas perto (fila, balcão, sala de espera, ônibus). "quantidade" 1 a 4.
+  É o padrão.
+- "multidao": muita gente ao longe (feira cheia, arquibancada, pátio no recreio, show).
+  "densidade" pouca ou cheia.
+- "criado": um figurante com cara própria que importa para a piada (declarado em
+  novos_personagens com categoria figurante). Use o "nome" dele.
+"acao" é parados, fila, passando, plateia ou conversando. Pode combinar modos na mesma cena.
+Lugar vazio de verdade (quarto, banheiro) não tem figurantes: omita a lista. Em cena de
+close os figurantes não aparecem.
+
+FALAS: o Léo é o protagonista e fala em todo episódio. No máximo 4 personagens falam num
+Short (6 no vídeo longo), fora o Narrador.
 
 Se a história se passa num LUGAR que não está na lista de cenários, declare em
 "novos_cenarios" (no máximo 2 por episódio) e use o id dele no "cenario" das cenas. O estúdio
@@ -264,6 +304,82 @@ REGRAS DA SÁTIRA (obrigatórias, para não tomar bloqueio de direitos autorais)
 - Exemplo bom: "E se a sala de aula virasse um filme de zumbi?" com a Dona Sônia
   trancando a porta com carteira. Exemplo ruim: citar o nome de uma série de zumbi.
 """
+
+
+def bloco_elenco(personagens: list[dict[str, Any]]) -> str:
+    """O elenco em três blocos: fixo, apoio já criado (com o lugar) e como criar."""
+    fixos = [p for p in personagens if (p.get("categoria") or "fixo") == "fixo"]
+    apoio = [p for p in personagens if p.get("categoria") in ("coadjuvante", "apoio")]
+    figurantes = [p for p in personagens if p.get("categoria") == "figurante"]
+    partes = [f"ELENCO FIXO (o {PROTAGONISTA} é o protagonista):\n{_ficha_elenco(fixos)}"]
+    if apoio:
+        linhas = [f"- {p['nome']} ({p.get('lugar') or 'qualquer lugar'}): {p.get('papel', '')}. "
+                  f"{p.get('descricao', '')}" for p in apoio]
+        partes.append("ELENCO DE APOIO JÁ CRIADO (se a história voltar a esse lugar, prefira "
+                      "quem já existe):\n" + "\n".join(linhas))
+    if figurantes:
+        partes.append("FIGURANTES JÁ CRIADOS (não falam): " + ", ".join(
+            f"{p['nome']} ({p.get('lugar') or 'qualquer lugar'})" for p in figurantes))
+    partes.append("Quem não está aqui e a história pede: crie em novos_personagens "
+                  "(coadjuvante, apoio ou figurante).")
+    return "\n\n".join(partes)
+
+
+def figurantes_do_roteiro(roteiro: dict, personagens: list[dict[str, Any]] | None = None) -> set[str]:
+    """Nomes que não falam: figurantes já cadastrados e os que a história criou."""
+    nomes = {p["nome"] for p in (personagens or []) if p.get("categoria") == "figurante"}
+    nomes |= {p["nome"] for p in roteiro.get("novos_personagens") or []
+              if isinstance(p, dict) and p.get("categoria") == "figurante"}
+    return nomes
+
+
+def _normalizar_figurantes(cena: dict, figurantes: set[str], avisos: list[str]) -> None:
+    """Deixa cena["figurantes"] só com itens válidos (descarta o resto com aviso)."""
+    itens = cena.get("figurantes")
+    # figurante listado entre os personagens da cena vai para o fundo (sem etiqueta)
+    no_fundo = [p for p in cena.get("personagens", [])
+                if (p.get("nome") if isinstance(p, dict) else p) in figurantes]
+    if no_fundo:
+        cena["personagens"] = [p for p in cena["personagens"] if p not in no_fundo]
+        itens = list(itens) if isinstance(itens, list) else ([itens] if itens else [])
+        ja = {i.get("nome") for i in itens if isinstance(i, dict)}
+        for p in no_fundo:
+            nome = p.get("nome") if isinstance(p, dict) else p
+            if nome not in ja:
+                itens.append({"modo": "criado", "nome": nome, "acao": "parados"})
+    if itens is None:
+        return
+    if not isinstance(itens, list):
+        itens = [itens]
+    limpos = []
+    for item in itens:
+        modo = str(item.get("modo") or "").strip().lower() if isinstance(item, dict) else ""
+        if modo not in MODOS_FIGURANTE:
+            avisos.append(f"cena {cena['id']}: figurante inválido descartado")
+            continue
+        acao = str(item.get("acao") or "parados").strip().lower()
+        limpo: dict[str, Any] = {"modo": modo}
+        if modo == "grupo":
+            try:
+                quantidade = int(item.get("quantidade") or 2)
+            except (TypeError, ValueError):
+                quantidade = 2
+            limpo["quantidade"] = max(1, min(MAX_GRUPO, quantidade))
+        elif modo == "multidao":
+            densidade = str(item.get("densidade") or "cheia").strip().lower()
+            limpo["densidade"] = densidade if densidade in DENSIDADES_MULTIDAO else "cheia"
+        else:
+            nome = str(item.get("nome") or "").strip()
+            if nome not in figurantes:
+                avisos.append(f"cena {cena['id']}: figurante criado '{nome}' não declarado, tirado")
+                continue
+            limpo["nome"] = nome
+        limpo["acao"] = acao if acao in ACOES_FIGURANTE else "parados"
+        limpos.append(limpo)
+    if limpos:
+        cena["figurantes"] = limpos
+    else:
+        cena.pop("figurantes", None)
 
 
 def _ficha_elenco(personagens: list[dict[str, Any]]) -> str:
@@ -349,7 +465,7 @@ def montar_prompt(tema: str, personagens: list[dict[str, Any]], *,
     return (
         f"Você é o roteirista do canal de desenho animado \"E Se Fosse?\".\n\n"
         f"{REGRAS}\n{extra}\n"
-        f"ELENCO DISPONÍVEL (use só estes nomes):\n{_ficha_elenco(personagens)}\n"
+        f"{bloco_elenco(personagens)}\n"
         f"{historico}\n{ORIGINALIDADE}\n\n"
         f"PILAR: {pilar}\n{orientacao}\nTEMA: {pedido}\n\n{forma}\n\n"
         + (_bloco_serie(novelinha) + "\n" if novelinha else "")
@@ -731,8 +847,17 @@ def limpar_insertos(cena: dict) -> list[dict]:
     return saida
 
 
-def conferir(roteiro: dict, nomes_validos: set[str]) -> dict[str, Any]:
-    """Confere e conserta o que dá. Devolve o relatório."""
+def conferir(roteiro: dict, nomes_validos: set[str],
+             figurantes: set[str] | frozenset[str] = frozenset(),
+             exigir_elenco: bool = False) -> dict[str, Any]:
+    """Confere e conserta o que dá. Devolve o relatório.
+
+    `figurantes`: nomes que não falam (a fala deles sai, com aviso).
+    `exigir_elenco`: o Léo falando e o limite de quem fala viram erro (roteiro
+    que a IA escreve agora); sem ele são só avisos (roteiros antigos à mão)."""
+    # os figurantes que a própria história declarou valem mesmo sem a lista
+    # (roteiro salvo pela API do agente ou pelo painel)
+    figurantes = set(figurantes) | figurantes_do_roteiro(roteiro)
     avisos: list[str] = []
     erros: list[str] = []
     for cena in roteiro.get("cenas") or []:
@@ -810,6 +935,10 @@ def conferir(roteiro: dict, nomes_validos: set[str]) -> dict[str, Any]:
         falas = []
         for fala in cena.get("falas", []):
             nome = fala.get("personagem")
+            if nome in figurantes:
+                avisos.append(f"cena {cena['id']}: fala do figurante '{nome}' removida "
+                              "(figurante não fala)")
+                continue
             if nome not in nomes_validos:
                 avisos.append(f"cena {cena['id']}: fala de '{nome}' removida")
                 continue
@@ -871,6 +1000,21 @@ def conferir(roteiro: dict, nomes_validos: set[str]) -> dict[str, Any]:
     if sem_acao:
         avisos.append(f"{sem_acao} fala(s) sem acao_visual: o diretor vai deduzir")
 
+    # figurantes da cena e quem fala: o Léo sempre, e não gente demais
+    falantes: set[str] = set()
+    for cena in roteiro["cenas"]:
+        _normalizar_figurantes(cena, set(figurantes), avisos)
+        falantes |= {f["personagem"] for f in cena.get("falas", [])
+                     if str(f["personagem"]).lower() != "narrador"}
+    cobrar = erros if exigir_elenco else avisos
+    if PROTAGONISTA in nomes_validos and PROTAGONISTA not in figurantes \
+            and PROTAGONISTA not in falantes:
+        cobrar.append(f"o {PROTAGONISTA} é o protagonista e não fala no episódio: dê falas a ele")
+    tipo = "longo" if len(roteiro["cenas"]) > 5 else "short"
+    if len(falantes) > MAX_FALANTES[tipo]:
+        cobrar.append(f"{len(falantes)} personagens falando ({', '.join(sorted(falantes))}); "
+                     f"no máximo {MAX_FALANTES[tipo]} no {tipo}: os outros podem ser figurantes")
+
     total = falas_personagem + falas_narrador
     minimo = float(config.carregar()["roteiro"].get("min_falas_personagem", 0.6))
     if total and falas_personagem / total < minimo:
@@ -924,12 +1068,28 @@ def conferir(roteiro: dict, nomes_validos: set[str]) -> dict[str, Any]:
 def novos_personagens(roteiro: dict, existentes: set[str]) -> list[dict[str, Any]]:
     """Personagens que a história inventou e o painel precisa cadastrar."""
     saida = []
-    for p in (roteiro.get("novos_personagens") or [])[:2]:
-        nome = str(p.get("nome", "")).strip()
-        if not nome or nome in existentes:
+    falantes = figurantes = 0
+    for p in roteiro.get("novos_personagens") or []:
+        if not isinstance(p, dict):
             continue
+        nome = str(p.get("nome", "")).strip()
+        if not nome or nome in existentes or nome in {s["nome"] for s in saida}:
+            continue
+        categoria = str(p.get("categoria") or "").strip().lower()
+        if categoria not in CATEGORIAS_NOVAS:
+            categoria = "coadjuvante"
+        if categoria == "figurante":
+            if figurantes >= MAX_FIGURANTES_CRIADOS:
+                continue
+            figurantes += 1
+        else:
+            if falantes >= MAX_NOVOS_FALANTES:
+                continue
+            falantes += 1
         saida.append({
             "nome": nome,
+            "categoria": categoria,
+            "lugar": " ".join(str(p.get("lugar") or "").split())[:40],
             "papel": str(p.get("papel", ""))[:80],
             "descricao": str(p.get("descricao", ""))[:400],
             "nunca_faz": str(p.get("nunca_faz", ""))[:200],
@@ -1034,7 +1194,8 @@ async def escrever(tema: str, personagens: list[dict[str, Any]], *, pilar: str =
                            serie_numero=int(novelinha["numero"]),
                            serie_id=novelinha["plano"].get("serie_id", ""),
                            serie_total=len(novelinha["plano"]["episodios"]))
-        rel = conferir(roteiro, nomes | {p["nome"] for p in inventados})
+        rel = conferir(roteiro, nomes | {p["nome"] for p in inventados},
+                       figurantes_do_roteiro(roteiro, personagens), exigir_elenco=True)
         if novelinha and not serie.memoria_valida(roteiro.get("continuidade")):
             rel["ok"] = False
             rel["erros"].append("Informe continuidade com sabem por personagem e lista de pendencias.")
@@ -1271,7 +1432,7 @@ async def planejar_serie(tema: str, personagens: list[dict[str, Any]], *, pilar:
         f"Vai nascer uma NOVELINHA de {episodios} episódios curtos (Shorts de 40 a 55 s), "
         f"pilar {pilar}. Cada episódio fecha a própria piada, mas termina na pergunta que só "
         f"o seguinte responde: é isso que faz quem assistiu voltar amanhã.\n\n"
-        f"{REGRAS}\n\nELENCO DISPONÍVEL (use só estes nomes):\n{_ficha_elenco(personagens)}\n\n"
+        f"{REGRAS}\n\n{bloco_elenco(personagens)}\n\n"
         f"{orientacao}\n{ORIGINALIDADE}\nTEMA: {pedido}\n\n"
         "REGRAS DA NOVELINHA\n"
         "- A série tem uma premissa que cabe em uma frase e um lugar que cresce a cada dia.\n"
