@@ -546,6 +546,19 @@ async function atualizarMesa() {
 // =========================================================================
 
 const ACOES = {};
+ACOES['cc-produzir'] = (b) => ocupado(b, () => produzirEpisodio(GAVETA.id, {
+  rascunho: $('#cc-rascunho')?.checked !== false, estilo: GAVETA.dados?.estilo || '2d',
+}), 'enviando…');
+// estilo marcado no cartão "Começar o vídeo" fica gravado no episódio na hora
+document.addEventListener('click', async (e) => {
+  const bt = e.target.closest('[data-seg="cc-estilo"] button');
+  if (!bt || !GAVETA.id) return;
+  $$('[data-seg="cc-estilo"] button').forEach((x) => x.setAttribute('aria-pressed', String(x === bt)));
+  const v = bt.dataset.valor;
+  const dica = $('#cc-estilo-dica');
+  if (dica) dica.textContent = v === '2-5d' ? 'Câmera 3D voando pelo cenário (renderiza no PC).' : v === 'ambos' ? 'As duas versões com o mesmo áudio; você escolhe qual publica.' : 'O desenho de sempre.';
+  try { GAVETA.dados = await api(`/episodios/${GAVETA.id}`, { metodo: 'PATCH', corpo: { estilo: v } }); } catch (erro) { avisar(erro.message, 'erro'); }
+});
 ACOES['pc-modo'] = async (b) => {
   const r = await ocupado(b, () => api('/pc/controle', { metodo: 'PATCH', corpo: { modo: b.dataset.modo, horas: 1 } }), '…');
   if (r) { avisar(b.dataset.modo === 'desligado' ? 'O PC desliga o Docker em até 1 minuto.' : b.dataset.modo === 'ligado' ? 'O PC liga tudo em até 1 minuto (por 1 hora).' : 'Docker do PC no automático.', 'bom'); await recarregarPC(); }
@@ -1224,12 +1237,41 @@ function proximoPasso(d) {
   if (d.youtube_id || d.publicados.length) return alerta('bom', 'check', `<b>Publicado.</b> ${d.publicados.map((p) => `<a href="${esc(p.url)}" target="_blank" rel="noopener">${esc(p.formato)} (${esc(p.privacidade)})</a>`).join(' · ')}`);
   if (d.arquivos.length) return alerta('bom', 'check', `<b>Pronto.</b> Confira o vídeo e publique quando quiser.
     <div class="acoes" style="margin-top:10px"><button class="btn p primario" data-acao="ir-aba" data-aba="publicar">${ic('youtube', 'p')}Ver e publicar</button></div>`);
-  if (d.roteiro) return alerta('info', 'claquete', `<b>Próximo passo: revisar a direção.</b> Veja a ação de cada fala, corrija o que quiser e mande produzir.
-    <div class="acoes" style="margin-top:10px"><button class="btn p primario" data-acao="ir-aba" data-aba="direcao">Abrir direção</button>
-    <button class="btn p" data-acao="ir-aba" data-aba="producao">Produzir sem revisar</button></div>`);
-  return alerta('info', 'livro', `<b>Próximo passo: escrever o roteiro.</b> A IA escreve as cenas e você revisa antes de gastar com desenho.
-    <div class="acoes" style="margin-top:10px"><button class="btn p primario" data-acao="escrever-roteiro">${ic('varinha', 'p')}Escrever roteiro</button>
-    <button class="btn p" data-acao="ir-aba" data-aba="producao">Produzir direto</button></div>`);
+  return cartaoComecar(d);
+}
+
+// "Começar o vídeo": roteiro (o estado de verdade), estilo e produzir, num cartão só.
+function cartaoComecar(d) {
+  const revisado = d.roteiro_origem === 'revisado';
+  const escrevendo = d.roteiro_tarefa?.estado === 'rodando';
+  const linhaRoteiro = escrevendo
+    ? `<span class="tag amarela"><span class="ponto"></span> a IA está escrevendo</span>
+       <button class="btn p" data-acao="mesa-abrir" data-eid="${d.id}">${ic('conversa', 'p')}Acompanhar a mesa</button>`
+    : revisado
+      ? `<span class="tag verde">pronto para produzir</span>
+         <button class="btn p" data-acao="ir-aba" data-aba="roteiro">Ver roteiro</button>
+         <button class="btn p" data-acao="escrever-roteiro">${ic('girar', 'p')}Refazer</button>`
+      : d.roteiro
+        ? `<span class="tag">o último roteiro já foi usado num vídeo</span>
+           <button class="btn p primario" data-acao="escrever-roteiro">${ic('varinha', 'p')}Escrever um novo</button>
+           <span class="dica">ou produza direto: a produção escreve um novo sem você revisar.</span>`
+        : `<span class="tag amarela">ainda não escrito</span>
+           <button class="btn p primario" data-acao="escrever-roteiro">${ic('varinha', 'p')}Escrever roteiro</button>
+           <span class="dica">ou produza direto: a produção escreve sem você revisar.</span>`;
+  const estilo = d.estilo || '2d';
+  const passo = (n, titulo, conteudo) => `<div style="display:flex;gap:12px;align-items:flex-start;padding:10px 0;border-top:1px solid var(--borda)">
+      <span class="tag" style="flex:none;width:26px;text-align:center">${n}</span>
+      <div style="flex:1;min-width:0"><b>${titulo}</b><div class="acoes" style="justify-content:flex-start;margin-top:6px">${conteudo}</div></div></div>`;
+  return `<section class="cartao destaque" style="margin-bottom:16px">
+    <h2 style="margin-bottom:4px">Começar o vídeo</h2>
+    <p class="dica" style="margin:0 0 6px">Três passos: o roteiro, o estilo e produzir.</p>
+    ${passo(1, 'Roteiro', linhaRoteiro)}
+    ${passo(2, 'Estilo do vídeo', `${segmentos('cc-estilo', ESTILOS, estilo)}
+      <span class="dica" id="cc-estilo-dica">${estilo === '2-5d' ? 'Câmera 3D voando pelo cenário (renderiza no PC).' : estilo === 'ambos' ? 'As duas versões com o mesmo áudio; você escolhe qual publica.' : 'O desenho de sempre.'}</span>`)}
+    ${passo(3, 'Produzir', `${interruptor('cc-rascunho', 'Rascunho (720p, mais rápido)', true)}
+      <button class="btn primario" data-acao="cc-produzir" ${escrevendo ? 'disabled' : ''}>${ic('play', 'p')}Produzir vídeo</button>
+      ${revisado ? '<button class="btn p" data-acao="ir-aba" data-aba="direcao">Ajustar a direção antes</button>' : ''}`)}
+  </section>`;
 }
 
 const NOME_ETAPA = { roteiro: 'Roteiro', arte: 'Desenhos', previa: 'Prévia (rascunho assistido)', publicacao: 'Publicação' };
