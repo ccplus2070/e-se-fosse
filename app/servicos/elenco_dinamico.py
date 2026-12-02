@@ -12,6 +12,7 @@ Nada aqui apaga: só cria o que falta.
 """
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any, Callable
 
 from .. import banco, config
@@ -46,6 +47,42 @@ def preparar_cenarios(roteiro: dict[str, Any], episodio_id: int | None = None,
         if progresso:
             progresso((i + 1) / max(1, len(faltam)), f"{id_} ({hora})")
     return {"novos": criados, "desenhados": feitos, "erros": erros}
+
+
+def caminho_multidao(cenario: str, hora: str, densidade: str) -> Path:
+    """Camada de multidão de um lugar e hora, ao lado dos cenários da biblioteca."""
+    return config.CENARIOS / f"{cenario}-{hora}-multidao-{densidade}.png"
+
+
+def multidoes_do_roteiro(roteiro: dict[str, Any]) -> list[tuple[str, str, str]]:
+    """(cenário, hora, densidade) que as cenas pedem com figurantes em multidão."""
+    usados = []
+    for cena in roteiro.get("cenas", []):
+        for item in cena.get("figurantes") or []:
+            if isinstance(item, dict) and item.get("modo") == "multidao":
+                chave = (cena.get("cenario") or "rua", cena.get("hora") or "dia",
+                         item.get("densidade") or "cheia")
+                if chave not in usados:
+                    usados.append(chave)
+    return usados
+
+
+def preparar_multidoes(roteiro: dict[str, Any], episodio_id: int | None = None,
+                       desenhar: Callable[..., Any] | None = None) -> dict[str, Any]:
+    """Desenha uma vez a camada de multidão de cada lugar que o episódio pede.
+    Se falhar, a cena segue sem a camada (o erro vai no resumo)."""
+    desenhar = desenhar or imagem_ia.desenhar_multidao
+    feitos, erros = [], []
+    for cenario, hora, densidade in multidoes_do_roteiro(roteiro):
+        destino = caminho_multidao(cenario, hora, densidade)
+        if destino.exists():
+            continue
+        try:
+            desenhar(cenario, hora, densidade, destino)
+            feitos.append(f"{cenario}-{hora}-{densidade}")
+        except Exception as erro:            # ComfyUI fora, teto do Gemini: sem a camada
+            erros.append(f"multidão {cenario}-{hora}: {str(erro)[:80]}")
+    return {"desenhados": feitos, "erros": erros}
 
 
 def preparar_objetos(roteiro: dict[str, Any], episodio_id: int | None = None,

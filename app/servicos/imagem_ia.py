@@ -577,6 +577,32 @@ def _tem_gente(img: Image.Image) -> bool:
         return False
 
 
+DENSIDADE_MULTIDAO = {"pouca": "a small scattered group of 6 to 8 people",
+                      "cheia": "a packed crowd of 15 to 20 people, shoulder to shoulder"}
+
+
+def desenhar_multidao(cenario: str, hora: str, densidade: str, destino: Path) -> Path:
+    """Camada de gente ao fundo (sem o lugar), com fundo transparente.
+
+    É o inverso do cenário: só as pessoas, pequenas, de costas e de lado, no
+    traço do canal. O branco das bordas sai (tirar_fundo). ComfyUI primeiro; o
+    Gemini de reserva passa pelo teto diário dentro do _gerar."""
+    prompt = (
+        f"{ESTILO} ONLY PEOPLE, no place, no objects, no floor: "
+        f"{DENSIDADE_MULTIDAO.get(densidade, DENSIDADE_MULTIDAO['cheia'])} standing in a "
+        f"horizontal band, seen from behind and from the side, as background extras at "
+        f"{_descricao_cenario(cenario)}. {HORAS.get(hora, HORAS['dia'])} lighting.\n"
+        "- Plain PURE WHITE background, nothing else behind them.\n"
+        "- Muted, soft colors; simple faces with no detail; nobody looks at the camera.\n"
+        "- Everybody's feet on the same line near the bottom; nobody is cut by the bottom edge.\n"
+        "- Ordinary Brazilian people of different ages, sizes and skin tones; plain clothes,"
+        " no logos, no text.")
+    img = tirar_fundo(_gerar([prompt], proporcao="16:9"))
+    destino.parent.mkdir(parents=True, exist_ok=True)
+    img.save(destino)
+    return destino
+
+
 def testar(gerar_imagem: bool = False) -> dict[str, Any]:
     """Diz se a geração de imagem está liberada.
 

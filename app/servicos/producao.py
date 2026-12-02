@@ -479,6 +479,9 @@ async def _produzir_episodio(t: Trabalho, episodio_id: int, *,
         cen = await trava.em_thread(
             elenco_dinamico.preparar_cenarios, roteiro, episodio_id, None,
             lambda fr, txt: fila.andar(t, "cenarios", fr * 0.5, txt))
+        # gente ao fundo (figurantes em multidão): uma camada por lugar, desenhada uma vez
+        mult = await asyncio.to_thread(elenco_dinamico.preparar_multidoes, roteiro, episodio_id)
+        cen["erros"] += mult["erros"]
         # objetos na mão: desenha e vetoriza só o que a biblioteca ainda não tem
         fila.andar(t, "cenarios", 0.6, "objetos")
         obj = await trava.em_thread(elenco_dinamico.preparar_objetos, roteiro, episodio_id)

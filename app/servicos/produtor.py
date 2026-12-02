@@ -817,6 +817,35 @@ def atores_figurantes(cena: dict, *, t: float, dentro: float, enquadramento: flo
     return saida
 
 
+_cache_multidao: dict[tuple, Image.Image | None] = {}
+
+
+def ator_multidao(caminho: Path, t: float, *, horizontal: bool) -> dict[str, Any] | None:
+    """A camada de multidão como ator: atrás de todos, balançando de leve (sobe e
+    desce em ~3 s). No vídeo deitado a faixa é repetida espelhada para cobrir a
+    largura. Sem o arquivo, None (a cena segue sem a camada)."""
+    chave = (str(caminho), horizontal)
+    if chave not in _cache_multidao:
+        if not Path(caminho).exists():
+            return None
+        img = Image.open(caminho).convert("RGBA")
+        if horizontal:
+            largo = Image.new("RGBA", (img.width * 2, img.height), (0, 0, 0, 0))
+            largo.alpha_composite(img, (0, 0))
+            largo.alpha_composite(img.transpose(Image.FLIP_LEFT_RIGHT), (img.width, 0))
+            img = largo
+        if len(_cache_multidao) > 16:
+            _cache_multidao.clear()
+        _cache_multidao[chave] = img
+    img = _cache_multidao[chave]
+    if img is None:
+        return None
+    # altura em que a faixa (16:9, ou 32:9 repetida) cobre a largura do quadro
+    return {"imagem": img, "altura_rel": 0.52 if horizontal else 0.34, "x_rel": 0.5,
+            "y_rel": 0.70 + 0.004 * math.sin(2 * math.pi * t / 3.0),
+            "pode_sair": True, "figurante": True}
+
+
 LOOP = 0.35          # segundos finais que emendam no primeiro quadro (loop do Short)
 RESPIRO_ENTRE_FALAS = 0.28   # respiro entre duas falas do mesmo personagem
 BATIDA_DE_REACAO = 0.6       # cara de quem vai falar, antes de abrir a boca (0,5–0,8 s)
@@ -1126,12 +1155,22 @@ def render_formato(roteiro: dict, linha: list[dict], personagens: dict[str, dict
                                    "y_rel": ator["y_rel"] - altura * nivel + tamanho / 2,
                                    "pode_sair": True})
 
-        # gente ao fundo: entra ANTES do elenco (o compor_quadro desenha em ordem)
-        if cena.get("figurantes"):
+        # gente ao fundo: entra ANTES do elenco (o compor_quadro desenha em ordem):
+        # multidão, depois os bonecos, depois o elenco
+        if cena.get("figurantes") and not fechar_no_falante:
             ocupados_x = [a["x_rel"] for a in atores if a.get("etiqueta")]
-            atores[0:0] = atores_figurantes(cena, t=t, dentro=dentro, enquadramento=enquadramento,
-                                            ocupados_x=ocupados_x, episodio_id=episodio_id,
-                                            close=fechar_no_falante)
+            fundo_gente = atores_figurantes(cena, t=t, dentro=dentro, enquadramento=enquadramento,
+                                            ocupados_x=ocupados_x, episodio_id=episodio_id)
+            from . import elenco_dinamico
+            for item in cena["figurantes"]:
+                if isinstance(item, dict) and item.get("modo") == "multidao":
+                    camada = ator_multidao(elenco_dinamico.caminho_multidao(
+                        cena.get("cenario") or "rua", cena.get("hora") or "dia",
+                        item.get("densidade") or "cheia"), t, horizontal=not f.vertical)
+                    if camada:
+                        fundo_gente.insert(0, camada)
+                    break
+            atores[0:0] = fundo_gente
 
         from .vetor import movimentos, objetos
         for item in objetos_cena:
