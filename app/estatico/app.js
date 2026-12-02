@@ -1308,9 +1308,33 @@ ACOES['cp-decidir'] = async (b) => {
   if (r) { avisar(`${NOME_ETAPA[r.etapa] || r.etapa}: ${r.estado}.`, aprovar ? 'bom' : ''); carregarAprovacoes(GAVETA.id); }
 };
 
+// Topo do Resumo: a capa do feed (9:16) e a capa do YouTube (16:9), quando o episódio já tem vídeo.
+function capaDoResumo(d) {
+  const arq = (nome) => (d.arquivos || []).find((a) => a.nome === nome);
+  const q0 = arq('quadro0.png'), capa = arq('capa_a.png'), short = arq('short.mp4');
+  if (!q0 && !capa) return '';
+  const NOME_V = { '2d': '2D', '2-5d': '2,5D' };
+  return `<section class="cartao" style="display:flex;gap:16px;align-items:center;flex-wrap:wrap;margin-bottom:16px">
+    ${q0 ? `<a href="${esc(q0.url)}" target="_blank" rel="noopener" title="Capa no feed (Short)"><img src="${esc(q0.url)}" alt="Capa do Short"
+      style="height:180px;aspect-ratio:9/16;object-fit:cover;border-radius:12px;border:1px solid var(--borda);display:block"></a>` : ''}
+    ${capa ? `<a href="${esc(capa.url)}" target="_blank" rel="noopener" title="Capa do YouTube"><img src="${esc(capa.url)}" alt="Capa do YouTube"
+      style="height:180px;aspect-ratio:16/9;object-fit:cover;border-radius:12px;border:1px solid var(--borda);display:block"></a>` : ''}
+    <div style="flex:1;min-width:200px">
+      <h2 style="margin:0 0 6px">${esc(d.titulo)}</h2>
+      <div class="acoes" style="justify-content:flex-start;margin-bottom:8px">
+        ${tagEstilo(d.estilo)}
+        ${short?.duracao ? `<span class="tag">${minSeg(short.duracao)}</span>` : ''}
+        ${d.versoes ? `<span class="tag verde">no ar: ${NOME_V[d.versoes.short] || d.versoes.short}</span>` : ''}
+      </div>
+      <button class="btn p primario" data-acao="ir-aba" data-aba="publicar">${ic('youtube', 'p')}Ver e publicar</button>
+    </div>
+  </section>`;
+}
+
 async function abaResumo(corpo, d) {
   setTimeout(() => carregarAprovacoes(d.id), 0);
   corpo.innerHTML = `
+    ${capaDoResumo(d)}
     ${proximoPasso(d)}
     <section class="cartao" id="ep-aprovacoes" style="margin-bottom:16px"><p class="carregando">Lendo as aprovações…</p></section>
     <div class="grade grade-2">
