@@ -1501,12 +1501,13 @@ async def _produzir(roteiro: dict, pasta: Path, personagens: dict[str, dict],
     feitos: dict[str, Any] = {"duracao": round(linha[-1]["fim"], 2), "falas": len(falas)}
     pares = {"short": RASCUNHO_SHORT if rascunho else SHORT,
              "longo": RASCUNHO_LONGO if rascunho else LONGO}
-    if estilo == "2-5d":
+    async def render_25d(formatos_25d, sufixo: str = "") -> None:
         # o mesmo roteiro, enquadramento calculado para cada formato: Short (9:16) e YouTube (16:9)
         from . import diretor25d, motor25d
         tamanhos = {"short": (720, 1280) if rascunho else (1080, 1920),
                     "longo": (1280, 720) if rascunho else (1920, 1080)}
         feitos["render_s"] = 0
+        formatos = formatos_25d
         for i, nome in enumerate(formatos):
             pacote, arquivos = await asyncio.to_thread(diretor25d.montar_pacote, roteiro, linha, personagens,
                                                        trilha, tamanhos[nome])
@@ -1519,9 +1520,12 @@ async def _produzir(roteiro: dict, pasta: Path, personagens: dict[str, dict],
             async def andar_formato(fr, txt, i=i, nome=nome, n=len(formatos)):
                 if ao_andar:
                     await ao_andar((i + fr) / n if fr > 0 else fr, f"{nome}: {txt}" if n > 1 else txt)
-            r = await motor25d.renderizar(pacote, arquivos, saida / f"{nome}.mp4", ao_andar=andar_formato)
-            feitos[nome] = str(saida / f"{nome}.mp4")
+            r = await motor25d.renderizar(pacote, arquivos, saida / f"{nome}{sufixo}.mp4", ao_andar=andar_formato)
+            feitos[nome + sufixo] = str(saida / f"{nome}{sufixo}.mp4")
             feitos["render_s"] += r.get("segundos") or 0
+
+    if estilo == "2-5d":
+        await render_25d(formatos)
         formatos = ()
     for nome in formatos:
         f = pares[nome]
@@ -1533,6 +1537,15 @@ async def _produzir(roteiro: dict, pasta: Path, personagens: dict[str, dict],
 
     if apenas_video:
         return feitos
+
+    if estilo == "ambos":
+        # a versão 2,5D do MESMO áudio fica ao lado (short-outra.mp4); você escolhe qual publica
+        try:
+            await render_25d(tuple(f for f in pares if f in feitos), sufixo="-outra")
+            gravar_versoes(saida, {"short": "2d", "outra": "2-5d"})
+            feitos["outra_versao"] = True
+        except Exception as erro:                  # sem o PC: fica só o 2D, e o trabalho avisa
+            feitos["erro_25d"] = str(erro)[:120]
 
     # Conferência automática (ritmo, close, tela parada, buraco de som, volume)
     # antes da prévia chegar ao Julio. Nunca derruba a produção.
@@ -1578,6 +1591,38 @@ async def _produzir(roteiro: dict, pasta: Path, personagens: dict[str, dict],
         "utf-8")
     feitos["publicacao"] = str(saida / "publicacao.json")
     return feitos
+
+
+def versoes(saida: Path) -> dict[str, Any] | None:
+    """Qual estilo está no short.mp4 (o que vai ao ar) e qual está ao lado (short-outra.mp4)."""
+    try:
+        v = json.loads((saida / "versoes.json").read_text("utf-8"))
+    except (OSError, ValueError):
+        return None
+    return v if (saida / "short-outra.mp4").exists() else None
+
+
+def gravar_versoes(saida: Path, v: dict[str, Any]) -> None:
+    config.gravar_json(saida / "versoes.json", v)
+
+
+def trocar_versao(saida: Path, estilo: str) -> dict[str, Any]:
+    """Põe a versão pedida no short.mp4 (e no longo.mp4); a outra fica ao lado. Nada é apagado."""
+    v = versoes(saida)
+    if not v:
+        raise ValueError("Este episódio não tem duas versões.")
+    if v["short"] == estilo:
+        return v
+    for nome in ("short", "longo"):
+        a, b = saida / f"{nome}.mp4", saida / f"{nome}-outra.mp4"
+        if a.exists() and b.exists():
+            tmp = saida / f".{nome}-troca.mp4"
+            a.replace(tmp)
+            b.replace(a)
+            tmp.replace(b)
+    v = {"short": v["outra"], "outra": v["short"]}
+    gravar_versoes(saida, v)
+    return v
 
 
 def _quadro_do_video(video: Path, segundo: float, destino: Path) -> None:

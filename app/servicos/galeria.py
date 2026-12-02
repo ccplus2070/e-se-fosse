@@ -16,6 +16,8 @@ TEMPO_FFMPEG = 120
 TIPOS = {
     "short.mp4": ("Short", "video", "9:16"),
     "longo.mp4": ("Vídeo longo", "video", "16:9"),
+    "short-outra.mp4": ("Short (a outra versão)", "video", "9:16"),
+    "longo-outra.mp4": ("Vídeo longo (a outra versão)", "video", "16:9"),
     "completo.mp4": ("Novelinha completa", "video", "9:16"),
     "quadro0.png": ("Quadro 0 (capa no feed)", "imagem", "9:16"),
     "capa_a.png": ("Capa A", "capa", "16:9"),

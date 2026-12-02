@@ -732,9 +732,10 @@ const IDEIAS = { aba: 'ia', sugeridas: [] };
 try { IDEIAS.sugeridas = JSON.parse(sessionStorage.getItem('ideias') || '[]'); } catch { /* ok */ }
 
 // Estilo do vídeo: 2D clássico (como sempre) ou 2,5D (câmera 3D, render no PC). O roteiro é o mesmo.
-const ESTILOS = [['2d', '2D clássico'], ['2-5d', '2,5D · câmera 3D']];
+const ESTILOS = [['2d', '2D clássico'], ['2-5d', '2,5D · câmera 3D'], ['ambos', 'Ambos']];
 let ESTILO_NOVO = localStorage.getItem('estilo-novo') || '2d';
-const tagEstilo = (e) => e === '2-5d' ? '<span class="tag roxa" title="Câmera 3D: recortes do elenco num cenário 3D (render no PC)">2,5D</span>' : '';
+const tagEstilo = (e) => e === '2-5d' ? '<span class="tag roxa" title="Câmera 3D: recortes do elenco num cenário 3D (render no PC)">2,5D</span>'
+  : e === 'ambos' ? '<span class="tag roxa" title="Sai em 2D e em 2,5D; você escolhe qual publica">2D + 2,5D</span>' : '';
 
 async function criarEpisodio(tema, pilar, origem = '', estilo = ESTILO_NOVO) {
   const ep = await api('/episodios', { metodo: 'POST', corpo: { tema, pilar, origem, estilo } });
@@ -746,7 +747,7 @@ async function telaIdeias() {
   tela.innerHTML = `
     <header class="cabeca">
       <div><h1>Ideias</h1>
-        <p>Todo episódio começa aqui: escreva um tema, peça sugestões à IA, transforme os virais do dia em temas nossos ou use um roteiro pronto.</p></div>
+        <p>Todo episódio começa aqui: escreva um tema, chame a Sala de roteiristas (as IAs criam e votam ideias engraçadas), transforme os virais do dia em temas nossos ou use um roteiro pronto.</p></div>
     </header>
 
     <section class="cartao destaque">
@@ -762,11 +763,12 @@ async function telaIdeias() {
       <div class="acoes" style="margin-bottom:10px;align-items:center">
         <span class="dica">Estilo do vídeo</span>
         ${segmentos('estilo-novo', ESTILOS, ESTILO_NOVO)}
-        <span class="dica" id="estilo-dica">${ESTILO_NOVO === '2-5d' ? 'Câmera 3D voando pelo cenário; renderiza no PC.' : 'O desenho de sempre.'}</span>
+        <span class="dica" id="estilo-dica">${ESTILO_NOVO === '2-5d' ? 'Câmera 3D voando pelo cenário; renderiza no PC.' : ESTILO_NOVO === 'ambos' ? 'Sai nas duas versões (mesmo áudio); você escolhe qual publica.' : 'O desenho de sempre.'}</span>
       </div>
       <div class="acoes" style="justify-content:space-between">
         <div class="campo"><label for="pilar-novo">Pilar</label><select id="pilar-novo">${opcoesPilar()}</select></div>
-        <button class="btn primario g" id="criar-tema-btn" data-acao="criar-tema">${ic('mais')}Criar episódio</button>
+        <div class="acoes"><button class="btn g" data-acao="ir-sala">${ic('varinha')}Sala de roteiristas</button>
+        <button class="btn primario g" id="criar-tema-btn" data-acao="criar-tema">${ic('mais')}Criar episódio</button></div>
       </div>
       <p class="dica" style="margin:10px 0 0">Nome de marca no tema (um jogo, um filme) vira o clichê na hora de produzir, para não levar bloqueio. Dá para mudar isso em Ajustes.</p>
     </section>
@@ -791,7 +793,7 @@ async function telaIdeias() {
   });
   ligarSegmentos(tela, 'estilo-novo', (v) => {
     ESTILO_NOVO = v; localStorage.setItem('estilo-novo', v);
-    $('#estilo-dica').textContent = v === '2-5d' ? 'Câmera 3D voando pelo cenário; renderiza no PC.' : 'O desenho de sempre.';
+    $('#estilo-dica').textContent = v === '2-5d' ? 'Câmera 3D voando pelo cenário; renderiza no PC.' : v === 'ambos' ? 'Sai nas duas versões (mesmo áudio); você escolhe qual publica.' : 'O desenho de sempre.';
   });
   $('#tema-novo').addEventListener('keydown', (e) => { if (e.key === 'Enter') ACOES['criar-tema']($('[data-acao="criar-tema"]')); });
   ACOES['criar-tema'] = async (b) => {
@@ -830,6 +832,12 @@ function cartaoIdeia(tema, pilar, extra = '') {
     <button class="btn p primario" data-acao="criar-ideia" data-tema="${esc(tema)}" data-pilar="${esc(pilar)}">${ic('mais', 'p')}Criar</button>
   </div>`;
 }
+ACOES['ir-sala'] = () => {
+  IDEIAS.aba = 'ia';
+  $$('.abas [data-aba]').forEach((x) => x.setAttribute('aria-selected', String(x.dataset.aba === 'ia')));
+  desenharAbaIdeias();
+  $('#ideias-corpo')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+};
 ACOES['usar-ideia'] = (b) => { const i = $('#tema-novo'); i.value = b.dataset.tema; i.focus(); i.scrollIntoView({ behavior: 'smooth', block: 'center' }); };
 ACOES['criar-ideia'] = async (b) => {
   const ep = await ocupado(b, () => criarEpisodio(b.dataset.tema, b.dataset.pilar || 'Escola', b.dataset.origem || ''), '…');
@@ -1269,6 +1277,9 @@ async function abaResumo(corpo, d) {
         <div class="campo"><label for="ep-tema">Tema</label><textarea id="ep-tema" rows="2">${esc(d.tema || d.titulo)}</textarea>
           ${d.status !== 'rascunho' ? '<span class="dica">O título final veio do roteiro; mudar o tema só vale para o próximo roteiro.</span>' : ''}</div>
         <div class="campo"><label for="ep-pilar">Pilar</label><select id="ep-pilar">${opcoesPilar(d.pilar)}</select></div>
+        <div class="campo"><label for="ep-estilo">Estilo do vídeo</label><select id="ep-estilo">${ESTILOS.map(([v, r]) =>
+          `<option value="${v}"${(d.estilo || '2d') === v ? ' selected' : ''}>${r}</option>`).join('')}</select>
+          <span class="dica">Vale na próxima produção. "Ambos" sai em 2D e em 2,5D com o mesmo áudio; na aba Publicar você escolhe qual vai ao ar.</span></div>
         <div class="campo"><label for="ep-agenda">Publicar em</label>
           <div class="acoes" style="flex-wrap:nowrap"><input type="datetime-local" id="ep-agenda" value="${esc(praInput(d.publicar_em))}">
           ${d.publicar_em ? `<button class="btn-icone" data-acao="ep-sem-agenda" title="Tirar da agenda">${ic('x')}</button>` : ''}</div></div>
@@ -1294,11 +1305,15 @@ async function abaResumo(corpo, d) {
 }
 
 ACOES['ep-salvar'] = async (b) => {
-  const corpo = { tema: $('#ep-tema').value.trim(), pilar: $('#ep-pilar').value };
+  const corpo = { tema: $('#ep-tema').value.trim(), pilar: $('#ep-pilar').value, estilo: $('#ep-estilo')?.value };
   const ag = $('#ep-agenda').value;
   if (ag) corpo.publicar_em = ag;
   const r = await ocupado(b, () => api(`/episodios/${GAVETA.id}`, { metodo: 'PATCH', corpo }), 'salvando…');
   if (r) { GAVETA.dados = r; avisar('Salvo.', 'bom'); desenharGavetaEpisodio(); recarregarTelaAtual(); }
+};
+ACOES['ep-versao'] = async (b) => {
+  const r = await ocupado(b, () => api(`/episodios/${GAVETA.id}/versao`, { metodo: 'POST', corpo: { estilo: b.dataset.estilo } }), 'trocando…');
+  if (r) { GAVETA.dados = r; avisar(`Agora vai ao ar a versão ${b.dataset.estilo === '2-5d' ? '2,5D' : '2D'}.`, 'bom'); desenharGavetaEpisodio(); }
 };
 ACOES['ep-sem-agenda'] = async (b) => {
   const r = await ocupado(b, () => api(`/episodios/${GAVETA.id}`, { metodo: 'PATCH', corpo: { limpar_agenda: true } }));
@@ -1671,8 +1686,16 @@ async function abaPublicar(corpo, d) {
   const cfg = await api('/ajustes');
   const seriado = d.serie || d.serie_id || ['novelinha', 'novela', 'série', 'serie'].includes(d.formato);
   const formatos = videos.map((v) => v.nome.replace('.mp4', ''))
-    .filter(f => f !== 'completo' && !seriado && cfg.canal.destinos.avulso.youtube);
-  corpo.innerHTML = `
+    .filter(f => f !== 'completo' && !f.endsWith('-outra') && !seriado && cfg.canal.destinos.avulso.youtube);
+  const vs = d.versoes;
+  const NOME_V = { '2d': '2D', '2-5d': '2,5D' };
+  const cartaoVersoes = vs ? `<section class="cartao" style="margin-bottom:16px">
+      <h2 style="margin-bottom:6px">Duas versões deste episódio</h2>
+      <p class="dica" style="margin:0 0 10px">O mesmo áudio, em 2D e em 2,5D. Vai ao ar a que estiver no Short: hoje é a <b>${NOME_V[vs.short]}</b>. A outra fica guardada aqui embaixo.</p>
+      <div class="acoes" style="justify-content:flex-start">
+        ${['2d', '2-5d'].map((e) => `<button class="btn p ${vs.short === e ? 'primario' : ''}" data-acao="ep-versao" data-estilo="${e}" ${vs.short === e ? 'disabled' : ''}>${vs.short === e ? 'No ar: ' : 'Publicar a '}${NOME_V[e]}</button>`).join('')}
+      </div></section>` : '';
+  corpo.innerHTML = `${cartaoVersoes}
     <section class="cartao">
       <div class="cartao-topo"><h2>Vídeos</h2><span class="dica">pasta <code>${esc(d.pasta)}</code></span></div>
       <div class="midias">${videos.map((v) => midiaHtml(v, d.arquivos)).join('')}</div>

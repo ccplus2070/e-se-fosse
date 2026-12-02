@@ -26,7 +26,7 @@ def ler(eid: int) -> dict[str, Any]:
     return dict(linha)
 
 
-ESTILOS = {"2d": "2D clássico", "2-5d": "2,5D (câmera 3D)"}
+ESTILOS = {"2d": "2D clássico", "2-5d": "2,5D (câmera 3D)", "ambos": "Ambos (2D e 2,5D, você escolhe qual publica)"}
 
 
 def normalizar_estilo(valor: Any) -> str:
