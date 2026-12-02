@@ -736,7 +736,7 @@ async function telaIdeias() {
 
     <div class="secao">
       <div class="abas" role="tablist">
-        <button role="tab" data-aba="ia" aria-selected="${IDEIAS.aba === 'ia'}">${ic('varinha', 'p')}Sugestões da IA</button>
+        <button role="tab" data-aba="ia" aria-selected="${IDEIAS.aba === 'ia'}">${ic('varinha', 'p')}Sala de roteiristas</button>
         <button role="tab" data-aba="radar" aria-selected="${IDEIAS.aba === 'radar'}">${ic('radar', 'p')}Radar de virais</button>
         <button role="tab" data-aba="roteiros" aria-selected="${IDEIAS.aba === 'roteiros'}">${ic('livro', 'p')}Roteiros prontos</button>
       </div>
@@ -799,32 +799,79 @@ ACOES['criar-ideia'] = async (b) => {
   if (ep) abrirEpisodio(ep.id, 'resumo');
 };
 
+// ------------------------------------------------------------------ Sala de roteiristas
+// As IAs fazem brainstorm de ideias engraçadas, votam nas dos colegas e sugerem títulos melhores.
+const COR_SALA = { Gemini: 'azul', Claude: 'roxa', DeepSeek: 'amarela', 'Estúdio': 'verde' };
+async function desenharSala(corpo) {
+  const r = await api('/sala').catch(() => ({ atual: null, anteriores: [] }));
+  const s = r.atual;
+  const rodando = r.tarefa?.estado === 'rodando' || s?.ao_vivo;
+  const msg = (m) => `<div class="mesa-msg${m.quem === 'Estúdio' || m.papel === 'saiu' ? ' sistema' : ''}" style="display:flex;gap:10px;margin:8px 0">
+      ${m.quem === 'Estúdio' ? '' : `<span class="tag ${COR_SALA[m.quem] || ''}" style="flex:none;width:78px;text-align:center">${esc(m.quem)}</span>`}
+      <div style="flex:1;min-width:0"><div class="dica">${esc(m.papel)}</div><div>${esc(m.texto)}</div>
+      ${(m.ideias || []).length ? `<ul style="margin:4px 0 0 18px;padding:0">${m.ideias.map((t) => `<li>${esc(t)}</li>`).join('')}</ul>` : ''}
+      ${(m.dicas || []).length ? `<ul style="margin:4px 0 0 18px;padding:0">${m.dicas.map((t) => `<li class="dica">${esc(t)}</li>`).join('')}</ul>` : ''}</div></div>`;
+  const ideia = (i, n) => `
+    <div class="cartao" style="padding:14px">
+      <div class="acoes" style="justify-content:flex-start;margin-bottom:6px">
+        <span class="tag ${n === 0 ? 'verde' : ''}">#${n + 1}</span>
+        <span class="tag ${i.nota >= 8 ? 'verde' : i.nota >= 6 ? 'amarela' : 'vermelha'}" title="Média dos votos das outras IAs">nota ${i.nota}</span>
+        <span class="tag ${COR_SALA[i.autor] || ''}">ideia de ${esc(i.autor)}</span>
+      </div>
+      <h3 style="font-size:17px;color:var(--texto);margin:0 0 6px">${esc(i.titulo)}</h3>
+      ${(i.titulos_alternativos || []).length ? `<div class="acoes" style="justify-content:flex-start;margin-bottom:6px">${i.titulos_alternativos.map((t) =>
+        `<button class="tag" data-acao="sala-titulo" data-id="${i.id}" data-titulo="${esc(t.titulo)}" title="Título sugerido por ${esc(t.de)}: clique para usar">${esc(t.titulo)}</button>`).join('')}</div>` : ''}
+      <dl class="info-linhas" style="margin:0">
+        <dt>Ideia</dt><dd>${esc(i.premissa)}</dd>
+        <dt>Gancho</dt><dd>${esc(i.gancho)}</dd>
+        <dt>Virada</dt><dd>${esc(i.virada)}</dd>
+        <dt>Final</dt><dd>${esc(i.final)}</dd>
+        ${i.elenco?.length ? `<dt>Elenco</dt><dd>${esc(i.elenco.join(', '))}</dd>` : ''}
+      </dl>
+      ${(i.votos || []).length ? `<div class="dica" style="margin-top:6px">${i.votos.map((v) => `<b>${esc(v.de)}</b> ${v.nota}: ${esc(v.comentario)}`).join('<br>')}</div>` : ''}
+      <div class="acoes" style="justify-content:flex-start;margin-top:10px">
+        <button class="btn p primario" data-acao="sala-criar" data-id="${i.id}" id="sala-criar-${i.id}" data-titulo="${esc(i.titulo)}">${ic('mais', 'p')}Criar episódio</button>
+      </div>
+    </div>`;
+  corpo.innerHTML = `
+    <div class="cartao">
+      <div class="cartao-topo"><div><h2>Sala de roteiristas</h2>
+        <p>As IAs (Gemini, DeepSeek e Claude) trazem ideias engraçadas com título, gancho, virada e final, votam nas ideias umas das outras e sugerem títulos melhores. A mais votada vem primeiro. Ao criar o episódio, o roteiro é escrito a partir da ideia escolhida.</p></div></div>
+      <div class="acoes" style="justify-content:flex-start">
+        <select id="sala-pilar" aria-label="Pilar" style="width:auto">${opcoesPilar()}</select>
+        <select id="sala-qtd" style="width:auto"><option value="4">4 ideias</option><option value="6" selected>6 ideias</option><option value="10">10 ideias</option></select>
+        <button class="btn primario" data-acao="sala-chamar" ${rodando ? 'disabled' : ''}>${ic('varinha', 'p')}${rodando ? 'A sala está reunida…' : 'Chamar a sala'}</button>
+        <span class="dica">Estilo ao criar: ${ESTILO_NOVO === '2-5d' ? '2,5D' : '2D'} (troque acima, no tema)</span>
+      </div>
+    </div>
+    ${s ? `<div class="grade grade-2 secao" style="align-items:start">
+      <div>${(s.ideias || []).length ? s.ideias.map(ideia).join('') : `<p class="dica">${rodando ? 'As ideias aparecem aqui quando a votação terminar.' : 'Sem ideias nesta rodada.'}</p>`}</div>
+      <div class="cartao"><h2 style="margin-bottom:6px">Conversa ${rodando ? '<span class="tag amarela"><span class="ponto"></span> ao vivo</span>' : ''}</h2>
+        <div class="acoes" style="justify-content:flex-start">${(s.participantes || []).map((p) => `<span class="tag ${(s.fora || []).includes(p) ? '' : (COR_SALA[p] || '')}" style="${(s.fora || []).includes(p) ? 'text-decoration:line-through;opacity:.6' : ''}">${esc(p)}</span>`).join('')}</div>
+        ${(s.mensagens || []).map(msg).join('')}</div>
+    </div>` : '<p class="dica secao">Chame a sala para a primeira rodada de ideias.</p>'}`;
+  ACOES['sala-chamar'] = async (b) => {
+    const r2 = await ocupado(b, () => api('/sala', { metodo: 'POST', corpo: { pilar: $('#sala-pilar').value, quantas: Number($('#sala-qtd').value) } }), 'chamando…');
+    if (r2) { avisar('A sala está reunida: as IAs trazem ideias e depois votam (1 a 3 min).', 'bom'); desenharSala(corpo); }
+  };
+  ACOES['sala-titulo'] = (b) => {
+    const bt = document.getElementById(`sala-criar-${b.dataset.id}`);
+    if (bt) { bt.dataset.titulo = b.dataset.titulo; bt.innerHTML = `${ic('mais', 'p')}Criar: “${esc(b.dataset.titulo)}”`; }
+  };
+  ACOES['sala-criar'] = async (b) => {
+    const ep = await ocupado(b, () => api(`/sala/ideias/${b.dataset.id}/criar`, { metodo: 'POST', corpo: { titulo: b.dataset.titulo, estilo: ESTILO_NOVO } }), 'criando…');
+    if (ep) { avisar('Episódio criado com a ideia da sala. Escreva o roteiro: ele parte do gancho, da virada e do final.', 'bom'); abrirEpisodio(ep.id, 'resumo'); }
+  };
+  if (rodando) relogio(() => { if ($('#ideias-corpo') && IDEIAS.aba === 'ia') desenharSala($('#ideias-corpo')); }, 4000);
+}
+
 async function desenharAbaIdeias() {
   const corpo = $('#ideias-corpo');
   if (!corpo) return;
   pararRelogios();
 
   if (IDEIAS.aba === 'ia') {
-    corpo.innerHTML = `
-      <div class="cartao">
-        <div class="cartao-topo"><div><h2>Peça temas à IA</h2><p>Ela conhece o elenco e os episódios já feitos, para não repetir. Usa uma chamada do provedor de roteiro.</p></div></div>
-        <div class="acoes">
-          <select id="ia-pilar" aria-label="Pilar para sugestões" style="width:auto">${opcoesPilar()}</select>
-          <select id="ia-qtd" style="width:auto"><option value="4">4 ideias</option><option value="6" selected>6 ideias</option><option value="10">10 ideias</option></select>
-          <button class="btn primario" data-acao="pedir-ideias">${ic('varinha', 'p')}Pedir ideias</button>
-        </div>
-        <div id="ia-lista" style="margin-top:16px">${IDEIAS.sugeridas.length
-          ? IDEIAS.sugeridas.map((s) => cartaoIdeia(s.tema, s.pilar)).join('')
-          : '<p class="dica">As sugestões aparecem aqui.</p>'}</div>
-      </div>`;
-    ACOES['pedir-ideias'] = async (b) => {
-      const pilar = $('#ia-pilar').value;
-      const r = await ocupado(b, () => api('/ideias/sugerir', { metodo: 'POST', corpo: { pilar, quantos: Number($('#ia-qtd').value) } }), 'pensando…');
-      if (!r) return;
-      IDEIAS.sugeridas = r.temas.map((tema) => ({ tema, pilar }));
-      try { sessionStorage.setItem('ideias', JSON.stringify(IDEIAS.sugeridas)); } catch { /* ok */ }
-      $('#ia-lista').innerHTML = IDEIAS.sugeridas.length ? IDEIAS.sugeridas.map((s) => cartaoIdeia(s.tema, s.pilar)).join('') : '<p class="dica">A IA não devolveu nada. Tente de novo.</p>';
-    };
+    await desenharSala(corpo);
     return;
   }
 

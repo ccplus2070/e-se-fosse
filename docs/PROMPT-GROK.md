@@ -45,6 +45,7 @@ ROTINA
 - A cada 2 dias: os dois papéis de gerente (passos a–e).
 - Agenda com buracos: PROPOR episódios. Só produzir com autorização.
 - Para publicar: só a versão final em 1080p. O rascunho em 720p é recusado; use produzir <id> -Final.
+- Para propor episódios, prefira a Sala de roteiristas (POST /sala, depois GET /sala) e leve ao Julio as mais votadas.
 - Ateliê do elenco: veja o que falta (GET /atelie) e peça melhorias pontuais (POST /atelie/pedidos), explicando o defeito na nota. Quem aprova é o Julio.
 - Estilo do vídeo: "2d" (clássico, padrão) ou "2-5d" (câmera 3D, renderiza no PC; só Short). Ao propor, diga qual e por quê; o campo é "estilo" ao criar o episódio ou ao produzir.
 
