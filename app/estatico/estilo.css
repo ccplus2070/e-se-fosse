@@ -730,3 +730,21 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
 @media (max-width: 900px) { .placar-criterios { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 @media (prefers-reduced-motion: reduce) { .placar-vivo { animation: none; } }
 .reuniao-sala .legenda { max-height: 22%; font-size: 13px; }
+
+/* Reunião igual ao mockup v7: vista de cima, piso quadriculado, mesa redonda, anel em quem fala */
+.reuniao-sala .sala-dentro { --r: min(17vh, 13vw); background: #f3e6cc linear-gradient(#e8d6b4 2px, transparent 2px) 0 0 / 60px 60px, #f3e6cc;
+  background-image: linear-gradient(#ecdcbd 2px, transparent 2px), linear-gradient(90deg, #ecdcbd 2px, transparent 2px); background-size: 60px 60px;
+  border: 10px solid #8b5e3c; border-radius: 14px; }
+.mesa-redonda { position: absolute; left: 50%; top: 50%; width: calc(var(--r) * 1.5); aspect-ratio: 1; transform: translate(-50%, -50%);
+  border-radius: 50%; background: radial-gradient(circle, #fff8e7 0 60%, #c8915a 61%); border: 7px solid #8b5e3c; }
+.reuniao-sala .lugar { transform: translate(-50%, -50%); z-index: 1; }
+.reuniao-sala .lugar svg { border-radius: 50%; }
+.reuniao-sala .lugar.falando svg { filter: none; box-shadow: 0 0 0 4px #fff, 0 0 0 9px var(--cor); animation: pulsar-fala .9s ease-in-out infinite; }
+.reuniao-sala .lugar.pensando svg { box-shadow: 0 0 0 4px #fff, 0 0 0 8px #efe4cf; }
+@keyframes pulsar-fala { 50% { transform: scale(1.06); } }
+.reuniao-sala .lugar.ouvindo { opacity: 1; }
+.reuniao-sala .legenda { left: 50%; right: auto; bottom: 12px; transform: translateX(-50%); width: min(560px, 90%); border: 2px solid #2b2118; border-left-width: 2px; border-radius: 14px; box-shadow: 3px 3px 0 #2b2118; }
+.reuniao-chat .chat-bolha { background: #f6efe1; border-radius: 10px; padding: 6px 10px; }
+.reuniao-chat .chat-msg.atual { background: transparent; }
+.reuniao-chat .chat-msg.atual .chat-bolha { background: #fef3c7; outline: 2px solid #facc15; }
+@media (prefers-reduced-motion: reduce) { .reuniao-sala .lugar.falando svg { animation: none; } }

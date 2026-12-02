@@ -687,10 +687,11 @@ function desenharReuniao(ate) {
   const n = Math.max(dentro.length, 1);
   const lugares = dentro.map((p, k) => {
     const ang = (2 * Math.PI * k) / n - Math.PI / 2;
-    const x = 50 + 34 * Math.cos(ang), y = 54 + 17 * Math.sin(ang);
-    if (saiu.has(p)) return `<div class="lugar vaga" style="left:${x}%;top:${y}%"><i class="cadeira-vaga">vaga</i></div>`;
+    const cx = Math.cos(ang).toFixed(3), cy = Math.sin(ang).toFixed(3);
+    const pos = `left:calc(50% + ${cx} * var(--r));top:calc(50% + ${cy} * var(--r));--cor:${COR_CONVIDADO[p] || '#10b981'}`;
+    if (saiu.has(p)) return `<div class="lugar vaga" style="${pos}"><i class="cadeira-vaga">vaga</i></div>`;
     const est = p === pensando ? 'pensando' : p === falando ? 'falando' : 'ouvindo';
-    return `<div class="lugar ${est}" style="left:${x}%;top:${y}%">
+    return `<div class="lugar ${est}" style="${pos}">
       ${est === 'pensando' ? `<div class="sala-balao">⏱ <b data-conta-ate="${Date.parse(d.vez?.ate || '') + (d.desvio || 0)}">…</b></div>` : est === 'falando' ? '<div class="sala-balao">💬</div>' : ''}
       ${rostoIA(p, est === 'pensando' ? 'pensando' : est, est === 'ouvindo' ? 58 : 74)}
       <b>${esc(p)}</b><span class="dica">${esc(papelNaMesa(p, msgs))}</span></div>`;
@@ -711,7 +712,7 @@ function desenharReuniao(ate) {
     <div class="sala-dentro">
       ${foraHtml ? `<div class="fora-canto">${foraHtml}</div>` : ''}
       ${ultima?.quem === 'Estúdio' ? `<div class="aviso-estudio">${esc(ultima.texto)}</div>` : ''}
-      <div class="mesa-grande" aria-hidden="true"><i></i><i></i><i></i></div>
+      <div class="mesa-redonda" aria-hidden="true"></div>
       ${lugares}
       ${legenda}
     </div>`;
