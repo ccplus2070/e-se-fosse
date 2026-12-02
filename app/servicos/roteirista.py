@@ -82,6 +82,14 @@ REGRAS DO CANAL (obrigatórias)
   Exemplo de estrutura (não copie o tema): "E se a fila da cantina nunca andasse?" →
   barriga roncando no fim de uma fila enorme → fila em curvas, câmera vai e volta →
   relógio girando, dia e noite → finalmente chega a vez → "Acabou!" e a porta fecha.
+- A CENA NÃO É SÓ PERSONAGEM + FUNDO. Use tudo o que faz a piada ser vista:
+  * "insertos": quadros desenhados de uma SITUAÇÃO, que cortam a cena por 1 a 2,5 s
+    (a fila dando curvas pelo pátio vista de cima, o relógio da parede girando,
+    close da barriga roncando, o sol e a lua passando pela janela, a placa FECHADO
+    batendo na cara). Até 2 por cena, só quando ajudam a piada;
+  * "objetos_cena" e "novos_objetos": coisas que entram, caem, voam ou crescem na cena;
+  * "efeito", "onomatopeia" e "palavra_chave" no momento do soco.
+  O vídeo inteiro continua entre 35 e 60 segundos: inserto não é enfeite.
 - DIÁLOGO DE DESENHO ANIMADO, com TIRADAS e ZOAÇÃO, não frases soltas:
   * bate-volta: um provoca, o outro devolve com uma tirada esperta; zoar o amigo
     (sem humilhar) é o que faz rir;
@@ -151,6 +159,10 @@ Responda SOMENTE com um JSON válido, sem comentário e sem texto fora do JSON:
                 "acao_visual": "o que o corpo faz, em INGLÊS: eating a banana",
                 "objeto": "<opcional: id do objeto na mão: {OBJETOS} ou um de novos_objetos>",
                 "efeito": "<opcional: {EFEITOS}>"}],
+     "insertos": [{"depois_da_fala": "<índice da fala (0 = depois da primeira; -1 = antes de todas)>",
+                   "desenho": "IN ENGLISH: the situation drawn full frame, one sentence: a huge snaking queue of kids around the schoolyard seen from above",
+                   "duracao": 1.6, "movimento": "zoom|pan_esq|pan_dir|parado",
+                   "legenda": "<opcional, até 4 palavras em MAIÚSCULA: 3 DIAS DEPOIS>"}],
      "capitulo": "DIA 1 (quando a história escala em dias)",
      "resolvidos": 0,
      "palavra_chave": "ATÉ 3 PALAVRAS (opcional)",
@@ -576,10 +588,43 @@ def conferir_boas_praticas(roteiro: dict) -> list[str]:
     return avisos
 
 
+MOVIMENTOS_INSERTO = ("zoom", "pan_esq", "pan_dir", "parado")
+MAX_INSERTOS_CENA = 2
+
+
+def limpar_insertos(cena: dict) -> list[dict]:
+    """Até 2 por cena, 0,8 a 2,5 s, com desenho em texto. O resto é descartado."""
+    saida: list[dict] = []
+    n_falas = len(cena.get("falas") or [])
+    for bruto in cena.get("insertos") or []:
+        if not isinstance(bruto, dict) or not str(bruto.get("desenho") or "").strip():
+            continue
+        try:
+            depois = int(bruto.get("depois_da_fala", 0))
+        except (TypeError, ValueError):
+            depois = 0
+        try:
+            dur = float(bruto.get("duracao", 1.6))
+        except (TypeError, ValueError):
+            dur = 1.6
+        mov = str(bruto.get("movimento") or "zoom")
+        saida.append({"depois_da_fala": max(-1, min(depois, max(0, n_falas - 1))),
+                      "desenho": str(bruto["desenho"]).strip()[:300],
+                      "duracao": round(max(0.8, min(2.5, dur)), 2),
+                      "movimento": mov if mov in MOVIMENTOS_INSERTO else "zoom",
+                      "legenda": str(bruto.get("legenda") or "").strip().upper()[:32]})
+        if len(saida) == MAX_INSERTOS_CENA:
+            break
+    return saida
+
+
 def conferir(roteiro: dict, nomes_validos: set[str]) -> dict[str, Any]:
     """Confere e conserta o que dá. Devolve o relatório."""
     avisos: list[str] = []
     erros: list[str] = []
+    for cena in roteiro.get("cenas") or []:
+        if isinstance(cena, dict) and "insertos" in cena:
+            cena["insertos"] = limpar_insertos(cena)
 
     for campo in ("titulo", "cenas"):
         if not roteiro.get(campo):
