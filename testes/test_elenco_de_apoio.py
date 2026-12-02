@@ -134,3 +134,14 @@ def test_figurante_criado_sem_voz(monkeypatch):
     cli = _personagem("Cliente Apressado")
     assert (cli["categoria"], cli["lugar"]) == ("figurante", "feira")
     assert _personagem("Seu Peixeiro")["categoria"] == "coadjuvante"
+
+
+def test_figurante_criado_vale_sem_passar_a_lista():
+    """Roteiro salvo pela API (sem o parâmetro figurantes): o figurante que a
+    própria história declarou continua valendo."""
+    r = _roteiro([("Léo", "Quero peixe")])
+    r["novos_personagens"] = [{"nome": "Cliente Apressado", "categoria": "figurante"}]
+    r["cenas"][0]["figurantes"] = [{"modo": "criado", "nome": "Cliente Apressado"}]
+    roteirista.conferir(r, NOMES)
+    assert r["cenas"][0]["figurantes"] == [{"modo": "criado", "nome": "Cliente Apressado",
+                                            "acao": "parados"}]

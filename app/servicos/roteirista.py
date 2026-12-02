@@ -855,6 +855,9 @@ def conferir(roteiro: dict, nomes_validos: set[str],
     `figurantes`: nomes que não falam (a fala deles sai, com aviso).
     `exigir_elenco`: o Léo falando e o limite de quem fala viram erro (roteiro
     que a IA escreve agora); sem ele são só avisos (roteiros antigos à mão)."""
+    # os figurantes que a própria história declarou valem mesmo sem a lista
+    # (roteiro salvo pela API do agente ou pelo painel)
+    figurantes = set(figurantes) | figurantes_do_roteiro(roteiro)
     avisos: list[str] = []
     erros: list[str] = []
     for cena in roteiro.get("cenas") or []:
