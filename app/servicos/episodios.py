@@ -284,7 +284,11 @@ async def escrever_roteiro(eid: int, pedido: str = "") -> dict[str, Any]:
                                             briefing=_briefing(eid))
     except roteirista.ErroRoteiro as erro:
         reprovado = isinstance(erro, roteirista.RoteiroReprovado)
-        if reprovado:
+        if isinstance(erro, roteirista.IdeiaDescartada):
+            codigo = "IDEIA_DESCARTADA"
+            mensagem = str(erro)
+            dica = "Veja a conversa na reunião e troque o tema, ou tente de novo com outro pedido."
+        elif reprovado:
             codigo = "ROTEIRO_REPROVADO"
             mensagem = "As tentativas de roteiro foram reprovadas na conferência."
             dica = "Revise o tema e as regras do canal antes de tentar novamente."
@@ -302,7 +306,8 @@ async def escrever_roteiro(eid: int, pedido: str = "") -> dict[str, Any]:
         raise ErroEstudio(502, codigo, mensagem, dica) from None
     roteiro.pop("_revisao", None)
     from . import debate_roteiro
-    debate_roteiro.salvar(eid, roteiro.pop("_debate", None))
+    debate = roteiro.pop("_debate", None)
+    debate_roteiro.salvar(eid, debate)
     if not roteiro.get("cenas"):
         raise ErroEstudio(502, "ROTEIRO_VAZIO", "A IA não devolveu um roteiro válido.",
                           "Tente de novo; se repetir, confira o provedor de roteiro.")
@@ -319,4 +324,24 @@ async def escrever_roteiro(eid: int, pedido: str = "") -> dict[str, Any]:
     mapa = direcao.retrato(eid)
     mapa["novos_personagens"] = [p.get("nome") for p in roteiro.get("novos_personagens") or []]
     mapa["conformidade"] = {k: parecer[k] for k in ("ok", "reprovadas", "manuais", "avisos")}
+    mapa["producao_automatica"] = await _produzir_se_nota_boa(eid, debate, parecer["ok"])
     return mapa
+
+
+async def _produzir_se_nota_boa(eid: int, debate: dict | None, conforme: bool) -> dict | None:
+    """Nota da mesa >= 8 e roteiro conforme: o vídeo entra na fila sozinho (decisão do Julio,
+    02/12/2026). Publicar continua só com aprovação humana. Falha aqui nunca derruba o roteiro."""
+    from . import debate_roteiro as dr, trabalhos
+    nota = (debate or {}).get("nota_final")
+    if nota is None or nota < dr.NOTA_MINIMA or not conforme:
+        return None
+    try:
+        await trabalhos.conferir_licencas(eid)
+        t, ja = trabalhos.pedir_producao(eid)
+    except Exception as erro:
+        registro.anotar(f"Episódio {eid} · nota {nota:g}, mas a produção automática não começou: {erro}",
+                        "aviso", "roteiro")
+        return {"ok": False, "motivo": str(erro)[:200]}
+    eventos.publicar("episodio.producao_automatica", f"Episódio {eid}: nota {nota:g}, produção começou sozinha.",
+                     "bom", episodio_id=eid, dados={"nota": nota, "trabalho": t.id})
+    return {"ok": True, "trabalho": t.id, "ja_na_fila": ja}

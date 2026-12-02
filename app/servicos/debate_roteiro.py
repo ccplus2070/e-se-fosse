@@ -3,8 +3,8 @@
 O roteirista é o provedor escolhido em Ajustes › Roteiro. O revisor é outra IA,
 tentada em ordem até uma responder: Gemini (chave grátis primeiro), DeepSeek e
 Claude, sem repetir quem escreveu e só com chave guardada. O revisor dá nota de 0 a 10 em gancho, sátira, ritmo, final e
-personagens, e até 3 dicas. Nota abaixo de NOTA_MINIMA: o roteirista reescreve
-UMA vez seguindo as dicas, e o revisor dá a nota final.
+personagens, e até 3 dicas. Nota abaixo de NOTA_MINIMA (8): o roteirista reescreve
+até MAX_REESCRITAS (1) vez seguindo as dicas; se ainda ficar abaixo, a ideia é descartada.
 
 A conversa fica em dados/episodios/<id>/debate-roteiro.json e aparece na aba
 Roteiro da gaveta do episódio. Revisor fora do ar nunca trava o roteiro: a
@@ -26,7 +26,8 @@ from .. import config
 
 # Episódio da conversa em andamento: cada fala é gravada na hora (o painel mostra ao vivo).
 EPISODIO: contextvars.ContextVar[int | None] = contextvars.ContextVar("mesa_episodio", default=None)
-NOTA_MINIMA = 7.0
+NOTA_MINIMA = 8.0
+MAX_REESCRITAS = 1           # 2 tentativas: a primeira e uma reescrita; abaixo de 8 na segunda, a ideia é descartada
 CRITERIOS = {
     "gancho": "os 2 primeiros segundos fazem parar de rolar o feed?",
     "satira": "é sátira bem-humorada (crítica leve e esperta) e não ofensa? serve para 10 a 16 anos?",
