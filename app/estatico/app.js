@@ -586,7 +586,7 @@ ACOES['mesa-abrir'] = (b) => abrirReuniao('mesa', b.dataset.eid);   // a reuniã
 // =========================================================================
 const REUNIAO = { tipo: null, eid: null, dados: null, poll: null, play: null, i: -1, vel: 1, chave: '', parado: false };
 const FASE_REUNIAO = { roteiro: 'Roteiro', direcao: 'Direção', fim: 'Fim', ideias: 'Ideias', votos: 'Votação' };
-const CRITERIOS_NOTA = ['gancho', 'satira', 'ritmo', 'final', 'personagens', 'dialogo'];
+const CRITERIOS_NOTA = ['gancho', 'satira', 'ritmo', 'final', 'personagens', 'dialogo', 'originalidade'];
 
 function rostoIA(nome, estado, tam = 64) {
   const cor = estado === 'fora' ? '#9ca3af' : (COR_CONVIDADO[nome] || '#10b981');

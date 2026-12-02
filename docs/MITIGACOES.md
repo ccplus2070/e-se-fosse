@@ -96,3 +96,20 @@ Desenha no ComfyUI local as folhas do elenco e **1 imagem por personagem por cen
 - `publishAt` usando a fila de 7 dias.
 - Implementar a camada da boca com Rhubarb (o gancho `imagem.camada_boca` já existe).
 - A tela Direção do painel ainda mostra a miniatura por fala (modo antigo); trocar para mostrar o desenho por cena e o laudo do Desenhista.
+
+
+## Conteúdo com cara de IA / repetitivo (dez/2026)
+
+O risco real para desenho animado não é o aviso de "conteúdo sintético" (ele vale para o que parece
+real), e sim a regra de monetização do YouTube contra **conteúdo repetitivo ou produzido em massa**.
+O estúdio **não** esconde o uso de IA: não remove marca d'água (SynthID), metadado de origem nem tenta
+enganar detector.
+
+| Risco | Mitigação | Onde |
+|---|---|---|
+| Todo episódio com a mesma fórmula | Regra "VARIE A FÓRMULA" (escada, quem fecha, palavra do comentário, abertura); degrau livre ("DIA", "TENTATIVA", "PLANO") sem repetir o dos últimos | `roteirista.REGRAS` |
+| Mesa não via os episódios anteriores | Revisor recebe a estrutura dos 6 últimos roteiros e dá nota de **originalidade** (7º critério; repetiu escada/fecho/palavra → no máximo 5) | `roteirista.impressoes_recentes`, `debate_roteiro.montar_prompt` |
+| Repetição passando calada | Aviso na conferência: palavra do comentário já usada, ou 3 últimos com o mesmo tipo de degrau | `roteirista.conferir_boas_praticas` |
+| Frases soltas / diálogo de robô | Diálogo de bate-volta com tiradas; critério **diálogo** na mesa (#53) | `roteirista.REGRAS`, `debate_roteiro` |
+| Cara de imagem gerada | Personagens vetoriais da arte original; um desenho por cena (regra 18), sem desenho por fala; fundo sem boneco (#53) | `produtor`, `imagem_ia.ESTILO_CENARIO` |
+| Sem toque humano | Prévia e publicação continuam só do Julio (checkpoints); ajuste pedido em frase vira refação | `checkpoints.py` |

@@ -103,7 +103,12 @@ REGRAS DO CANAL (obrigatórias)
   palavras ("Oi?!", "Sério?") só quando responde a algo que acabou de ser dito.
   Nada de frase pela metade, nem fala que muda de assunto sem motivo.
 - O narrador lê o título e fecha o pedido de comentário: até 12 palavras.
-- A escalada é por DIAS: marque "capitulo": "DIA 1", "DIA 2"… nas cenas. O lugar só
+- VARIE A FÓRMULA de um episódio para o outro (vídeo com cara de fábrica é o que o
+  YouTube desmonetiza como conteúdo repetitivo): mude a escada (dias, tentativas,
+  plano A/B/C, contagem regressiva, mentira que cresce, troca de papéis), quem
+  conta a piada final, a palavra do comentário e o jeito de abrir.
+- A escalada tem degraus: marque "capitulo" em cada cena ("DIA 1", "TENTATIVA 2",
+  "PLANO B", "10 MINUTOS DEPOIS"…), sem repetir o tipo de degrau dos últimos episódios. O lugar só
   muda quando a história explica (alguém diz por que agora estão ali); prefira 2 ou 3
   lugares no vídeo inteiro a um lugar novo por cena.
 - Cada fala tem no máximo 14 palavras: é o teto da legenda na tela.
@@ -584,8 +589,65 @@ def conferir_boas_praticas(roteiro: dict) -> list[str]:
     # Escalada em dias, quando a história tem cenas para escalar
     cenas = roteiro.get("cenas", [])
     if len(cenas) >= 3 and not any(str(c.get("capitulo") or "").strip() for c in cenas):
-        avisos.append("sem escalada em dias: marque capitulo \"DIA 1\", \"DIA 2\"… nas cenas")
+        avisos.append("sem degraus de escalada: marque capitulo (\"DIA 1\", \"TENTATIVA 2\"…) nas cenas")
+    # Fórmula repetida: mesma palavra no comentário ou mesmo tipo de degrau dos últimos
+    recentes = impressoes_recentes(excluir=str(roteiro.get("titulo") or ""), brutas=True)
+    palavra = _palavra_comentario(roteiro)
+    if palavra and palavra in {x["palavra"] for x in recentes}:
+        avisos.append(f"a palavra do comentário ({palavra}) já foi usada num episódio recente: troque")
+    degrau = _tipo_degrau(roteiro)
+    if degrau and recentes[:3] and all(x["degrau"] == degrau for x in recentes[:3]):
+        avisos.append(f"os 3 últimos episódios também escalam por {degrau}: varie a escada")
     return avisos
+
+
+def _palavra_comentario(roteiro: dict) -> str:
+    m = re.findall(r"\b[A-ZÁÉÍÓÚÂÊÔÃÕÇ]{2,}\b", str(roteiro.get("comentario") or ""))
+    return m[-1] if m else ""
+
+
+def _tipo_degrau(roteiro: dict) -> str:
+    rotulos = [str(c.get("capitulo") or "").strip() for c in roteiro.get("cenas") or [] if isinstance(c, dict)]
+    rotulos = [x for x in rotulos if x]
+    if not rotulos:
+        return ""
+    return re.sub(r"[\d\s]+$", "", rotulos[0].upper()).strip() or rotulos[0].upper()
+
+
+def impressoes_recentes(limite: int = 6, excluir: str = "", brutas: bool = False) -> list:
+    """A estrutura dos últimos roteiros (degrau, lugares, palavra do comentário, abertura),
+    para a mesa cobrar variação. Sem banco ou sem roteiros, lista vazia."""
+    from .. import banco
+    try:
+        with banco.conectar() as con:
+            linhas = con.execute(
+                "SELECT e.titulo, COALESCE(r.roteiro, e.roteiro) FROM episodio e "
+                "LEFT JOIN episodio_roteiro r ON r.episodio_id = e.id ORDER BY e.id DESC LIMIT 40").fetchall()
+    except Exception:
+        return []
+    saida: list = []
+    vistos: set[str] = set()
+    for titulo, bruto in linhas:
+        try:
+            dados = json.loads(bruto or "{}")
+        except ValueError:
+            continue
+        nome = str(dados.get("titulo") or titulo or "").strip()
+        if not isinstance(dados, dict) or not dados.get("cenas") or not nome or nome == excluir or nome in vistos:
+            continue
+        vistos.add(nome)
+        cenas = [c for c in dados["cenas"] if isinstance(c, dict)]
+        primeira = next((f.get("texto") for c in cenas for f in c.get("falas") or []
+                         if isinstance(f, dict) and str(f.get("personagem", "")).lower() != "narrador"), "")
+        item = {"titulo": nome, "degrau": _tipo_degrau(dados), "palavra": _palavra_comentario(dados),
+                "lugares": " → ".join(dict.fromkeys(str(c.get("cenario") or "?") for c in cenas)),
+                "cenas": len(cenas), "abre": str(primeira or "")[:60]}
+        saida.append(item if brutas else
+                     f"{item['titulo']} — {item['cenas']} cenas; degrau: {item['degrau'] or 'nenhum'}; "
+                     f"lugares: {item['lugares']}; comenta: {item['palavra'] or '?'}; abre: \"{item['abre']}\"")
+        if len(saida) == limite:
+            break
+    return saida
 
 
 MOVIMENTOS_INSERTO = ("zoom", "pan_esq", "pan_dir", "parado")
@@ -939,6 +1001,9 @@ async def _revisar(roteiro: dict, tema: str, pilar: str, personagens: list[dict[
                    revisor: str, autor: str, conversa: str = "") -> dict:
     from . import debate_roteiro as dr
     extra = {"conversa": conversa} if conversa else {}
+    recentes = impressoes_recentes(excluir=str(roteiro.get("titulo") or ""))
+    if recentes:
+        extra["recentes"] = "\n".join(f"- {x}" for x in recentes)
     bruto = await _pedir(dr.montar_prompt(roteiro, tema, pilar, personagens, REGRAS, dr.NOME.get(autor, autor),
                                           **extra),
                          revisor, dr.MODELO_REVISOR.get(revisor))

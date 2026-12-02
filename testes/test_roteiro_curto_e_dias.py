@@ -44,7 +44,7 @@ def test_narrador_pode_falar_mais_que_o_personagem():
 
 def test_sem_dias_em_tres_cenas_vira_aviso():
     avisos = roteirista.conferir_boas_praticas(_roteiro(3))
-    assert any("escalada em dias" in a for a in avisos), avisos
+    assert any("degraus de escalada" in a for a in avisos), avisos
 
 
 def test_com_dias_marcados_nao_avisa():
