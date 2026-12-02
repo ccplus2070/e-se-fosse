@@ -928,7 +928,7 @@ function salaDesenhada(s, r) {
 }
 
 // contagem regressiva (texto e anel) a cada segundo, sem buscar o servidor
-setInterval(() => {
+function contarSala() {
   const agora = Date.now();
   document.querySelectorAll('[data-conta-ate]').forEach((el) => {
     const f = Math.max(0, Math.round((Number(el.dataset.contaAte) - agora) / 1000));
@@ -939,7 +939,8 @@ setInterval(() => {
     const falta = Math.max(0, Number(c.dataset.anelAte) - agora);
     c.style.strokeDashoffset = String(ANEL * (1 - falta / total));
   });
-}, 1000);
+}
+setInterval(contarSala, 1000);
 
 async function desenharSala(corpo) {
   const r = await api('/sala').catch(() => ({ atual: null, anteriores: [] }));
@@ -974,7 +975,7 @@ async function desenharSala(corpo) {
         <button class="btn p" data-acao="sala-criar" data-outra="1" data-id="${i.id}" data-titulo="${esc(i.titulo)}">Criar com outra virada</button>
       </div>
     </div>`;
-  corpo.innerHTML = `
+  const html = `
     <div class="cartao">
       <div class="cartao-topo"><div><h2>Sala de roteiristas</h2>
         <p>As IAs (Gemini, DeepSeek e Claude) trazem ideias engraçadas com título, gancho, virada e final, votam nas ideias umas das outras e sugerem títulos melhores. A mais votada vem primeiro. Ao criar o episódio, o roteiro é escrito a partir da ideia escolhida.</p></div></div>
@@ -993,6 +994,15 @@ async function desenharSala(corpo) {
         <div class="acoes" style="justify-content:flex-start">${(s.participantes || []).map((p) => `<span class="tag ${(s.fora || []).includes(p) ? '' : (COR_SALA[p] || '')}" style="${(s.fora || []).includes(p) ? 'text-decoration:line-through;opacity:.6' : ''}">${esc(p)}</span>`).join('')}</div>
         ${(s.mensagens || []).map(msg).join('')}</div>
     </div>` : '<p class="dica secao">Chame a sala para a primeira rodada de ideias.</p>'}`;
+  // só redesenha quando algo mudou (alguém entrou, respondeu, saiu): sem piscar a cada atualização
+  if (corpo.dataset.salaHtml !== html || !corpo.querySelector('[data-acao="sala-chamar"]')) {
+    const pilar = $('#sala-pilar')?.value, qtd = $('#sala-qtd')?.value;
+    corpo.innerHTML = html;
+    corpo.dataset.salaHtml = html;
+    if (pilar && $('#sala-pilar')) $('#sala-pilar').value = pilar;
+    if (qtd && $('#sala-qtd')) $('#sala-qtd').value = qtd;
+  }
+  contarSala();
   ACOES['sala-chamar'] = async (b) => {
     const r2 = await ocupado(b, () => api('/sala', { metodo: 'POST', corpo: { pilar: $('#sala-pilar').value, quantas: Number($('#sala-qtd').value) } }), 'chamando…');
     if (r2) { avisar('A sala está reunida: as IAs trazem ideias e depois votam (1 a 3 min).', 'bom'); desenharSala(corpo); }
