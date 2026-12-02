@@ -1337,10 +1337,24 @@ ACOES['previa-virada'] = async b => {
   }, 'Preparando a cena…');
 };
 
+function memoriaDaSerie(d) {
+  if (!d.serie) return '';
+  const capitulos = [...(d.memoria_anterior || [])];
+  if (d.roteiro) capitulos.push({capitulo: d.serie_numero, continuidade: d.roteiro.continuidade, gancho: d.roteiro.gancho});
+  if (!capitulos.length) return '';
+  return `<section class="cartao"><h3>Continuidade da série</h3>${capitulos.map(c => {
+    const m = c.continuidade;
+    return `<details ${c === capitulos.at(-1) ? 'open' : ''}><summary>Ao fim do capítulo ${esc(c.capitulo)}</summary>
+      ${m?.sabem ? `<dl>${Object.entries(m.sabem).map(([nome, fato]) => `<dt>${esc(nome)}</dt><dd>${esc(fato)}</dd>`).join('')}</dl>
+      <strong>Pendências</strong><p>${(m.pendencias || []).map(esc).join('<br>') || 'Nenhuma registrada.'}</p>` : '<p>Roteiro sem registro de continuidade.</p>'}
+      ${c.gancho ? `<p>Gancho: ${esc(c.gancho)}</p>` : ''}</details>`;
+  }).join('')}</section>`;
+}
+
 async function abaRoteiro(corpo, d) {
   const r = d.roteiro;
   if (!r) {
-    corpo.innerHTML = vazio('livro', 'Ainda sem roteiro', 'A IA escreve cenas, falas, ação de cada fala, capas e hashtags.', `<button class="btn primario" data-acao="escrever-roteiro">${ic('varinha', 'p')}Escrever roteiro</button>`);
+    corpo.innerHTML = memoriaDaSerie(d) + vazio('livro', 'Ainda sem roteiro', 'A IA escreve cenas, falas, ação de cada fala, capas e hashtags.', `<button class="btn primario" data-acao="escrever-roteiro">${ic('varinha', 'p')}Escrever roteiro</button>`);
     return;
   }
   corpo.innerHTML = `
@@ -1353,6 +1367,7 @@ async function abaRoteiro(corpo, d) {
     </div>
     <button class="btn" data-acao="previa-virada" data-id="${d.id}">Ver a virada com som</button>
     <div id="player-virada"></div>
+    ${memoriaDaSerie(d)}
     ${htmlDebate(d.debate_roteiro)}
     ${r.quadro0 ? `<p class="dica">Abertura: <b>${esc(r.quadro0.texto)}</b> com ${esc(r.quadro0.personagem)} (${esc(r.quadro0.emocao)})</p>` : ''}
     ${(r.cenas || []).map((c) => `

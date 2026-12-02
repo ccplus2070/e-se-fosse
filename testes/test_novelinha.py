@@ -279,7 +279,8 @@ def _produzir_do_zero(monkeypatch, numero: int = 2) -> tuple[dict, dict]:
 
     async def ia(prompt):
         visto["prompt"] = prompt
-        return _json_da_ia(plano["episodios"][numero - 1]["gancho"])
+        return {**_json_da_ia(plano["episodios"][numero - 1]["gancho"]),
+                "continuidade": {"sabem": {"Léo": "Viu a porta fechar."}, "pendencias": ["Abrir a porta"]}}
 
     async def produzir(rot, pasta, pers, **_k):
         visto["roteiro"] = rot
@@ -340,3 +341,18 @@ def test_criar_novelinha_grava_a_serie_nos_episodios(monkeypatch):
     assert all(e["formato"] == "novelinha" and e["serie"] == "A escola travou" for e in criados)
     # cada episódio carrega a bíblia: é de lá que o roteiro tira o gancho de antes
     assert episodios.plano_da_serie(criados[1]["id"])["serie"] == "A escola travou"
+
+def test_memoria_usa_revisao_e_isola_series_homonimas():
+    from app.servicos import direcao
+    banco.iniciar()
+    def criar(numero, sid):
+        return episodios.criar("A porta", formato="novelinha", serie_nome="O jogo",
+                               serie_numero=numero, serie_id=sid)[0]
+    primeiro, outro, segundo = criar(1, "a"), criar(1, "b"), criar(2, "a")
+    for ep in (primeiro, outro):
+        direcao.gravar_roteiro(ep["id"], {"cenas": [{}], "gancho": str(ep["id"]),
+                              "continuidade": {"sabem": {"Mel": "Viu a chave"}, "pendencias": ["Abrir"]}})
+    memoria = episodios.memoria_anterior(segundo)
+    assert len(memoria) == 1 and memoria[0]["gancho"] == str(primeiro["id"])
+    assert memoria[0]["continuidade"]["pendencias"] == ["Abrir"]
+    assert episodios.memoria_anterior(primeiro) == []

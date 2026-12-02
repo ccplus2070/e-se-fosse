@@ -245,6 +245,15 @@ def _bloco_serie(novelinha: dict[str, Any]) -> str:
     if numero > 1:
         linhas.append(f"O episódio {numero - 1} terminou prometendo: {eps[numero - 2]['gancho']}")
         linhas.append("Pague essa promessa na PRIMEIRA cena: quem clicou veio por ela.")
+    linhas.append("CONTINUIDADE. Use os registros em ordem. O mais recente descreve o estado "
+                  "ao terminar aquele capítulo. Um personagem só pode agir sobre um segredo "
+                  "depois de presenciar a descoberta ou alguém contar a ele.")
+    for registro in novelinha.get("memoria", []):
+        linhas.append(json.dumps(registro, ensure_ascii=False))
+    linhas.append('Inclua no JSON "continuidade": {"sabem":{"nome":"o que sabe e como soube"},'
+                  '"pendencias":["questão que ainda precisa de resposta"]}. Registre o estado completo '
+                  'ao fim deste capítulo, incluindo personagens ausentes com conhecimento relevante. '
+                  'Retire questões resolvidas. No último capítulo, resolva as pendências da trama.')
     linhas.append(f"A história deste episódio: {este['premissa']}")
     if numero < len(eps):
         linhas.append(f"O episódio {numero + 1} será: {eps[numero]['premissa']}")
@@ -818,6 +827,9 @@ async def escrever(tema: str, personagens: list[dict[str, Any]], *, pilar: str =
                            serie_id=novelinha["plano"].get("serie_id", ""),
                            serie_total=len(novelinha["plano"]["episodios"]))
         rel = conferir(roteiro, nomes | {p["nome"] for p in inventados})
+        if novelinha and not serie.memoria_valida(roteiro.get("continuidade")):
+            rel["ok"] = False
+            rel["erros"].append("Informe continuidade com sabem por personagem e lista de pendencias.")
         cortes = [aviso for aviso in rel["avisos"] if "fala encurtada" in aviso]
         if cortes and n + 1 < tentativas:
             prompt += "\n\nReescreva as falas longas mantendo frases completas e a piada. " + "; ".join(cortes)
@@ -919,6 +931,8 @@ async def _debater(roteiro: dict, prompt: str, tema: str, pilar: str, personagen
                 outro.update({k: roteiro[k] for k in ("formato", "serie", "serie_numero", "serie_id", "serie_total")
                               if k in roteiro})
             rel = conferir(outro, nomes | {p["nome"] for p in outro["novos_personagens"]})
+            if novelinha and not serie.memoria_valida(outro.get("continuidade")):
+                raise ErroRoteiro("Reescrita sem continuidade válida.")
             if not rel["ok"]:
                 raise ErroRoteiro("; ".join(rel["erros"])[:200])
         except Exception as erro:
