@@ -98,6 +98,11 @@ def _do_banco(linha: dict[str, Any]) -> Trabalho:
                     parametros=ler(linha.get("parametros_json"), {}))
 
 
+# Trabalhos que seguram a trava de trabalho pesado (a placa de vídeo). Só eles
+# esperam a sobra de um trabalho cancelado; os outros seguem direto.
+TIPOS_PESADOS = {"producao", "desenhista"}
+
+
 class Fila:
     """Guarda os trabalhos em memória e no banco, e roda um de cada vez."""
 
@@ -139,7 +144,16 @@ class Fila:
 
     def recuperar(self, historico: int = 50) -> list[int]:
         """Ao ligar: o que estava rodando ou na fila virou "interrompido" (o
-        processo morreu no meio). Traz os últimos trabalhos para a lista."""
+        processo morreu no meio). Traz os últimos trabalhos para a lista.
+
+        A trava de trabalho pesado de um boot anterior também sai aqui (no
+        Docker o PID é 1 dos dois lados do reinício e ela parecia nossa).
+        Trava de outro processo vivo (produzir.py no terminal) fica."""
+        from . import trava
+        try:
+            trava.limpar_obsoleta()
+        except Exception:
+            traceback.print_exc()
         try:
             with banco.conectar() as con:
                 presos = banco.dics(con.execute(
@@ -293,7 +307,14 @@ class Fila:
     # --------------------------------------------------------------- rodar
     async def rodar(self, t: Trabalho, tarefa: Callable) -> None:
         """Executa a tarefa, guardando o erro se houver."""
+        from . import trava
         try:
+            if t.tipo in TIPOS_PESADOS and trava.sobra_neste_processo():
+                # a thread de um trabalho cancelado ainda segura a trava:
+                # espera ela terminar de verdade, sem travar o painel
+                registro.anotar(f"“{t.titulo}” espera o trabalho cancelado terminar a parte "
+                                "em segundo plano.", "info", f"#{t.id}")
+                await trava.esperar_sobra()
             resultado = await tarefa(t)
             self.concluir(t, resultado or {})
         except asyncio.CancelledError:
@@ -333,9 +354,12 @@ class Fila:
         t, tarefa = self._espera.pop(pronto)
 
         async def _envolver():
-            await self.rodar(t, tarefa)
-            self._rodando = None
-            self._puxar()
+            try:
+                await self.rodar(t, tarefa)
+            finally:
+                # também depois de cancelar: o próximo da fila começa sozinho
+                self._rodando = None
+                self._puxar()
 
         self._rodando = asyncio.create_task(_envolver())
 

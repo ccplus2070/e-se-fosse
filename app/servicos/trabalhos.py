@@ -12,7 +12,6 @@ from __future__ import annotations
 
 import asyncio
 import json
-import os
 from typing import Any
 
 from .. import banco, config
@@ -31,9 +30,13 @@ def _episodio(eid: int) -> dict[str, Any]:
 
 
 def conferir_trava() -> None:
-    """423 se outro processo (ex.: produzir.py no terminal) está com a máquina."""
+    """423 se outro processo (ex.: produzir.py no terminal) está com a máquina.
+
+    O dono é conferido pelo boot_id, não só pelo PID: trava de um boot
+    anterior com o mesmo PID (Docker, processo 1) é obsoleta e sai aqui."""
+    trava.limpar_obsoleta()
     dono = trava.quem_esta_usando()
-    if dono and int(dono.get("pid") or 0) != os.getpid():
+    if dono and trava.de_outro_processo(dono):
         raise ErroEstudio(423, "OCUPADO",
                           f"Outro processo está usando a máquina: {dono.get('descricao', '?')} "
                           f"(processo {dono.get('pid', '?')}, desde {dono.get('desde', '?')}).",

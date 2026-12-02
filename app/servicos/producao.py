@@ -1,7 +1,6 @@
 """Produção de um episódio, etapa por etapa, reportando na linha do tempo."""
 from __future__ import annotations
 
-import asyncio
 import json
 from datetime import datetime
 from typing import Any
@@ -226,7 +225,7 @@ async def _montar_completo_da_serie(irmaos: list[dict[str, Any]],
     ultima = pastas[-1][1]
     destino = ultima / "saida" / "completo.mp4"
     try:
-        await asyncio.to_thread(montagem.montar_completo, videos, destino)
+        await trava.em_thread(montagem.montar_completo, videos, destino)
     except Exception as erro:
         eventos.publicar("serie.completa_falhou",
                          f"Novelinha “{irmaos[0]['serie']}”: o completo falhou "
@@ -421,7 +420,7 @@ async def _produzir_episodio(t: Trabalho, episodio_id: int, *,
                 continue
             try:
                 # o mesmo corpo em todas as expressões: o estúdio recorta a cabeça de cada uma
-                await asyncio.to_thread(
+                await trava.em_thread(
                     imagem_ia.kit_personagem, p,
                     config.PERSONAGENS / produtor.apelido(nome),
                     elenco_dinamico.POSES_KIT_VETOR, elenco_dinamico.BOCAS_KIT_VETOR,
@@ -433,7 +432,7 @@ async def _produzir_episodio(t: Trabalho, episodio_id: int, *,
         # personagem que a história criou: vira boneco no traço do canal (vetor), se der
         resumo = list(faltando)
         for nome in sorted(novos_nomes - vetoriais):
-            r = await asyncio.to_thread(elenco_dinamico.vetorizar_personagem, nome)
+            r = await trava.em_thread(elenco_dinamico.vetorizar_personagem, nome)
             resumo.append(f"{nome}: {'vetor' if r['vetor'] else 'imagem (' + r['motivo'][:60] + ')'}")
         fila.terminar(t, "arte", ", ".join(resumo))
 
@@ -449,7 +448,7 @@ async def _produzir_episodio(t: Trabalho, episodio_id: int, *,
             for i, nome in enumerate(sem_kit):
                 fila.andar(t, "angulos", i / len(sem_kit), f"{nome} ({i + 1}/{len(sem_kit)})")
                 try:
-                    r = await asyncio.to_thread(angulos.gerar, por_nome[nome], None, False, 1)
+                    r = await trava.em_thread(angulos.gerar, por_nome[nome], None, False, 1)
                     feitos_ang.append(f"{nome}: {len(r['feitas'])} vista(s)")
                 except Exception as erro:          # sem ComfyUI: o 2,5D segue com a arte de frente
                     feitos_ang.append(f"{nome}: sem ângulos ({str(erro)[:50]})")
@@ -459,24 +458,24 @@ async def _produzir_episodio(t: Trabalho, episodio_id: int, *,
     fila.comecar(t, "cenarios", "conferindo a biblioteca")
     marca = imagem_ia.RENDER_FINAL.set(not rascunho)
     try:
-        cen = await asyncio.to_thread(
+        cen = await trava.em_thread(
             elenco_dinamico.preparar_cenarios, roteiro, episodio_id, None,
             lambda fr, txt: fila.andar(t, "cenarios", fr * 0.5, txt))
         # objetos na mão: desenha e vetoriza só o que a biblioteca ainda não tem
         fila.andar(t, "cenarios", 0.6, "objetos")
-        obj = await asyncio.to_thread(elenco_dinamico.preparar_objetos, roteiro, episodio_id)
+        obj = await trava.em_thread(elenco_dinamico.preparar_objetos, roteiro, episodio_id)
         # rosto que o roteiro pede e o personagem vetor ainda não tem (bravo, triste…)
         fila.andar(t, "cenarios", 0.8, "expressões")
         vetoriais_agora = {n for n, tipo in escolha.tipos().items() if tipo == "vetor"}
         exps = []
         for nome, faltam in elenco_dinamico.expressoes_faltando(roteiro, vetoriais_agora).items():
             try:
-                r = await asyncio.to_thread(elenco_dinamico.gerar_expressoes, nome, faltam)
+                r = await trava.em_thread(elenco_dinamico.gerar_expressoes, nome, faltam)
                 exps += [f"{nome} {e}" for e in r["novas"]]
             except Exception as erro:          # sem a expressão, usa a mais parecida
                 fila.andar(t, "cenarios", 0.9, f"{nome}: {str(erro)[:60]}")
         fila.andar(t, "cenarios", 0.95, "movimentos")
-        gestos = await asyncio.to_thread(movimento_arte.preparar, roteiro, vetoriais_agora, episodio_id)
+        gestos = await trava.em_thread(movimento_arte.preparar, roteiro, vetoriais_agora, episodio_id)
     finally:
         imagem_ia.RENDER_FINAL.reset(marca)
     partes = []
@@ -518,7 +517,7 @@ async def _produzir_episodio(t: Trabalho, episodio_id: int, *,
         sem_imagem = sum(1 for c in roteiro["cenas"] for f in c.get("falas", [])
                          if f.get("_sem_momento"))
         try:
-            feito_mom = await asyncio.to_thread(
+            feito_mom = await trava.em_thread(
                 produtor.gerar_momentos, roteiro, por_nome, pasta, _andou,
                 episodio_id=episodio_id)
             detalhe = f"{feito_mom['gerados']} ações desenhadas"
@@ -535,7 +534,7 @@ async def _produzir_episodio(t: Trabalho, episodio_id: int, *,
         fila.comecar(t, "momentos", "o Desenhista está desenhando cada cena")
         from . import desenhista
         try:
-            laudo = await asyncio.to_thread(desenhista.desenhar_episodio, roteiro, por_nome,
+            laudo = await trava.em_thread(desenhista.desenhar_episodio, roteiro, por_nome,
                                             pasta, episodio_id, rascunho, _andou)
         except imagem_ia.ErroLicencaImagem:
             raise                      # a mensagem já diz qual modelo instalar

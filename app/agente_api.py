@@ -500,7 +500,7 @@ async def resumo(fresco: bool = Query(False)) -> dict[str, Any]:
     fila_r = {"rodando": ({k: rodando[k] for k in ("id", "titulo", "etapa_atual", "progresso",
                                                     "episodio_id", "tipo")} if rodando else None),
               "esperando": sum(1 for t in fila.ativos() if t["estado"] == "na_fila"),
-              "trava": dono if dono and int(dono.get("pid") or 0) != os.getpid() else None}
+              "trava": dono if trava.de_outro_processo(dono) else None}
 
     # ------------------------------------------------------------ agenda
     a7 = agenda.fila_7_dias(7)
