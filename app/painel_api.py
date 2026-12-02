@@ -109,6 +109,15 @@ def _ffmpeg() -> str:
 _cache_duracao: dict[tuple[str, float], float | None] = {}
 
 
+def _versoes(pasta: Path | None) -> dict[str, Any] | None:
+    from .servicos.produtor import versoes
+    return versoes(pasta / "saida") if pasta else None
+
+
+class EscolhaVersao(BaseModel):
+    estilo: str                        # 2d | 2-5d: qual vai para o short.mp4 (o que é publicado)
+
+
 def _arquivos_saida(pasta: Path | None) -> list[dict[str, Any]]:
     """Os arquivos prontos de UMA pasta. Não usa galeria.listar(), que mede
     a duração de todos os vídeos de todas as pastas (lento a cada 3 s)."""
@@ -227,6 +236,7 @@ def visao_geral() -> dict:
 class EdicaoEpisodio(BaseModel):
     tema: str | None = None
     pilar: str | None = None
+    estilo: str | None = None          # 2d | 2-5d | ambos
     publicar_em: str | None = None
     limpar_agenda: bool = False
 
@@ -268,11 +278,26 @@ def detalhe_episodio(eid: int) -> dict:
         "roteiro_tarefa": {k: v for k, v in tarefas.estado(f"roteiro-{eid}").items() if k != "resultado"},
         "pasta": pasta.name if pasta else None,
         "arquivos": _arquivos_saida(pasta),
+        "versoes": _versoes(pasta),
         "publicacao": publicacao,
         "publicados": publicados,
         "trabalho": trabalho,
         "publicando": [tarefas.estado(f"publicar-{eid}-{f}") for f in ("short", "longo")],
     }
+
+
+@rota.post("/episodios/{eid}/versao")
+def escolher_versao(eid: int, e: EscolhaVersao) -> dict:
+    """Ambos: escolhe qual versão (2D ou 2,5D) fica no short.mp4, que é o que vai ao ar."""
+    from .servicos.produtor import trocar_versao
+    d = detalhe_episodio(eid)
+    if not d.get("pasta"):
+        raise HTTPException(404, "Episódio ainda sem vídeo.")
+    try:
+        trocar_versao(config.EPISODIOS / d["pasta"] / "saida", e.estilo)
+    except ValueError as erro:
+        raise HTTPException(409, str(erro))
+    return detalhe_episodio(eid)
 
 
 @rota.patch("/episodios/{eid}")
@@ -285,6 +310,10 @@ def editar_episodio(eid: int, e: EdicaoEpisodio) -> dict:
     if e.pilar is not None:
         campos.append("pilar = ?")
         valores.append(e.pilar)
+    if e.estilo is not None:
+        from .servicos.episodios import normalizar_estilo
+        campos.append("estilo = ?")
+        valores.append(normalizar_estilo(e.estilo))
     if e.limpar_agenda:
         campos.append("publicar_em = NULL")
     elif e.publicar_em:

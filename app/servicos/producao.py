@@ -8,7 +8,7 @@ from typing import Any
 
 from .. import banco, config
 from . import direcao, diretor, imagem_ia, marcas, produtor, roteirista, trava, voz
-from .fila import Trabalho, fila
+from .fila import ETAPAS_EPISODIO, Trabalho, fila
 
 # Obras registradas: a lista mora em marcas.py, a mesma da conferência do
 # roteiro e do prompt de imagem. Fica o nome aqui para quem já importava.
@@ -278,6 +278,11 @@ ETAPAS_25D = [
 ]
 
 
+# Ambos: o 2D de sempre + o render 2,5D do mesmo áudio (a outra versão fica ao lado para escolher)
+ETAPAS_AMBOS = [e for e in ETAPAS_EPISODIO if e[0] not in ("capas", "agenda")] + [
+    ("angulos", "Ângulos do elenco (3D)"), ("render25d", "Versão 2,5D (PC)"), ("capas", "Capas"), ("agenda", "Agendamento")]
+
+
 async def produzir_episodio(t: Trabalho, episodio_id: int, *,
                             rascunho: bool = True, longo: bool = False,
                             estilo: str = "2d") -> dict[str, Any]:
@@ -432,8 +437,8 @@ async def _produzir_episodio(t: Trabalho, episodio_id: int, *,
             resumo.append(f"{nome}: {'vetor' if r['vetor'] else 'imagem (' + r['motivo'][:60] + ')'}")
         fila.terminar(t, "arte", ", ".join(resumo))
 
-    # ------------------------------------------- ângulos do elenco (só 2,5D)
-    if estilo == "2-5d":
+    # ------------------------------------------- ângulos do elenco (2,5D e ambos)
+    if estilo in ("2-5d", "ambos"):
         from . import angulos
         sem_kit = [n for n in usados if n in por_nome and not angulos.tem_kit(n)]
         if not sem_kit:
@@ -557,6 +562,13 @@ async def _produzir_episodio(t: Trabalho, episodio_id: int, *,
 
     async def _render(fracao: float, texto: str) -> None:
         """Progresso do 2,5D no banner: câmera 3D pronta, depois o render quadro a quadro no PC."""
+        if estilo == "ambos":                       # a versão 2,5D vem depois do 2D, numa etapa própria
+            if not passo_25d["camera"]:
+                passo_25d["camera"] = True
+                fila.comecar(t, "render25d", texto)
+            else:
+                fila.andar(t, "render25d", fracao, texto)
+            return
         if not passo_25d["camera"]:
             passo_25d["camera"] = True
             fila.terminar(t, "vozes", "falas geradas")
@@ -568,7 +580,7 @@ async def _produzir_episodio(t: Trabalho, episodio_id: int, *,
     feito = await produtor.produzir(roteiro, pasta, por_nome,
                                    rascunho=rascunho, momentos=False,
                                    episodio_id=episodio_id, desenhar=False,
-                                   estilo=estilo, ao_andar=_render if estilo == "2-5d" else None)
+                                   estilo=estilo, ao_andar=_render if estilo in ("2-5d", "ambos") else None)
 
     fila.terminar(t, "vozes", f"{feito['falas']} falas geradas")
     fila.terminar(t, "som", "ambiente, trilha e efeitos")
@@ -579,6 +591,9 @@ async def _produzir_episodio(t: Trabalho, episodio_id: int, *,
     else:
         fila.terminar(t, "cenas", f"{len(roteiro['cenas'])} cenas")
         fila.terminar(t, "montagem", f"{feito['duracao']}s · Short e longo")
+        if estilo == "ambos":
+            fila.terminar(t, "render25d", "versão 2,5D pronta: escolha qual publicar na aba Publicar"
+                          if feito.get("outra_versao") else f"sem a versão 2,5D ({feito.get('erro_25d', 'PC fora')})")
     fila.terminar(t, "capas", f"{len(feito.get('capas', []))} capas")
 
     # -------------------------------------------------------------- agenda

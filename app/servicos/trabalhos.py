@@ -105,7 +105,7 @@ def pedir_producao(eid: int, rascunho: bool = True, longo: bool = False,
         with banco.conectar() as con:
             con.execute("UPDATE episodio SET estilo = ? WHERE id = ?", (estilo, eid))
     parametros = {"episodio_id": eid, "rascunho": bool(rascunho), "longo": bool(longo), "estilo": estilo}
-    etapas = producao.ETAPAS_25D if estilo == "2-5d" else None
+    etapas = producao.ETAPAS_25D if estilo == "2-5d" else producao.ETAPAS_AMBOS if estilo == "ambos" else None
     t = fila.novo(ep["titulo"] or ep["tema"], episodio_id=eid, tipo="producao",
                   parametros=parametros, **({"etapas": etapas} if etapas else {}))
 
