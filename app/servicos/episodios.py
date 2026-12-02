@@ -90,6 +90,14 @@ def criar(tema: str, pilar: str = "Escola", elenco: list[str] | None = None,
     return novo, avisos
 
 
+def _briefing(eid: int) -> str:
+    try:
+        from . import sala_roteiristas
+        return sala_roteiristas.ler_briefing(eid)
+    except Exception:
+        return ""
+
+
 def salvar_roteiro(eid: int, roteiro: dict[str, Any], por: str = "") -> None:
     """Grava o roteiro revisado e zera as correções de direção (cenas novas)."""
     direcao.gravar_roteiro(eid, roteiro)
@@ -246,7 +254,8 @@ async def escrever_roteiro(eid: int, pedido: str = "") -> dict[str, Any]:
     try:
         roteiro = await roteirista.escrever(tema, personagens, pilar=ep["pilar"] or "Escola", cenas=5,
                                             tipo="short", anteriores=producao._anteriores(eid, tema),
-                                            novelinha=novelinha_do_episodio(eid, ep), correcao=pedido)
+                                            novelinha=novelinha_do_episodio(eid, ep), correcao=pedido,
+                                            briefing=_briefing(eid))
     except roteirista.ErroRoteiro as erro:
         reprovado = isinstance(erro, roteirista.RoteiroReprovado)
         if reprovado:

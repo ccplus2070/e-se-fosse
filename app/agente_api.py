@@ -176,6 +176,34 @@ def openapi_agente(app) -> dict[str, Any]:
                            "securitySchemes": completo.get("components", {}).get("securitySchemes", {})}}
 
 
+class PedidoSalaAgente(BaseModel):
+    pilar: str = "Escola"
+    quantas: int = 6
+
+
+@rota.get("/sala", response_model=Resposta, operation_id="agente_sala", responses=ERROS,
+          summary="Sala de roteiristas: a última rodada de ideias engraçadas, ranqueadas")
+def ver_sala_agente() -> dict[str, Any]:
+    from .servicos import sala_roteiristas
+    s = sala_roteiristas.ler_atual() or {}
+    return {"ok": True, "ao_vivo": s.get("ao_vivo", False), "pilar": s.get("pilar"),
+            "ideias": [{k: i.get(k) for k in ("id", "titulo", "premissa", "gancho", "virada", "final", "elenco",
+                                               "nota", "titulos_alternativos")} for i in s.get("ideias") or []]}
+
+
+@rota.post("/sala", status_code=202, response_model=Resposta, operation_id="agente_sala_chamar",
+           responses=ERROS, summary="Abrir a Sala de roteiristas (brainstorm + votação das IAs)")
+async def chamar_sala_agente(p: PedidoSalaAgente, idempotency_key: str | None = Header(None)):
+    from .servicos import producao, sala_roteiristas, tarefas
+
+    async def fazer():
+        async def rodar():
+            return await sala_roteiristas.rodar(p.pilar, max(2, min(p.quantas, 12)), producao._elenco(),
+                                               producao._anteriores())
+        return 202, {"ok": True, "tarefa": tarefas.rodar("sala-roteiristas", "Sala de roteiristas", rodar)}
+    return await idempotente(idempotency_key, "sala_chamar", p.model_dump(), fazer)
+
+
 class PedidoAtelieAgente(BaseModel):
     personagem: str
     tipo: str                    # angulo | boca | sequencia | refazer

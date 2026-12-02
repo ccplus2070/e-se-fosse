@@ -4,6 +4,11 @@ O que mudou no estúdio para o agente, do mais novo para o mais antigo. Toda mel
 afeta o Grok (rotas, comandos, regras de uso ou o prompt) entra aqui e aparece no painel
 em Sistema › Integração e no Manual (/grok).
 
+## 2026-12-02 · Sala de roteiristas (ideias engraçadas votadas pelas IAs)
+- `POST /api/agente/sala` `{pilar, quantas}`: abre a sala (Gemini, DeepSeek e Claude fazem brainstorm e votam nas ideias umas das outras). Roda em segundo plano.
+- `GET /api/agente/sala`: a última rodada, ranqueada: título, premissa, gancho, virada, final, elenco, nota e títulos alternativos.
+- No painel, a ideia escolhida vira episódio com o briefing guardado: o roteiro é escrito a partir do gancho, da virada e do final.
+
 ## 2026-12-02 · Voz principal: Chatterbox, com a entonação dada pelo roteiro
 - Cada fala do roteiro aceita `intensidade` (1 contido .. 5 explosão), `ritmo` (lento|normal|rapido) e `enfase` (uma palavra da própria fala). Sem eles, a intensidade vem da emoção.
 - A voz sai no Chatterbox (MIT) na placa do PC; sem o PC, o episódio inteiro sai no Edge (aviso no trabalho). Fala que embola é refeita com menos exagero (conferência de fala).

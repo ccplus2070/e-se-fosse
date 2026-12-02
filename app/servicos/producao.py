@@ -344,7 +344,8 @@ async def _produzir_episodio(t: Trabalho, episodio_id: int, *,
         roteiro = await roteirista.escrever(
             tema, personagens, pilar=ep["pilar"] or "Escola",
             cenas=14 if longo else 5, tipo="longo" if longo else "short",
-            anteriores=_anteriores(episodio_id, tema), novelinha=novelinha)
+            anteriores=_anteriores(episodio_id, tema), novelinha=novelinha,
+            briefing=episodios._briefing(episodio_id))
         rel = roteiro.pop("_revisao", {})
         from . import debate_roteiro
         debate_roteiro.salvar(episodio_id, roteiro.pop("_debate", None))

@@ -437,6 +437,50 @@ async def sugerir_ideias(p: PedidoIdeias) -> dict:
     return {"temas": temas, "pilar": p.pilar}
 
 
+class PedidoSala(BaseModel):
+    pilar: str = "Escola"
+    quantas: int = 6
+
+
+@rota.post("/sala", status_code=202)
+def chamar_sala(p: PedidoSala) -> dict:
+    """Abre a Sala de roteiristas (as IAs fazem brainstorm e votam). Em segundo plano; acompanhe em GET /sala."""
+    from .servicos import producao, sala_roteiristas, tarefas
+
+    async def fazer():
+        return await sala_roteiristas.rodar(p.pilar, max(2, min(p.quantas, 12)), producao._elenco(),
+                                           producao._anteriores())
+    return {"ok": True, "tarefa": tarefas.rodar("sala-roteiristas", "Sala de roteiristas", fazer)}
+
+
+@rota.get("/sala")
+def ver_sala() -> dict:
+    from .servicos import sala_roteiristas, tarefas
+    return {"atual": sala_roteiristas.ler_atual(), "tarefa": tarefas.estado("sala-roteiristas")
+            if hasattr(tarefas, "estado") else None,
+            "anteriores": [{"id": s["id"], "pilar": s.get("pilar"), "ideias": s.get("ideias", [])}
+                           for s in sala_roteiristas.historico(6)]}
+
+
+class CriarDaSala(BaseModel):
+    titulo: str | None = None          # um dos títulos alternativos, se você preferiu
+    estilo: str = "2d"
+
+
+@rota.post("/sala/ideias/{iid}/criar", status_code=201)
+def criar_da_sala(iid: str, c: CriarDaSala) -> dict:
+    """Vira episódio com o briefing da ideia (o roteirista escreve a partir dele)."""
+    from .servicos import episodios, sala_roteiristas
+    ideia = sala_roteiristas.achar_ideia(iid)
+    if not ideia:
+        raise HTTPException(404, "Ideia não encontrada.")
+    titulo = (c.titulo or ideia["titulo"]).strip()
+    ep, avisos = episodios.criar(titulo, ideia.get("pilar", "Escola"), ideia.get("elenco") or [],
+                                 "sala-roteiristas", estilo=c.estilo)
+    sala_roteiristas.guardar_briefing(ep["id"], {**ideia, "titulo": titulo})
+    return {**ep, "avisos": avisos}
+
+
 @rota.get("/radar")
 def ver_radar() -> dict:
     from .servicos import radar

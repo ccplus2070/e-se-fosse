@@ -787,10 +787,12 @@ async def escrever(tema: str, personagens: list[dict[str, Any]], *, pilar: str =
                    cenas: int = 5, tipo: str = "short",
                    anteriores: list[str] | None = None,
                    novelinha: dict[str, Any] | None = None,
-                   tentativas: int = 3, correcao: str = "") -> dict[str, Any]:
+                   tentativas: int = 3, correcao: str = "", briefing: str = "") -> dict[str, Any]:
     cfg = config.carregar()["roteiro"]
     prompt = montar_prompt(tema, personagens, pilar=pilar, cenas=cenas,
                            tipo=tipo, anteriores=anteriores, novelinha=novelinha)
+    if briefing:
+        prompt += (f"\n\nIDEIA APROVADA NA SALA DE ROTEIRISTAS (escreva a partir dela, sem perder a graça): {briefing}")
     if correcao:
         prompt += (f"\n\nO ROTEIRO ANTERIOR FOI REPROVADO pelo dono do canal. Pedido dele: \"{correcao}\". "
                    "Escreva um roteiro novo que resolva isso, mantendo todas as regras.")
