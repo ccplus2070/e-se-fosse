@@ -686,7 +686,8 @@ function desenharReuniao(ate) {
   const n = Math.max(dentro.length, 1);
   const lugares = dentro.map((p, k) => {
     const ang = Math.PI * (1.08 + (0.84 * (k + 0.5)) / n);          // arco de cima da mesa
-    const x = 50 + 30 * Math.cos(ang), y = 47 + 7 * Math.sin(ang);   // sentados na borda de trás da mesa
+    const x = 26 + (48 * (k + 0.5)) / n, y = 49.5;                       // em fila atrás da mesa, como na sala de cima
+    void ang;
     const est = p === pensando ? 'pensando' : p === falando ? 'falando' : 'ouvindo';
     return `<div class="lugar ${est}" style="left:${x}%;top:${y}%">
       ${est === 'pensando' ? '<div class="sala-balao">pensando…</div>' : est === 'falando' ? '<div class="sala-balao">💬</div>' : ''}
