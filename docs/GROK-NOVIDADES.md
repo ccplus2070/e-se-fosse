@@ -4,6 +4,17 @@ O que mudou no estúdio para o agente, do mais novo para o mais antigo. Toda mel
 afeta o Grok (rotas, comandos, regras de uso ou o prompt) entra aqui e aparece no painel
 em Sistema › Integração e no Manual (/grok).
 
+## 2026-12-02 · Elenco de apoio e figurantes
+- O personagem tem `categoria` (`fixo`, `coadjuvante`, `apoio`, `figurante`) e `lugar`
+  (banco 11). O Seu Tião é coadjuvante da escola.
+- O roteiro cria quem o lugar pede em `novos_personagens` com `categoria` e `lugar`: até 2 que
+  falam e até 2 figurantes (sem voz) por episódio.
+- Cada cena pode ter `figurantes`: `grupo` (bonecos ao fundo, 1 a 4), `multidao` (camada de gente,
+  `densidade` pouca|cheia) ou `criado` (o figurante da história, pelo `nome`), com `acao`
+  parados|fila|passando|plateia|conversando. No close não aparecem.
+- Roteiro novo da IA: o Léo fala sempre e no máximo 4 falam no Short (6 no longo), fora o Narrador.
+  Ao revisar um roteiro, cobre isso e sugira figurantes quando o lugar estiver vazio demais.
+
 ## 2026-12-02 · Sem rascunho: toda produção sai em 1080p
 - `POST /api/agente/episodios/{id}/produzir`: o campo `rascunho` é ignorado; sai sempre em 1080p com qualidade final.
 - Aprovar roteiro e desenhos ficou opcional antes de produzir (não dá mais 409 CHECKPOINT_PENDENTE). Prévia e publicação continuam só do Julio.
