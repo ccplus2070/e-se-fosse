@@ -20,8 +20,12 @@ def produzir_falso(monkeypatch):
         await asyncio.sleep(0.4)
         fila_mod.fila.terminar(t, "tema")
         return {"pasta": f"ep{eid:03d}-falso"}
-    from app.servicos import producao
+    from app.servicos import producao, trabalhos
+
+    async def licencas_ok(eid):                  # a conferência de licença não é o que se testa aqui
+        return None
     monkeypatch.setattr(producao, "produzir_episodio", falso)
+    monkeypatch.setattr(trabalhos, "conferir_licencas", licencas_ok)
 
 
 @pytest.fixture
@@ -42,7 +46,7 @@ def test_trabalho_fica_gravado_no_banco(cliente, produzir_falso):
     with banco.conectar() as con:
         linha = dict(con.execute("SELECT * FROM trabalho WHERE id = ?", (t["id"],)).fetchone())
     assert linha["tipo"] == "producao"
-    assert json.loads(linha["parametros_json"]) == {"episodio_id": eid, "rascunho": True, "longo": False, "estilo": "2d"}
+    assert json.loads(linha["parametros_json"]) == {"episodio_id": eid, "rascunho": False, "longo": False, "estilo": "2d"}
 
 
 def test_reiniciar_vira_interrompido_com_evento(cliente):

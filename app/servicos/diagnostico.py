@@ -113,11 +113,24 @@ def _imagem() -> list[dict[str, Any]]:
     # O ComfyUI é o caminho principal: o diagnóstico já diz qual modelo vai
     # entrar no render final e se a licença dele é comercial.
     url = config.carregar()["imagem"].get("comfyui_url", "")
+    from . import pc_noturno
+    if pc_noturno.ativo() and not pc_noturno.online():
+        # PC desligado: o porteiro liga o ComfyUI quando houver desenho; não é para cair no Gemini
+        modo = pc_noturno.controle().get("modo")
+        itens.append(_item("ComfyUI local (grátis)", "aviso",
+                           ("Docker do PC desligado em Ajustes: desenho espera na fila." if modo == "desligado"
+                            else f"PC desligado ({url}): o porteiro liga o ComfyUI quando houver desenho."),
+                           id="comfyui", usavel=True))
+        url = None
     try:
         from . import comfyui
+        if url is None:
+            raise StopIteration
         caminho = comfyui.caminho_disponivel(final=True)
         itens.append(_item("ComfyUI local (grátis)", "ok" if caminho["ok"] else "falta",
                            caminho["detalhe"], id="comfyui", usavel=caminho["ok"]))
+    except StopIteration:
+        pass
     except Exception as erro:
         itens.append(_item("ComfyUI local (grátis)", "falta",
                            f"não está rodando em {url} ({str(erro)[:60]})",

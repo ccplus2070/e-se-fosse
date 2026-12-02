@@ -846,16 +846,15 @@ def desenhos(eid: int) -> dict[str, Any]:
 
 @rota.post("/episodios/{eid}/produzir", status_code=202, response_model=Resposta,
            operation_id="agente_produzir", responses=ERROS,
-           summary="Produzir rascunho ou final")
+           summary="Produzir (sempre 1080p, qualidade final)")
 async def produzir(eid: int, p: PedidoProducaoAgente, idempotency_key: str | None = Header(None)):
     """Final (rascunho=false): confere checkpoints (409) e regra 19 (422) antes
     de enfileirar. Já na fila: devolve o mesmo trabalho com ja_na_fila=true."""
     from .servicos import trabalhos
 
     async def fazer():
-        if not p.rascunho:
-            await trabalhos.conferir_final(eid)
-        t, ja = trabalhos.pedir_producao(eid, p.rascunho, p.longo, p.estilo)
+        await trabalhos.conferir_licencas(eid)      # sem rascunho: toda produção é a final (1080p)
+        t, ja = trabalhos.pedir_producao(eid, False, p.longo, p.estilo)
         return 202, {"ok": True, "ja_na_fila": ja, "trabalho": t.como_dict()}
     return await idempotente(idempotency_key, f"produzir:{eid}", p.model_dump(), fazer)
 

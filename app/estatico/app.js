@@ -547,7 +547,7 @@ async function atualizarMesa() {
 
 const ACOES = {};
 ACOES['cc-produzir'] = (b) => ocupado(b, () => produzirEpisodio(GAVETA.id, {
-  rascunho: $('#cc-rascunho')?.checked !== false, estilo: GAVETA.dados?.estilo || '2d',
+  rascunho: false, estilo: GAVETA.dados?.estilo || '2d',
 }), 'enviando…');
 // estilo marcado no cartão "Começar o vídeo" fica gravado no episódio na hora
 document.addEventListener('click', async (e) => {
@@ -1268,7 +1268,7 @@ function cartaoComecar(d) {
     ${passo(1, 'Roteiro', linhaRoteiro)}
     ${passo(2, 'Estilo do vídeo', `${segmentos('cc-estilo', ESTILOS, estilo)}
       <span class="dica" id="cc-estilo-dica">${estilo === '2-5d' ? 'Câmera 3D voando pelo cenário (renderiza no PC).' : estilo === 'ambos' ? 'As duas versões com o mesmo áudio; você escolhe qual publica.' : 'O desenho de sempre.'}</span>`)}
-    ${passo(3, 'Produzir', `${interruptor('cc-rascunho', 'Rascunho (720p, mais rápido)', true)}
+    ${passo(3, 'Produzir', `<span class="dica">Sai em 1080p, pronto para publicar.</span>
       <button class="btn primario" data-acao="cc-produzir" ${escrevendo ? 'disabled' : ''}>${ic('play', 'p')}Produzir vídeo</button>
       ${revisado ? '<button class="btn p" data-acao="ir-aba" data-aba="direcao">Ajustar a direção antes</button>' : ''}`)}
   </section>`;
@@ -1283,7 +1283,7 @@ async function carregarAprovacoes(eid) {
   try {
     const { checkpoints } = await api(`/episodios/${eid}/checkpoints`);
     caixa.innerHTML = `<div class="cartao-topo"><div><h2>Aprovações</h2>
-        <p>Roteiro e desenhos: você ou o Grok Bot. Prévia e publicação: só você.</p></div></div>
+        <p>Roteiro e desenhos: opcionais (dá para produzir sem). Prévia e publicação: só você, antes de ir ao ar.</p></div></div>
       <div class="lista">${checkpoints.map((c) => `
         <div class="lista-item" style="flex-wrap:wrap">
           <div class="corpo"><strong>${esc(NOME_ETAPA[c.etapa] || c.etapa)}</strong>
@@ -1614,7 +1614,7 @@ async function salvarDirecao(b) {
 ACOES['dir-salvar'] = async (b) => { if (await salvarDirecao(b)) desenharAbaEpisodio(); };
 ACOES['dir-produzir'] = async (b) => {
   if (!await salvarDirecao(b)) return;
-  await produzirEpisodio(GAVETA.id, { rascunho: true, longo: false });
+  await produzirEpisodio(GAVETA.id, { rascunho: false, longo: false });
 };
 
 // ------------------------------------------------------------------ áudio
@@ -1674,7 +1674,7 @@ async function abaProducao(corpo, d) {
       </div>
       <p class="dica" id="prod-estilo-dica" style="margin:-4px 0 12px">${(d.estilo || '2d') === '2-5d' ? 'Mesmo roteiro, vozes e som; o vídeo sai do motor 2,5D no PC (Short vertical e, com o vídeo longo ligado, também o 16:9 do YouTube; ~20 s de render por segundo).' : 'O desenho de sempre: Desenhista, cenas e montagem.'}</p>
       <div class="pilha" style="gap:10px;margin-bottom:16px">
-        ${interruptor('prod-rascunho', 'Rascunho (720p, bem mais rápido)', true)}
+        <span class="dica">Sai em 1080p, pronto para publicar.</span>
         ${interruptor('prod-longo', 'Vídeo longo (14 cenas, 5–6 min)', false, revisado ? 'disabled' : '')}
         ${revisado ? '<span class="dica">O vídeo longo precisa de um roteiro próprio; o revisado tem 5 cenas.</span>' : ''}
       </div>
@@ -1687,7 +1687,7 @@ async function abaProducao(corpo, d) {
 ACOES['prod-iniciar'] = (b) => {
   const estilo = $('[data-seg="prod-estilo"] [aria-pressed="true"]')?.dataset.valor || GAVETA.dados?.estilo || '2d';
   return ocupado(b, () => produzirEpisodio(GAVETA.id, {
-    rascunho: $('#prod-rascunho').checked, longo: $('#prod-longo').checked && !$('#prod-longo').disabled,
+    rascunho: false, longo: $('#prod-longo').checked && !$('#prod-longo').disabled,
     estilo,
   }), 'enviando…');
 };
@@ -2278,10 +2278,15 @@ async function desenharElenco() {
       <div>${Object.keys(grupos).length ? `<div class="mosaico">${Object.entries(grupos).map(([nome, itens]) => {
         const h = itens.find((i) => !i.vertical) || itens[0];
         const r = rotuloCenario(nome);
-        return `<a class="peca-cartao" href="${esc(h.url)}" target="_blank" rel="noopener">
-          <div class="peca-imagem"><img src="${esc(h.url)}" alt="${esc(r.nome)}" loading="lazy">
-            ${r.historia ? '<span class="selos"><span class="tag roxa">criado por uma história</span></span>' : ''}</div>
-          <div class="peca-corpo"><strong>${esc(r.nome)}${r.hora ? ` · ${esc(r.hora)}` : ''}</strong><span class="dica">${itens.map((i) => i.vertical ? '9:16' : '16:9').join(' · ')}</span></div></a>`;
+        const id = r.hora ? nome.slice(0, -(r.hora.length + 1)) : nome;
+        return `<div class="peca-cartao">
+          <a href="${esc(h.url)}" target="_blank" rel="noopener"><div class="peca-imagem"><img src="${esc(h.url)}" alt="${esc(r.nome)}" loading="lazy">
+            ${r.historia ? '<span class="selos"><span class="tag roxa">criado por uma história</span></span>' : ''}</div></a>
+          <div class="peca-corpo"><strong>${esc(r.nome)}${r.hora ? ` · ${esc(r.hora)}` : ''}</strong><span class="dica">${itens.map((i) => i.vertical ? '9:16' : '16:9').join(' · ')}</span>
+            <div class="acoes" style="justify-content:flex-start;margin-top:6px">
+              ${r.hora && c.tipos.includes(id) ? `<button class="btn p" data-acao="cenario-refazer" data-tipo="${esc(id)}" data-hora="${esc(r.hora)}" title="Desenha de novo (16:9 e 9:16)">${ic('girar', 'p')}Refazer</button>` : ''}
+              <button class="btn p perigo" data-acao="cenario-apagar" data-nome="${esc(nome)}" title="Vai para a lixeira; dá para recuperar">${ic('lixo', 'p')}Apagar</button>
+            </div></div></div>`;
       }).join('')}</div>` : vazio('imagem', 'Nenhum cenário ainda')}</div>
       <section class="cartao">
         <h2 style="margin-bottom:6px">Desenhar cenário</h2>
@@ -2460,6 +2465,15 @@ ACOES['voz-personagem'] = async (b) => {
 ACOES['angulos-personagem'] = async (b) => {
   const r = await ocupado(b, () => api(`/personagens/${GAVETA.id}/angulos`, { metodo: 'POST' }), 'pedindo…');
   if (r) avisar('Desenhando os ângulos no PC (1 a 3 min). Eles entram sozinhos nos vídeos 2,5D.', 'bom');
+};
+ACOES['cenario-apagar'] = async (b) => {
+  if (!window.confirm('Apagar este cenário (16:9 e 9:16)? Ele vai para a lixeira do servidor; a próxima história que pedir esse lugar desenha de novo.')) return;
+  const r = await ocupado(b, () => api(`/cenarios/${b.dataset.nome}`, { metodo: 'DELETE' }), 'apagando…');
+  if (r) { avisar('Cenário apagado (foi para a lixeira).', 'bom'); desenharElenco(); }
+};
+ACOES['cenario-refazer'] = async (b) => {
+  const r = await ocupado(b, () => api('/cenarios', { metodo: 'POST', corpo: { tipo: b.dataset.tipo, hora: b.dataset.hora } }), 'pedindo…');
+  if (r) avisar('Desenhando o cenário de novo (o PC liga o ComfyUI). Aparece aqui em 1 a 3 min.', 'bom');
 };
 ACOES['arte-personagem'] = async (b) => {
   const r = await ocupado(b, () => api(`/personagens/${GAVETA.id}/arte`, { metodo: 'POST' }), 'desenhando…');

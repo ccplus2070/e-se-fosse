@@ -63,6 +63,28 @@ def roteiro_e_pasta(eid: int):
 # Produção
 # --------------------------------------------------------------------------- #
 
+async def conferir_licencas(eid: int) -> None:
+    """Toda produção (decisão do Julio, 02/12/2026: não há mais rascunho; sai sempre em 1080p com
+    qualidade final): confere só a licença comercial da voz e do desenho (regra 19). As aprovações
+    de roteiro e desenhos ficaram opcionais; prévia e publicação continuam só do Julio."""
+    from . import comfyui, voz
+    # Chatterbox (MIT) e Edge são de uso comercial: nada a conferir, e sem esperar o PC ligar
+    # (a escolha da voz do Chatterbox espera o PC; aqui travaria o botão "Produzir" por minutos).
+    if voz._cfg().get("provedor", "edge") not in ("edge", "chatterbox"):
+        try:
+            await voz.provedor_do_episodio(rascunho=False)
+        except voz.ErroVoz as erro:
+            if "COMERCIAL" in str(erro).upper():
+                raise ErroEstudio(422, "REGRA_19", str(erro), "Troque o motor de voz por um comercial.",
+                                  regra=19) from erro
+    from . import pc_noturno
+    if config.carregar()["imagem"].get("provedor", "comfyui") == "comfyui" and             not (pc_noturno.ativo() and not pc_noturno.online()):       # PC desligado: confere na produção
+        caminho = await asyncio.to_thread(comfyui.caminho_disponivel, None, True)
+        if caminho.get("licenca") is False:
+            raise ErroEstudio(422, "REGRA_19", caminho["detalhe"],
+                              "Instale o FLUX.2 [klein] 4B (Apache 2.0).", regra=19)
+
+
 async def conferir_final(eid: int) -> None:
     """Antes de enfileirar o render FINAL: checkpoints e regra 19.
 
@@ -89,7 +111,7 @@ async def conferir_final(eid: int) -> None:
                               "Instale o FLUX.2 [klein] 4B (Apache 2.0).", regra=19)
 
 
-def pedir_producao(eid: int, rascunho: bool = True, longo: bool = False,
+def pedir_producao(eid: int, rascunho: bool = False, longo: bool = False,
                    estilo: str | None = None) -> tuple[Trabalho, bool]:
     """Põe a produção na fila. Devolve (trabalho, já_estava_na_fila).
     Para o render final, chame antes conferir_final(eid)."""
@@ -98,6 +120,7 @@ def pedir_producao(eid: int, rascunho: bool = True, longo: bool = False,
     for t in fila.ativos():
         if t["episodio_id"] == eid and t["tipo"] == "producao":
             return fila.ver(t["id"]), True
+    rascunho = False                    # sem rascunho: sempre 1080p e qualidade final
     conferir_trava()
     from . import episodios as _eps
     estilo = _eps.normalizar_estilo(estilo or ep.get("estilo") or "2d")
