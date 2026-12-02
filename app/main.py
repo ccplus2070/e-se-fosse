@@ -360,7 +360,7 @@ def atelie_agora() -> dict:
     """Desenha o próximo item da fila já (sem esperar o estúdio ficar ocioso)."""
     import asyncio as _a
     from .servicos import atelie, pc_noturno, tarefas
-    pc_noturno.pedir_pc("ateliê do elenco")
+    pc_noturno.pedir_pc("ateliê do elenco", ("comfyui",))
 
     async def fazer():
         return await _a.to_thread(atelie.trabalhar_um, atelie.elenco_do_banco())

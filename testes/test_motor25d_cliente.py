@@ -79,6 +79,6 @@ def test_esperar_pede_o_pc(monkeypatch):
     from app.servicos import pc_noturno
     pedidos = []
     monkeypatch.setattr(motor25d, "no_ar", lambda: False)
-    monkeypatch.setattr(pc_noturno, "pedir_pc", lambda m: pedidos.append(m))
+    monkeypatch.setattr(pc_noturno, "pedir_pc", lambda m, servicos=(): pedidos.append((m, tuple(servicos))))
     assert asyncio.run(motor25d.esperar(limite_s=0, intervalo_s=0)) is False
-    assert pedidos == ["render 2,5D"]
+    assert pedidos == [("render 2,5D", ("motor25d",))]

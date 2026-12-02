@@ -1195,6 +1195,53 @@ def pilares_lista() -> dict:
 # Docker do PC (ComfyUI): está na rede agora?
 # --------------------------------------------------------------------------- #
 
+class ControleDocker(BaseModel):
+    modo: str | None = None                 # automatico | ligado | desligado
+    horas: float | None = None              # com modo=ligado: por quanto tempo
+    ocioso_min: int | None = None
+    atelie_pode_ligar: bool | None = None
+
+
+@rota.patch("/pc/controle")
+def ajustar_docker_pc(c: ControleDocker) -> dict:
+    """Ajustes › Docker do PC: o porteiro lê em até 1 minuto."""
+    from datetime import datetime, timedelta
+    from .servicos import pc_noturno
+    atual = pc_noturno.controle()
+    if c.modo is not None:
+        if c.modo not in ("automatico", "ligado", "desligado"):
+            raise HTTPException(400, "modo: automatico, ligado ou desligado")
+        atual["modo"] = c.modo
+        atual["ligado_ate"] = ((datetime.now().astimezone() + timedelta(hours=max(0.25, min(c.horas or 1, 12))))
+                               .isoformat(timespec="minutes") if c.modo == "ligado" else None)
+    if c.ocioso_min is not None:
+        atual["ocioso_min"] = max(2, min(int(c.ocioso_min), 240))
+    if c.atelie_pode_ligar is not None:
+        atual["atelie_pode_ligar"] = bool(c.atelie_pode_ligar)
+    return pc_noturno.salvar_controle(atual)
+
+
+async def _servicos_do_pc() -> dict:
+    """Cada serviço do Docker do PC responde? (consulta rápida, em paralelo)"""
+    import os
+    import httpx
+    from .servicos import comfyui
+    base = comfyui._url().rsplit(":", 1)[0]
+    urls = {"comfyui": f"{comfyui._url()}/system_stats",
+            "ouvido": (os.environ.get("ESTUDIO_OUVIDO_URL") or f"{base}:8190").rstrip("/") + "/saude",
+            "voz": (os.environ.get("ESTUDIO_CHATTERBOX_URL") or f"{base}:8192").rstrip("/") + "/saude",
+            "motor25d": (os.environ.get("ESTUDIO_MOTOR25D_URL") or f"{base}:8191").rstrip("/") + "/saude"}
+
+    async def um(url):
+        try:
+            async with httpx.AsyncClient(timeout=3) as cli:
+                return (await cli.get(url)).status_code == 200
+        except Exception:
+            return False
+    r = await asyncio.gather(*(um(u) for u in urls.values()))
+    return dict(zip(urls, r))
+
+
 @rota.get("/pc")
 async def estado_do_pc() -> dict:
     """No servidor 24 h vem do laço do pc_noturno (a cada minuto); no PC, testa o ComfyUI na hora."""
@@ -1204,4 +1251,5 @@ async def estado_do_pc() -> dict:
         no_ar = await asyncio.to_thread(comfyui.no_ar)
         pc_noturno.marcar(no_ar)
         e = {**pc_noturno.estado(), "online": no_ar}
-    return e
+    return {**e, "controle": pc_noturno.controle(), "servicos": await _servicos_do_pc(),
+            "demanda": pc_noturno.demanda()}

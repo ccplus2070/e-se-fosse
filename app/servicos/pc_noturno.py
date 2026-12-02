@@ -23,6 +23,11 @@ _estado: dict[str, Any] = {"online": None, "desde": None, "ultima_checagem": Non
 # Um pedido avulso (ex.: desenhar um personagem fora da fila) vale por PEDIDO_VALE_S.
 PEDIDO_VALE_S = 600
 _pedido: dict[str, Any] = {"em": 0.0, "motivo": ""}
+# Serviços do Docker do PC. Cada pedido diz qual precisa: o porteiro liga SÓ esse
+# (antes um desenho avulso ligava os quatro e o WSL segurava ~12 GB de RAM à toa).
+SERVICOS = ("comfyui", "ouvido", "voz", "motor25d")
+_pedidos: dict[str, dict[str, Any]] = {}
+CONTROLE_PADRAO = {"modo": "automatico", "ligado_ate": None, "ocioso_min": 10, "atelie_pode_ligar": False}
 
 
 def ativo() -> bool:
@@ -37,22 +42,71 @@ def precisa_esperar(tipo: str) -> bool:
     return ativo() and tipo in TIPOS_DO_PC and not online()
 
 
-def pedir_pc(motivo: str) -> None:
-    """Avisa o porteiro do PC que alguém vai precisar do ComfyUI ou do ouvido."""
+def pedir_pc(motivo: str, servicos: tuple[str, ...] | list[str] = ("comfyui",)) -> None:
+    """Avisa o porteiro do PC que alguém vai precisar destes serviços (vale por PEDIDO_VALE_S)."""
     import time
-    _pedido.update(em=time.time(), motivo=motivo)
+    agora = time.time()
+    _pedido.update(em=agora, motivo=motivo)
+    for s in servicos:
+        if s in SERVICOS:
+            _pedidos[s] = {"em": agora, "motivo": motivo}
+
+
+def controle() -> dict[str, Any]:
+    """Como o Julio quer o Docker do PC (Ajustes › Docker do PC)."""
+    from datetime import datetime
+    from .. import config
+    c = {**CONTROLE_PADRAO, **(config.carregar().get("pc_docker") or {})}
+    if c["modo"] == "ligado" and c.get("ligado_ate"):
+        try:
+            if datetime.fromisoformat(c["ligado_ate"]) <= datetime.now().astimezone():
+                c = {**c, "modo": "automatico", "ligado_ate": None}      # acabou o "ligado por 1 h"
+                salvar_controle(c)
+        except ValueError:
+            pass
+    return c
+
+
+def salvar_controle(c: dict[str, Any]) -> dict[str, Any]:
+    from .. import config
+    cfg = config.carregar()
+    cfg["pc_docker"] = {k: c.get(k, v) for k, v in CONTROLE_PADRAO.items()}
+    config.salvar(cfg)
+    return cfg["pc_docker"]
+
+
+def servicos_do_trabalho(t: dict[str, Any]) -> set[str]:
+    if t.get("tipo") == "desenhista":
+        return {"comfyui"}
+    estilo = (t.get("parametros") or {}).get("estilo", "2d")
+    return {"comfyui", "ouvido", "voz"} | ({"motor25d"} if estilo == "2-5d" else set())
 
 
 def demanda() -> dict[str, Any]:
-    """O que o porteiro do PC lê a cada minuto: liga o Docker se precisa=True."""
+    """O que o porteiro do PC lê a cada minuto: quais serviços ligar, e se é para desligar tudo já."""
     import time
     from .producao import fila
+    c = controle()
     pesados = [t for t in fila.ativos() if t.get("tipo") in TIPOS_DO_PC]
-    avulso = (time.time() - _pedido["em"]) < PEDIDO_VALE_S
+    agora = time.time()
+    servicos: set[str] = set()
+    for t in pesados:
+        servicos |= servicos_do_trabalho(t)
     motivos = [f"{t['titulo']} ({'rodando' if t['estado'] == 'rodando' else 'na fila'})" for t in pesados]
-    if avulso and _pedido["motivo"]:
-        motivos.append(_pedido["motivo"])
-    return {"precisa": bool(pesados) or avulso, "motivos": motivos[:10],
+    for s, p in _pedidos.items():
+        if agora - p["em"] < PEDIDO_VALE_S:
+            servicos.add(s)
+            if p["motivo"] not in motivos:
+                motivos.append(p["motivo"])
+    desligar = False
+    if c["modo"] == "desligado":
+        servicos, desligar = set(), True
+        motivos = ["Docker do PC desligado em Ajustes (produções esperam na fila)"]
+    elif c["modo"] == "ligado":
+        servicos = set(SERVICOS)
+        motivos = [f"ligado em Ajustes até {str(c.get('ligado_ate') or '')[11:16]}"] + motivos
+    return {"precisa": bool(servicos), "servicos": sorted(servicos), "motivos": motivos[:10],
+            "desligar_agora": desligar, "ocioso_min": int(c["ocioso_min"]), "modo": c["modo"],
             "rodando": sum(1 for t in pesados if t["estado"] == "rodando"),
             "na_fila": sum(1 for t in pesados if t["estado"] == "na_fila"),
             "pc_online": _estado["online"]}
@@ -64,7 +118,9 @@ def esperar_pc(motivo: str, limite_s: int = 240) -> bool:
     from . import comfyui
     if not ativo():
         return True
-    pedir_pc(motivo)
+    if controle()["modo"] == "desligado":
+        return False
+    pedir_pc(motivo, ("comfyui",))
     fim = time.time() + limite_s
     while True:
         if comfyui.no_ar():

@@ -44,7 +44,7 @@ async def esperar(limite_s: int = 600, intervalo_s: int = 10) -> bool:
     while True:
         if await asyncio.to_thread(no_ar):
             return True
-        pc_noturno.pedir_pc("render 2,5D")
+        pc_noturno.pedir_pc("render 2,5D", ("motor25d",))
         if time.monotonic() >= fim:
             return False
         await asyncio.sleep(intervalo_s)

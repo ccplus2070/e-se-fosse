@@ -304,7 +304,7 @@ async def chatterbox_no_ar(espera_s: int = 0) -> bool:
             return False
         try:
             from . import pc_noturno
-            pc_noturno.pedir_pc("voz (Chatterbox)")
+            pc_noturno.pedir_pc("voz (Chatterbox)", ("voz",))
         except Exception:
             pass
         await asyncio.sleep(10)

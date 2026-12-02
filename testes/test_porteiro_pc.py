@@ -35,6 +35,8 @@ def test_pedido_avulso_vale_por_um_tempo(monkeypatch):
     pc_noturno.pedir_pc("desenho avulso")
     assert pc_noturno.demanda()["precisa"] is True
     monkeypatch.setitem(pc_noturno._pedido, "em", time.time() - pc_noturno.PEDIDO_VALE_S - 1)
+    for p in pc_noturno._pedidos.values():
+        p["em"] = time.time() - pc_noturno.PEDIDO_VALE_S - 1
     assert pc_noturno.demanda()["precisa"] is False
 
 
