@@ -582,8 +582,37 @@ function efeitos2d(t) {
     g2.restore(); g2.restore();
   }
 }
+// fecho: selo redondo do canal flutuando + nome; nas novelinhas, "CONTINUA…" também
+let imgLogo = null;
+if (P.final?.logo) { imgLogo = new Image(); imgLogo.src = BASE + P.final.logo; }
+function fecho(t) {
+  const f = P.final;
+  if (!f || !imgLogo?.complete || t < f.ini) return;
+  const k = t - f.ini;
+  const entra = k < 0.35 ? 1 - Math.pow(1 - k / 0.35, 3) * 1.0 : 1;          // pop de entrada
+  const sobra = k < 0.35 ? Math.sin((k / 0.35) * Math.PI) * 0.12 : 0;
+  const esc = Math.max(0.01, entra + sobra);
+  const raio = Math.min(L, A) * (L > A ? 0.17 : 0.24);
+  const cx = L / 2, cy = A * (L > A ? 0.4 : 0.36) + Math.sin(k * 2.6) * raio * 0.08;   // flutua
+  g2.save(); g2.translate(cx, cy); g2.rotate(Math.sin(k * 1.9) * 0.06); g2.scale(esc, esc);
+  g2.beginPath(); g2.arc(0, 0, raio + 12, 0, Math.PI * 2); g2.fillStyle = '#111'; g2.fill();
+  g2.beginPath(); g2.arc(0, 0, raio, 0, Math.PI * 2); g2.save(); g2.clip();
+  g2.drawImage(imgLogo, -raio, -raio, raio * 2, raio * 2); g2.restore();
+  g2.restore();
+  if (k > 0.25) {
+    const a = Math.min(1, (k - 0.25) / 0.25);
+    g2.save(); g2.globalAlpha = a;
+    textoGrosso(f.texto || '', cx, cy + raio + Math.min(L, A) * 0.13, Math.min(L, A) * 0.1, '#ffd23f', 18);
+    if (f.continua) {
+      const pontos = '.'.repeat(1 + Math.floor(k * 3) % 3);
+      textoGrosso('CONTINUA' + pontos, cx, cy + raio + Math.min(L, A) * 0.25 + Math.sin(k * 3.1) * 8, Math.min(L, A) * 0.085, '#ffffff', 16);
+    }
+    g2.restore();
+  }
+}
 function hud(t) {
   efeitos2d(t);
+  fecho(t);
   const p = (P.legendas || []).find((w) => t >= w.ini && t < w.fim + 0.06);
   if (p) {
     const pop = 1 + Math.max(0, 0.12 - (t - p.ini)) * 1.6;

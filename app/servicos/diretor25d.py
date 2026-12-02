@@ -363,6 +363,15 @@ def montar_pacote(roteiro: dict[str, Any], linha: list[dict[str, Any]], personag
     titulo = {"linhas": [" ".join(palavras[:meio]), " ".join(palavras[meio:])] if len(palavras) > 2 else [texto0],
               "ate": round(max(1.2, min(primeira_fala, 3.0)), 3)}
 
+    # ------------------------------------------------ fecho: logo do canal flutuando
+    final = None
+    logo = config.DADOS / "canal" / "foto-perfil-B.png"
+    if logo.exists():
+        arquivos["logo-canal.png"] = logo
+        novelinha = str(roteiro.get("formato") or "") == "novelinha" or bool(roteiro.get("serie"))
+        final = {"logo": "logo-canal.png", "ini": round(max(0.0, total - 2.6), 3), "texto": "TÁ, E SE FOSSE!",
+                 "continua": novelinha}
+
     # ------------------------------------------------ sons sincronizados com a imagem
     sons, arquivos_sons = _sons(tomadas, efeitos, acoes, audio.parent)
     arquivos.update(arquivos_sons)
@@ -372,7 +381,7 @@ def montar_pacote(roteiro: dict[str, Any], linha: list[dict[str, Any]], personag
         "total": total, "audio": "mix.wav", "cenarios": cenarios, "atores": atores,
         "cenas": [{k: v for k, v in c.items() if not k.startswith("_")} for c in cenas],
         "rostos": rostos, "boca": boca, "acoes": acoes, "tomadas": tomadas,
-        "legendas": legendas, "titulo": titulo, "efeitos": efeitos,
+        "legendas": legendas, "titulo": titulo, "efeitos": efeitos, "final": final,
     }
     return pacote, arquivos
 
