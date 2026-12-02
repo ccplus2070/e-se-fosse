@@ -482,7 +482,7 @@ function bannerProducao(t) {
     ${linha('antes', anterior, 'feita', anterior?.segundos ? `<span class="dica"> · ${Math.round(anterior.segundos)} s</span>` : '')}
     ${linha('agora', atual, 'atual', detalheAtual)}
     ${linha('depois', proxima, 'proxima')}
-    ${t.episodio_id ? `<div class="bp-pe"><button class="btn p" data-acao="mesa-abrir" data-eid="${t.episodio_id}" title="A conversa das IAs sobre o roteiro e a direção">${ic('conversa', 'p')}Mesa das IAs</button>
+    ${t.episodio_id ? `<div class="bp-pe"><button class="btn p" data-acao="mesa-abrir" data-eid="${t.episodio_id}" title="A conversa das IAs sobre o roteiro e a direção">${ic('conversa', 'p')}Entrar na reunião</button>
       <a class="bp-link" href="#/episodios/${t.episodio_id}">Abrir o episódio</a></div>` : ''}`;
 }
 
@@ -567,7 +567,226 @@ ACOES['pc-salvar'] = async (b) => {
   const r = await ocupado(b, () => api('/pc/controle', { metodo: 'PATCH', corpo: { ocioso_min: Number($('#pc-ocioso').value), atelie_pode_ligar: $('#pc-atelie').value === '1' } }), 'salvando…');
   if (r) { avisar('Docker do PC ajustado.', 'bom'); await recarregarPC(); }
 };
-ACOES['mesa-abrir'] = (b) => abrirMesa(b.dataset.eid);
+ACOES['mesa-abrir'] = (b) => abrirReuniao('mesa', b.dataset.eid);   // a reunião em tela cheia
+
+// =========================================================================
+// Reunião das IAs em tela cheia: a sala desenhada (mesa, cadeiras, quem fala),
+// o placar na parede e o chat completo ao lado. Ao vivo enquanto acontece;
+// depois dá para "Rever a reunião" como animação, mensagem por mensagem.
+// Serve para a Mesa das IAs (roteiro e direção) e para a Sala de roteiristas.
+// =========================================================================
+const REUNIAO = { tipo: null, eid: null, dados: null, poll: null, play: null, i: -1, vel: 1, chave: '', parado: false };
+const FASE_REUNIAO = { roteiro: 'Roteiro', direcao: 'Direção', fim: 'Fim', ideias: 'Ideias', votos: 'Votação' };
+const CRITERIOS_NOTA = ['gancho', 'satira', 'ritmo', 'final', 'personagens'];
+
+function rostoIA(nome, estado, tam = 64) {
+  const cor = estado === 'fora' ? '#9ca3af' : (COR_CONVIDADO[nome] || '#10b981');
+  const boca = estado === 'falando' ? '<ellipse class="sala-boca" cx="40" cy="50" rx="7" ry="5" fill="#3b1d12"/>'
+    : estado === 'fora' ? '<path d="M32 53 q8 -6 16 0" stroke="#3b1d12" stroke-width="3" fill="none" stroke-linecap="round"/>'
+      : estado === 'pensando' ? '<path d="M33 51 h14" stroke="#3b1d12" stroke-width="3" stroke-linecap="round"/>'
+        : '<path d="M32 48 q8 7 16 0" stroke="#3b1d12" stroke-width="3" fill="none" stroke-linecap="round"/>';
+  const olhoY = estado === 'pensando' ? 33 : 37;
+  return `<svg viewBox="0 0 80 80" width="${tam}" height="${tam}" aria-hidden="true">
+      <circle cx="40" cy="40" r="27" fill="${cor}"/>
+      <circle cx="31" cy="36" r="4.5" fill="#fff"/><circle cx="49" cy="36" r="4.5" fill="#fff"/>
+      <circle cx="32" cy="${olhoY}" r="2.2" fill="#111"/><circle cx="50" cy="${olhoY}" r="2.2" fill="#111"/>${boca}</svg>`;
+}
+
+// Dados das duas fontes no mesmo formato: participantes, mensagens (com fase), fora, ao vivo, vez.
+async function buscarReuniao() {
+  if (REUNIAO.tipo === 'sala') {
+    const r = await api('/sala');
+    const s = r.atual || { participantes: [], mensagens: [] };
+    const fase = (m) => m.papel === 'juri' ? 'votos' : m.papel === 'fim' ? 'fim' : 'ideias';
+    return { titulo: `Sala de roteiristas · ${s.pilar || ''}`, participantes: s.participantes || [], fora: s.fora || [],
+      ao_vivo: !!s.ao_vivo, vez: s.vez, tempo_ia: s.tempo_ia, desvio: r.agora ? Date.now() - Date.parse(r.agora) : 0,
+      mensagens: (s.mensagens || []).map((m) => ({ ...m, fase: m.fase || fase(m) })), ideias: s.ideias || [], fases: ['ideias', 'votos', 'fim'] };
+  }
+  const db = await api(`/episodios/${REUNIAO.eid}/mesa`);
+  return { titulo: `Mesa das IAs · ${GAVETA.dados?.id === REUNIAO.eid ? GAVETA.dados.titulo : `episódio ${REUNIAO.eid}`}`,
+    participantes: db.participantes || [], fora: db.fora_da_mesa || [], ao_vivo: !!db.ao_vivo,
+    mensagens: (db.mensagens || []).map((m) => ({ ...m, fase: m.fase || 'roteiro' })), nota_final: db.nota_final,
+    nota_minima: db.nota_minima, decisao: db.decisao, fases: ['roteiro', 'direcao', 'fim'] };
+}
+
+async function abrirReuniao(tipo, eid) {
+  fecharReuniao();
+  Object.assign(REUNIAO, { tipo, eid: eid ? Number(eid) : null, dados: null, i: -1, chave: '', parado: false });
+  const fundo = document.createElement('div');
+  fundo.id = 'reuniao';
+  fundo.className = 'reuniao-fundo';
+  fundo.innerHTML = `<div class="reuniao" role="dialog" aria-modal="true" aria-labelledby="reuniao-titulo">
+    <header class="reuniao-topo">
+      <div style="min-width:0"><h2 id="reuniao-titulo">Reunião</h2><div class="acoes" id="reuniao-estado" style="justify-content:flex-start"></div></div>
+      <div class="acoes" id="reuniao-controles"></div>
+      <button class="btn p" data-acao="reuniao-fechar" aria-label="Fechar">${ic('x', 'p')}</button>
+    </header>
+    <div class="reuniao-corpo">
+      <section class="reuniao-sala" id="reuniao-sala"></section>
+      <section class="reuniao-chat" id="reuniao-chat" aria-live="polite"></section>
+    </div></div>`;
+  fundo.addEventListener('click', (e) => { if (e.target === fundo) fecharReuniao(); });
+  document.body.appendChild(fundo);
+  document.addEventListener('keydown', teclaReuniao);
+  await atualizarReuniao();
+  REUNIAO.poll = setInterval(atualizarReuniao, 2500);
+}
+function teclaReuniao(e) { if (e.key === 'Escape') fecharReuniao(); }
+function fecharReuniao() {
+  clearInterval(REUNIAO.poll); clearInterval(REUNIAO.play);
+  REUNIAO.poll = REUNIAO.play = null;
+  document.removeEventListener('keydown', teclaReuniao);
+  document.getElementById('reuniao')?.remove();
+}
+async function atualizarReuniao() {
+  if (!document.getElementById('reuniao')) return fecharReuniao();
+  if (REUNIAO.play || REUNIAO.parado) return;                    // revendo ou parado numa mensagem: não mexe na cena
+  try { REUNIAO.dados = await buscarReuniao(); } catch { return; }
+  desenharReuniao(REUNIAO.dados.mensagens.length - 1);
+}
+
+// Desenha a cena como estava na mensagem de índice `ate` (ao vivo: a última).
+function desenharReuniao(ate) {
+  const d = REUNIAO.dados;
+  if (!d) return;
+  const msgs = d.mensagens.slice(0, ate + 1);
+  const revendo = !!REUNIAO.play || (ate < d.mensagens.length - 1);
+  const ultima = msgs[msgs.length - 1];
+  const fala = [...msgs].reverse().find((m) => m.quem !== 'Estúdio' && m.papel !== 'saiu');
+  const saiu = new Set(revendo ? msgs.filter((m) => m.papel === 'saiu').map((m) => m.quem) : d.fora);
+  const aoVivo = d.ao_vivo && !revendo;
+  const faseAtual = ultima?.fase || d.fases[0];
+  const pensando = aoVivo && d.vez?.quem ? d.vez.quem : null;
+  const falando = pensando ? null : (ultima && ultima.quem !== 'Estúdio' && ultima.papel !== 'saiu' ? ultima.quem : null);
+
+  $('#reuniao-titulo').textContent = d.titulo;
+  $('#reuniao-estado').innerHTML = `
+    ${aoVivo ? '<span class="tag amarela"><span class="ponto"></span> ao vivo</span>' : revendo ? '<span class="tag roxa">revendo</span>' : '<span class="tag">encerrada</span>'}
+    ${d.fases.map((f) => `<span class="tag ${f === faseAtual ? 'verde' : ''}">${FASE_REUNIAO[f] || f}</span>`).join('<span class="dica">›</span>')}
+    ${aoVivo && pensando ? `<span class="tag">${esc(pensando)} tem <b data-conta-ate="${Date.parse(d.vez.ate) + (d.desvio || 0)}">…</b></span>` : ''}`;
+  $('#reuniao-controles').innerHTML = d.mensagens.length ? `
+    <button class="btn p" data-acao="reuniao-rever">${ic(REUNIAO.play ? 'pausa' : 'play', 'p')}${REUNIAO.play ? 'Pausar' : revendo ? 'Continuar' : 'Rever a reunião'}</button>
+    ${revendo ? `<button class="btn p" data-acao="reuniao-vel">${REUNIAO.vel}x</button><button class="btn p" data-acao="reuniao-agora">Ir para o fim</button>` : ''}
+    <span class="dica">${Math.max(0, ate + 1)} de ${d.mensagens.length}</span>` : '';
+
+  // placar na parede: a última nota (mesa) ou o ranking (sala)
+  const ultNotas = [...msgs].reverse().find((m) => m.notas);
+  const notaGeral = ultNotas?.nota ?? null;
+  const placar = REUNIAO.tipo === 'sala'
+    ? (!revendo && d.ideias?.length ? `<b>Ranking</b>${d.ideias.slice(0, 3).map((i, n) => `<div class="placar-linha"><span>#${n + 1} ${esc(i.titulo)}</span><b>${i.nota}</b></div>`).join('')}`
+      : `<b>Ideias na mesa</b><div class="dica">${msgs.filter((m) => m.papel === 'brainstorm').reduce((t, m) => t + (m.ideias || []).length, 0)} até agora</div>`)
+    : ultNotas ? `<div class="placar-nota"><b>${notaGeral ?? '–'}</b><span>/10</span>${d.nota_minima ? `<span class="dica"> · mínimo ${d.nota_minima}</span>` : ''}</div>
+        ${CRITERIOS_NOTA.map((k) => { const v = Number(ultNotas.notas[k] ?? 0); return `<div class="placar-linha"><span>${k === 'satira' ? 'sátira' : k}</span>
+          <i class="placar-barra"><i style="width:${v * 10}%;background:${v >= 7 ? 'var(--verde)' : v >= 5 ? '#f59e0b' : '#ef4444'}"></i></i><b>${v}</b></div>`; }).join('')}
+        <div class="dica" style="margin-top:4px">nota de ${esc(ultNotas.quem)}</div>`
+      : '<b>Placar</b><div class="dica">a nota aparece quando o revisor falar</div>';
+
+  // lugares em volta da mesa
+  const dentro = d.participantes.filter((p) => !saiu.has(p));
+  const n = Math.max(dentro.length, 1);
+  const lugares = dentro.map((p, k) => {
+    const ang = Math.PI * (1.08 + (0.84 * (k + 0.5)) / n);          // arco de cima da mesa
+    const x = 26 + (48 * (k + 0.5)) / n, y = 49.5;                       // em fila atrás da mesa, como na sala de cima
+    void ang;
+    const est = p === pensando ? 'pensando' : p === falando ? 'falando' : 'ouvindo';
+    return `<div class="lugar ${est}" style="left:${x}%;top:${y}%">
+      ${est === 'pensando' ? '<div class="sala-balao">pensando…</div>' : est === 'falando' ? '<div class="sala-balao">💬</div>' : ''}
+      ${rostoIA(p, est === 'pensando' ? 'pensando' : est, est === 'ouvindo' ? 58 : 74)}
+      <b>${esc(p)}</b><span class="dica">${esc(papelNaMesa(p, msgs))}</span></div>`;
+  }).join('');
+  const foraHtml = [...saiu].filter((p) => d.participantes.includes(p)).map((p) => {
+    const m = msgs.find((x) => x.papel === 'saiu' && x.quem === p) || d.mensagens.find((x) => x.papel === 'saiu' && x.quem === p);
+    return `<div class="lugar-fora" title="${esc(m?.texto || '')}">${rostoIA(p, 'fora', 48)}<b>${esc(p)}</b>
+      <span class="tag vermelha">saiu</span><span class="dica">${esc(motivoSaida(m?.texto))}</span></div>`;
+  }).join('');
+
+  const legenda = fala ? `<div class="legenda" style="border-color:${COR_CONVIDADO[fala.quem] || 'var(--borda)'}">
+      <b style="color:${COR_CONVIDADO[fala.quem] || 'inherit'}">${esc(fala.quem)}</b> <span class="dica">${esc(fala.papel)}</span>
+      <div class="legenda-texto" data-chave="${esc((fala.em || '') + fala.quem)}">${esc(fala.texto)}</div></div>`
+    : `<div class="legenda"><span class="dica">${esc(ultima?.texto || 'A reunião ainda não começou.')}</span></div>`;
+
+  $('#reuniao-sala').innerHTML = `
+    <div class="sala-fora"><div class="dica">Lado de fora</div>${foraHtml || '<span class="dica">ninguém</span>'}</div>
+    <div class="sala-porta ${aoVivo ? 'aberta' : ''}"></div>
+    <div class="sala-dentro">
+      <div class="placar">${placar}</div>
+      ${ultima?.quem === 'Estúdio' ? `<div class="aviso-estudio">${esc(ultima.texto)}</div>` : ''}
+      <div class="mesa-grande"></div>
+      ${lugares}
+      ${legenda}
+    </div>`;
+  digitarLegenda();
+
+  // chat: tudo até aqui, com notas e dicas; clicar numa mensagem volta a cena para ela
+  let fase = '';
+  const chat = $('#reuniao-chat');
+  chat.innerHTML = msgs.map((m, k) => {
+    const sep = m.fase !== fase ? `<div class="mesa-fase">${esc(FASE_REUNIAO[m.fase] || m.fase)}</div>` : '';
+    fase = m.fase;
+    const sistema = m.quem === 'Estúdio' || m.papel === 'saiu';
+    return `${sep}<button class="chat-msg${sistema ? ' sistema' : ''}${k === msgs.length - 1 ? ' atual' : ''}" data-acao="reuniao-ir" data-i="${k}">
+      ${sistema ? '' : `<span class="chat-rosto">${rostoIA(m.quem, 'ouvindo', 30)}</span>`}
+      <span class="chat-bolha"><span class="dica">${esc(m.quem)} · ${esc(m.papel)}${m.reescrita ? ' · reescreveu' : ''}${m.em ? ' · ' + new Date(m.em).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', second: '2-digit' }) : ''}</span>
+        <span class="chat-texto">${esc(m.texto)}</span>
+        ${m.notas ? `<span class="acoes" style="margin-top:4px;justify-content:flex-start">${Object.entries(m.notas).map(([c, v]) => `<span class="tag ${v >= 7 ? 'verde' : v >= 5 ? 'amarela' : 'vermelha'}">${esc(c)} ${v}</span>`).join('')}</span>` : ''}
+        ${(m.ideias || []).length ? `<ul>${m.ideias.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}
+        ${(m.dicas || []).length ? `<ul>${m.dicas.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}</span></button>`;
+  }).join('') || '<p class="dica">Quando as IAs começarem, a conversa aparece aqui.</p>';
+  chat.scrollTop = chat.scrollHeight;
+  REUNIAO.i = ate;
+  contarSala();
+}
+function papelNaMesa(p, msgs) {
+  const m = [...msgs].reverse().find((x) => x.quem === p);
+  return m ? m.papel : 'esperando a vez';
+}
+function motivoSaida(texto = '') {
+  const t = texto.toLowerCase();
+  if (t.includes('crédito') || t.includes('402')) return 'acabaram os créditos';
+  if (t.includes('não respondeu') || t.includes('timeout')) return 'não respondeu a tempo';
+  if (t.includes('429') || t.includes('limite')) return 'chegou ao limite do dia';
+  return 'saiu da conversa';
+}
+// a fala aparece letra por letra (só quando a mensagem é nova)
+function digitarLegenda() {
+  const el = document.querySelector('#reuniao .legenda-texto');
+  if (!el || el.dataset.chave === REUNIAO.chave) return;
+  REUNIAO.chave = el.dataset.chave;
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const cheio = el.textContent;
+  let k = 0;
+  el.textContent = '';
+  const passo = Math.max(2, Math.round(cheio.length / 90));
+  const t = setInterval(() => {
+    k += passo;
+    el.textContent = cheio.slice(0, k);
+    if (k >= cheio.length || !document.body.contains(el)) clearInterval(t);
+  }, 22);
+}
+function reverReuniao() {
+  const d = REUNIAO.dados;
+  if (!d?.mensagens.length) return;
+  if (REUNIAO.play) { clearInterval(REUNIAO.play); REUNIAO.play = null; REUNIAO.parado = true; return desenharReuniao(REUNIAO.i); }
+  REUNIAO.parado = false;
+  let i = REUNIAO.i >= d.mensagens.length - 1 ? 0 : REUNIAO.i + 1;
+  const tique = () => {
+    desenharReuniao(i);
+    i += 1;
+    if (i >= d.mensagens.length) { clearInterval(REUNIAO.play); REUNIAO.play = null; desenharReuniao(d.mensagens.length - 1); }
+  };
+  REUNIAO.play = setInterval(tique, 3600 / REUNIAO.vel);
+  tique();
+}
+ACOES['reuniao-fechar'] = () => fecharReuniao();
+ACOES['reuniao-rever'] = () => reverReuniao();
+ACOES['reuniao-vel'] = () => {
+  REUNIAO.vel = REUNIAO.vel === 1 ? 2 : REUNIAO.vel === 2 ? 4 : 1;
+  if (REUNIAO.play) { clearInterval(REUNIAO.play); REUNIAO.play = null; REUNIAO.i -= 1; reverReuniao(); } else desenharReuniao(REUNIAO.i);
+};
+ACOES['reuniao-agora'] = () => { clearInterval(REUNIAO.play); REUNIAO.play = null; REUNIAO.parado = false; atualizarReuniao(); };
+ACOES['reuniao-ir'] = (b) => { clearInterval(REUNIAO.play); REUNIAO.play = null; REUNIAO.parado = true; desenharReuniao(Number(b.dataset.i)); };
+ACOES['reuniao-sala'] = () => abrirReuniao('sala');
+
 ACOES['mesa-fechar'] = () => fecharMesa();
 ACOES['banner-minimizar'] = () => { localStorage.setItem('banner-producao-min', '1'); bannerProducao(GLOBAL.trabalho); };
 ACOES['banner-abrir'] = () => { localStorage.removeItem('banner-producao-min'); bannerProducao(GLOBAL.trabalho); };
@@ -928,7 +1147,7 @@ function salaDesenhada(s, r) {
 }
 
 // contagem regressiva (texto e anel) a cada segundo, sem buscar o servidor
-setInterval(() => {
+function contarSala() {
   const agora = Date.now();
   document.querySelectorAll('[data-conta-ate]').forEach((el) => {
     const f = Math.max(0, Math.round((Number(el.dataset.contaAte) - agora) / 1000));
@@ -939,7 +1158,8 @@ setInterval(() => {
     const falta = Math.max(0, Number(c.dataset.anelAte) - agora);
     c.style.strokeDashoffset = String(ANEL * (1 - falta / total));
   });
-}, 1000);
+}
+setInterval(contarSala, 1000);
 
 async function desenharSala(corpo) {
   const r = await api('/sala').catch(() => ({ atual: null, anteriores: [] }));
@@ -974,7 +1194,7 @@ async function desenharSala(corpo) {
         <button class="btn p" data-acao="sala-criar" data-outra="1" data-id="${i.id}" data-titulo="${esc(i.titulo)}">Criar com outra virada</button>
       </div>
     </div>`;
-  corpo.innerHTML = `
+  const html = `
     <div class="cartao">
       <div class="cartao-topo"><div><h2>Sala de roteiristas</h2>
         <p>As IAs (Gemini, DeepSeek e Claude) trazem ideias engraçadas com título, gancho, virada e final, votam nas ideias umas das outras e sugerem títulos melhores. A mais votada vem primeiro. Ao criar o episódio, o roteiro é escrito a partir da ideia escolhida.</p></div></div>
@@ -982,6 +1202,8 @@ async function desenharSala(corpo) {
         <select id="sala-pilar" aria-label="Pilar" style="width:auto">${opcoesPilar()}</select>
         <select id="sala-qtd" style="width:auto"><option value="4">4 ideias</option><option value="6" selected>6 ideias</option><option value="10">10 ideias</option></select>
         <button class="btn primario" data-acao="sala-chamar" ${rodando ? 'disabled' : ''}>${ic('varinha', 'p')}${rodando ? 'A sala está reunida…' : 'Chamar a sala'}</button>
+        ${rodando ? '<button class="btn perigo" data-acao="tarefa-parar" data-chave="sala-roteiristas">Parar a sala</button>' : ''}
+        ${s ? `<button class="btn" data-acao="reuniao-sala">${ic('conversa', 'p')}Entrar na reunião${rodando ? ' (ao vivo)' : ''}</button>` : ''}
         <span class="dica">Estilo ao criar: ${ESTILO_NOVO === '2-5d' ? '2,5D' : '2D'} (troque acima, no tema)</span>
       </div>
     </div>
@@ -993,6 +1215,15 @@ async function desenharSala(corpo) {
         <div class="acoes" style="justify-content:flex-start">${(s.participantes || []).map((p) => `<span class="tag ${(s.fora || []).includes(p) ? '' : (COR_SALA[p] || '')}" style="${(s.fora || []).includes(p) ? 'text-decoration:line-through;opacity:.6' : ''}">${esc(p)}</span>`).join('')}</div>
         ${(s.mensagens || []).map(msg).join('')}</div>
     </div>` : '<p class="dica secao">Chame a sala para a primeira rodada de ideias.</p>'}`;
+  // só redesenha quando algo mudou (alguém entrou, respondeu, saiu): sem piscar a cada atualização
+  if (corpo.dataset.salaHtml !== html || !corpo.querySelector('[data-acao="sala-chamar"]')) {
+    const pilar = $('#sala-pilar')?.value, qtd = $('#sala-qtd')?.value;
+    corpo.innerHTML = html;
+    corpo.dataset.salaHtml = html;
+    if (pilar && $('#sala-pilar')) $('#sala-pilar').value = pilar;
+    if (qtd && $('#sala-qtd')) $('#sala-qtd').value = qtd;
+  }
+  contarSala();
   ACOES['sala-chamar'] = async (b) => {
     const r2 = await ocupado(b, () => api('/sala', { metodo: 'POST', corpo: { pilar: $('#sala-pilar').value, quantas: Number($('#sala-qtd').value) } }), 'chamando…');
     if (r2) { avisar('A sala está reunida: as IAs trazem ideias e depois votam (1 a 3 min).', 'bom'); desenharSala(corpo); }
@@ -1330,7 +1561,8 @@ function cartaoComecar(d) {
   const escrevendo = d.roteiro_tarefa?.estado === 'rodando';
   const linhaRoteiro = escrevendo
     ? `<span class="tag amarela"><span class="ponto"></span> a IA está escrevendo</span>
-       <button class="btn p" data-acao="mesa-abrir" data-eid="${d.id}">${ic('conversa', 'p')}Acompanhar a mesa</button>`
+       <button class="btn p perigo" data-acao="tarefa-parar" data-chave="roteiro-${d.id}">Parar</button>
+       <button class="btn p" data-acao="mesa-abrir" data-eid="${d.id}">${ic('conversa', 'p')}Entrar na reunião</button>`
     : revisado
       ? `<span class="tag verde">pronto para produzir</span>
          <button class="btn p" data-acao="ir-aba" data-aba="roteiro">Ver roteiro</button>
@@ -1501,7 +1733,7 @@ function botaoRefazer(cls = 'btn p primario') {
   if (rodando) {
     vigiarRoteiro(GAVETA.id);
     return `<button class="${cls}" disabled>${ic('girar', 'p')}A IA está escrevendo…</button>
-      <button class="btn p" data-acao="mesa-abrir" data-eid="${GAVETA.id}">${ic('conversa', 'p')}Acompanhar a mesa</button>`;
+      <button class="btn p" data-acao="mesa-abrir" data-eid="${GAVETA.id}">${ic('conversa', 'p')}Entrar na reunião</button>`;
   }
   return `<button class="${cls}" data-acao="escrever-roteiro">${ic('girar', 'p')}Refazer roteiro</button>`;
 }
@@ -1622,7 +1854,7 @@ function htmlDebate(db) {
       <ul style="margin:6px 0 0 18px;padding:0">${db.sugestoes_texto.map((s) => `<li>cena ${esc(s.cena)}, fala ${esc(s.fala)} · <b>${esc(s.de)}</b>: “${esc(s.texto)}”${s.porque ? ` <span class="dica">(${esc(s.porque)})</span>` : ''}</li>`).join('')}</ul></div>` : '';
   return `<section class="cartao" style="margin:12px 0">
     <h2 style="margin-bottom:4px">Discussão do roteiro</h2>
-    <div style="margin:4px 0 8px"><button class="btn p" data-acao="mesa-abrir" data-eid="${esc(db.episodio ?? GAVETA.id)}">${ic('conversa', 'p')}${db.ao_vivo ? 'Acompanhar ao vivo' : 'Abrir a conversa'}</button></div>
+    <div style="margin:4px 0 8px"><button class="btn p" data-acao="mesa-abrir" data-eid="${esc(db.episodio ?? GAVETA.id)}">${ic('conversa', 'p')}${db.ao_vivo ? 'Entrar na reunião (ao vivo)' : 'Entrar na reunião'}</button></div>
     ${sugestoes}
     <div class="acoes" style="justify-content:flex-start;margin-bottom:6px">
       <span class="tag">${esc((db.participantes || []).join(' · ') || db.autor + ' · ' + db.revisor)}</span>
@@ -2573,6 +2805,13 @@ ACOES['voz-personagem'] = async (b) => {
 ACOES['angulos-personagem'] = async (b) => {
   const r = await ocupado(b, () => api(`/personagens/${GAVETA.id}/angulos`, { metodo: 'POST' }), 'pedindo…');
   if (r) avisar('Desenhando os ângulos no PC (1 a 3 min). Eles entram sozinhos nos vídeos 2,5D.', 'bom');
+};
+ACOES['tarefa-parar'] = async (b) => {
+  const r = await ocupado(b, () => api(`/tarefas/${b.dataset.chave}/cancelar`, { metodo: 'POST' }), 'parando…');
+  if (!r) return;
+  avisar(b.dataset.chave === 'sala-roteiristas' ? 'Sala encerrada.' : 'Escrita do roteiro parada.', 'bom');
+  if (b.dataset.chave === 'sala-roteiristas') { if ($('#ideias-corpo')) desenharSala($('#ideias-corpo')); }
+  else if (GAVETA.id) { GAVETA.dados = await api(`/episodios/${GAVETA.id}`); desenharGavetaEpisodio(); }
 };
 ACOES['cenario-apagar'] = async (b) => {
   if (!window.confirm('Apagar este cenário (16:9 e 9:16)? Ele vai para a lixeira do servidor; a próxima história que pedir esse lugar desenha de novo.')) return;

@@ -771,14 +771,20 @@ async def _pedir(prompt: str, provedor: str | None = None, modelo: str | None = 
     return await _pelo_cli(prompt, modelo)
 
 
+_ERRO_AUTOR: dict[str, str] = {}     # por que a IA escolhida não escreveu (vai para a conversa da mesa)
+
+
 async def _pedir_autor(prompt: str) -> tuple[dict, str]:
     """Pede o roteiro à IA escolhida; se ela cair (crédito, limite, fora do ar), a próxima escreve."""
-    from . import debate_roteiro as dr
+    from . import debate_roteiro, registro
+    dr = debate_roteiro
     escolhido = config.carregar()["roteiro"].get("provedor", "cli")
     try:
         return await _pedir(prompt), escolhido
     except ErroRoteiro as erro:
         ultimo = erro
+        _ERRO_AUTOR[escolhido] = str(erro)[:160]
+        registro.anotar(f"Roteirista {dr.NOME.get(escolhido, escolhido)} falhou: {str(erro)[:300]}", "aviso", "roteiro")
     base = "api" if escolhido == "cli" else escolhido
     for prov in dr.ORDEM_REVISORES:
         if prov == base or not dr._tem_chave(prov):
@@ -895,8 +901,9 @@ async def _debater(roteiro: dict, prompt: str, tema: str, pilar: str, personagen
     escolhido = cfg.get("provedor", "cli")
     A = debate["autor"]
     if autor != escolhido and dr.NOME.get(escolhido, escolhido) != A:
-        dr.falar(debate, "Estúdio", "aviso", f"{dr.NOME.get(escolhido, escolhido)} não respondeu: "
-                 f"{A} escreveu no lugar.", fase="roteiro")
+        motivo = _ERRO_AUTOR.pop(escolhido, "") or _ERRO_AUTOR.pop("api" if escolhido == "cli" else escolhido, "")
+        dr.falar(debate, "Estúdio", "aviso", f"{dr.NOME.get(escolhido, escolhido)} não respondeu"
+                 f"{f' ({motivo})' if motivo else ''}: {A} escreveu no lugar.", fase="roteiro")
     dr.falar(debate, A, "roteirista", dr.resumo_roteiro(roteiro), fase="roteiro")
     presentes, pareceres = await _rodada(debate, roteiro, tema, pilar, personagens, revisores, autor)
     if not pareceres:                               # ninguém conseguiu revisar: segue com o roteiro
