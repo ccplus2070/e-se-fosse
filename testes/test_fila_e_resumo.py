@@ -57,12 +57,21 @@ def test_reiniciar_vira_interrompido_com_evento(cliente):
             "parametros_json) VALUES (1, 'producao', 'rodando', 'x', 'x', 'Preso', ?)",
             (json.dumps({"episodio_id": 1, "rascunho": True, "longo": False}),))
         tid = cur.lastrowid
+    # a trava que o processo anterior deixou (no Docker: pid 1 dos dois lados)
+    from app import config
+    from app.servicos import trava
+    alvo = config.DADOS / ".trabalho-pesado.lock"
+    alvo.write_text(json.dumps({"pid": trava._meu_pid(), "descricao": "Preso",
+                                "desde": "2026-12-01 02:28:59", "boot_id": "bootvelho"}), "utf-8")
     nova = fila_mod.Fila()            # como se o servidor tivesse acabado de ligar
     assert tid in nova.recuperar()
     with banco.conectar() as con:
         assert con.execute("SELECT estado FROM trabalho WHERE id=?", (tid,)).fetchone()[0] == "interrompido"
     ev = cliente.get("/api/agente/eventos?tipos=trabalho.interrompido").json()["eventos"]
     assert any(e["trabalho_id"] == tid for e in ev)
+    assert not alvo.exists()          # a trava não sobrevive ao recuperar
+    ev = cliente.get("/api/agente/eventos?tipos=trava.liberada").json()["eventos"]
+    assert ev and ev[-1]["dados"]["boot_id_antigo"] == "bootvelho"
 
 
 def test_repetir_usa_os_mesmos_parametros(cliente, produzir_falso):
@@ -96,11 +105,73 @@ def test_dois_pesados_um_roda_e_outro_espera(cliente, produzir_falso):
 
 
 def test_trava_com_outro_processo_da_423(cliente, dados_temporarios):
+    import os
+    from app.servicos import trava
     eid = _episodio(cliente)
+    # outro processo VIVO (o pai do pytest) na mesma máquina, de outro boot
     (dados_temporarios / ".trabalho-pesado.lock").write_text(
-        json.dumps({"pid": 999999, "descricao": "produzir.py no terminal", "desde": "agora"}), "utf-8")
+        json.dumps({"pid": os.getppid(), "descricao": "produzir.py no terminal", "desde": "agora",
+                    "boot_id": "outro", "maquina": trava._maquina()}), "utf-8")
     r = cliente.post(f"/api/episodios/{eid}/produzir", json={})
     assert r.status_code == 423 and r.json()["erro"]["codigo"] == "OCUPADO"
+
+
+def test_trava_de_processo_morto_nao_da_423(cliente, dados_temporarios, produzir_falso):
+    eid = _episodio(cliente)
+    alvo = dados_temporarios / ".trabalho-pesado.lock"
+    alvo.write_text(json.dumps({"pid": 999999, "descricao": "produzir.py no terminal",
+                                "desde": "agora"}), "utf-8")
+    r = cliente.post(f"/api/episodios/{eid}/produzir", json={})
+    assert r.status_code in (200, 202), r.text
+    assert not alvo.exists()
+
+
+def test_cancelar_o_que_roda_puxa_o_proximo_da_fila():
+    """Depois de cancelar o trabalho que roda, o que esperava começa sozinho
+    (antes ficava parado até alguém pedir outra coisa)."""
+    async def cenario():
+        f = fila_mod.Fila()
+
+        async def demorado(t):
+            f.comecar(t, "tema", "demorando")
+            await asyncio.sleep(30)
+
+        async def rapido(t):
+            return {"ok": True}
+
+
+        t1 = f.novo("primeiro", etapas=[("tema", "Tema")])
+        t2 = f.novo("segundo", etapas=[("tema", "Tema")])
+        f.enfileirar(t1, demorado)
+        f.enfileirar(t2, rapido)
+        await asyncio.sleep(0.05)
+        assert t1.estado == "rodando" and t2.estado == "na_fila"
+        assert f.cancelar(t1.id)
+        for _ in range(100):
+            if t2.estado == "pronto":
+                break
+            await asyncio.sleep(0.02)
+        assert t1.estado == "cancelado"
+        assert t2.estado == "pronto"
+
+    asyncio.run(cenario())
+
+
+def test_trabalho_leve_nao_espera_a_sobra(monkeypatch):
+    """Só produção/desenhista esperam a thread de um cancelado soltar a trava."""
+    from app.servicos import trava
+    monkeypatch.setattr(trava, "sobra_neste_processo", lambda: True)
+
+    async def leve(t):
+        return {"ok": True}
+
+    async def cenario():
+        f = fila_mod.Fila()
+        t = f.novo("leve", tipo="consulta", etapas=[("tema", "Tema")])
+        await asyncio.wait_for(f.rodar(t, leve), 2)
+        assert t.estado == "pronto"
+
+    asyncio.run(cenario())
 
 
 def test_cancelar_trabalho_terminado_da_409(cliente):
