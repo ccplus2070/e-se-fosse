@@ -52,3 +52,10 @@ def test_ideia_vira_briefing_do_roteiro(tmp_path, monkeypatch):
 def test_marca_e_dinheiro_saem():
     assert sala._limpar_ideia({"titulo": "E se o Minecraft fosse real?"}, "X", set())["titulo"] != "E se o Minecraft fosse real?"
     assert sala._limpar_ideia({"titulo": "E se você me desse dinheiro no pix?"}, "X", set()) is None
+
+
+def test_catalogo_compara_conflito_sem_forcar_resultado():
+    ideia = {"titulo": "A campainha", "virada": "A campainha troca as vozes"}
+    assert sala.comparar_catalogo(ideia, ["Recreio infinito"]) == []
+    pares = sala.comparar_catalogo(ideia, ["Recreio infinito", "A campainha troca vozes"])
+    assert len(pares) == 1 and "campainha" in pares[0]["termos"]

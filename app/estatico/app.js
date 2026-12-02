@@ -826,11 +826,13 @@ async function desenharSala(corpo) {
         <dt>Gancho</dt><dd>${esc(i.gancho)}</dd>
         <dt>Virada</dt><dd>${esc(i.virada)}</dd>
         <dt>Final</dt><dd>${esc(i.final)}</dd>
+        ${(i.comparacoes || []).map(c => `<dt>Roteiro relacionado</dt><dd>${esc(c.resumo)}<br>Em comum: ${esc(c.termos.join(', '))}</dd>`).join('')}
         ${i.elenco?.length ? `<dt>Elenco</dt><dd>${esc(i.elenco.join(', '))}</dd>` : ''}
       </dl>
       ${(i.votos || []).length ? `<div class="dica" style="margin-top:6px">${i.votos.map((v) => `<b>${esc(v.de)}</b> ${v.nota}: ${esc(v.comentario)}`).join('<br>')}</div>` : ''}
       <div class="acoes" style="justify-content:flex-start;margin-top:10px">
         <button class="btn p primario" data-acao="sala-criar" data-id="${i.id}" id="sala-criar-${i.id}" data-titulo="${esc(i.titulo)}">${ic('mais', 'p')}Criar episódio</button>
+        <button class="btn p" data-acao="sala-criar" data-outra="1" data-id="${i.id}" data-titulo="${esc(i.titulo)}">Criar com outra virada</button>
       </div>
     </div>`;
   corpo.innerHTML = `
@@ -859,7 +861,7 @@ async function desenharSala(corpo) {
     if (bt) { bt.dataset.titulo = b.dataset.titulo; bt.innerHTML = `${ic('mais', 'p')}Criar: “${esc(b.dataset.titulo)}”`; }
   };
   ACOES['sala-criar'] = async (b) => {
-    const ep = await ocupado(b, () => api(`/sala/ideias/${b.dataset.id}/criar`, { metodo: 'POST', corpo: { titulo: b.dataset.titulo, estilo: ESTILO_NOVO } }), 'criando…');
+    const ep = await ocupado(b, () => api(`/sala/ideias/${b.dataset.id}/criar`, { metodo: 'POST', corpo: { titulo: b.dataset.titulo, outra_virada: !!b.dataset.outra, estilo: ESTILO_NOVO } }), 'criando…');
     if (ep) { avisar('Episódio criado com a ideia da sala. Escreva o roteiro: ele parte do gancho, da virada e do final.', 'bom'); abrirEpisodio(ep.id, 'resumo'); }
   };
   if (rodando) relogio(() => { if ($('#ideias-corpo') && IDEIAS.aba === 'ia') desenharSala($('#ideias-corpo')); }, 4000);
@@ -1321,6 +1323,20 @@ function vigiarRoteiro(eid) {
 }
 
 // ------------------------------------------------------------------ roteiro
+ACOES['previa-virada'] = async b => {
+  const caixa = $('#player-virada');
+  await ocupado(b, async () => {
+    let tarefa = await api(`/episodios/${b.dataset.id}/previa-virada`, { metodo: 'POST' });
+    while (['na_fila', 'rodando'].includes(tarefa.estado) && caixa.isConnected) {
+      await new Promise(resolve => setTimeout(resolve, 2000));
+      tarefa = await api(`/trabalhos/${tarefa.id}`);
+    }
+    if (!caixa.isConnected) return;
+    if (tarefa.estado !== 'pronto') throw new Error(tarefa.erro || 'Prévia interrompida.');
+    caixa.innerHTML = `<video controls playsinline style="max-height:480px;max-width:100%" src="${esc(tarefa.resultado.url)}?v=${Date.now()}"></video>`;
+  }, 'Preparando a cena…');
+};
+
 async function abaRoteiro(corpo, d) {
   const r = d.roteiro;
   if (!r) {
@@ -1335,6 +1351,8 @@ async function abaRoteiro(corpo, d) {
         ${botaoRefazer('btn p')}
       </div>
     </div>
+    <button class="btn" data-acao="previa-virada" data-id="${d.id}">Ver a virada com som</button>
+    <div id="player-virada"></div>
     ${htmlDebate(d.debate_roteiro)}
     ${r.quadro0 ? `<p class="dica">Abertura: <b>${esc(r.quadro0.texto)}</b> com ${esc(r.quadro0.personagem)} (${esc(r.quadro0.emocao)})</p>` : ''}
     ${(r.cenas || []).map((c) => `
