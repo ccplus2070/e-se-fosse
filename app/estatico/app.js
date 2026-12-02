@@ -983,6 +983,7 @@ async function desenharSala(corpo) {
         <select id="sala-pilar" aria-label="Pilar" style="width:auto">${opcoesPilar()}</select>
         <select id="sala-qtd" style="width:auto"><option value="4">4 ideias</option><option value="6" selected>6 ideias</option><option value="10">10 ideias</option></select>
         <button class="btn primario" data-acao="sala-chamar" ${rodando ? 'disabled' : ''}>${ic('varinha', 'p')}${rodando ? 'A sala está reunida…' : 'Chamar a sala'}</button>
+        ${rodando ? '<button class="btn perigo" data-acao="tarefa-parar" data-chave="sala-roteiristas">Parar a sala</button>' : ''}
         <span class="dica">Estilo ao criar: ${ESTILO_NOVO === '2-5d' ? '2,5D' : '2D'} (troque acima, no tema)</span>
       </div>
     </div>
@@ -1340,6 +1341,7 @@ function cartaoComecar(d) {
   const escrevendo = d.roteiro_tarefa?.estado === 'rodando';
   const linhaRoteiro = escrevendo
     ? `<span class="tag amarela"><span class="ponto"></span> a IA está escrevendo</span>
+       <button class="btn p perigo" data-acao="tarefa-parar" data-chave="roteiro-${d.id}">Parar</button>
        <button class="btn p" data-acao="mesa-abrir" data-eid="${d.id}">${ic('conversa', 'p')}Acompanhar a mesa</button>`
     : revisado
       ? `<span class="tag verde">pronto para produzir</span>
@@ -2583,6 +2585,13 @@ ACOES['voz-personagem'] = async (b) => {
 ACOES['angulos-personagem'] = async (b) => {
   const r = await ocupado(b, () => api(`/personagens/${GAVETA.id}/angulos`, { metodo: 'POST' }), 'pedindo…');
   if (r) avisar('Desenhando os ângulos no PC (1 a 3 min). Eles entram sozinhos nos vídeos 2,5D.', 'bom');
+};
+ACOES['tarefa-parar'] = async (b) => {
+  const r = await ocupado(b, () => api(`/tarefas/${b.dataset.chave}/cancelar`, { metodo: 'POST' }), 'parando…');
+  if (!r) return;
+  avisar(b.dataset.chave === 'sala-roteiristas' ? 'Sala encerrada.' : 'Escrita do roteiro parada.', 'bom');
+  if (b.dataset.chave === 'sala-roteiristas') { if ($('#ideias-corpo')) desenharSala($('#ideias-corpo')); }
+  else if (GAVETA.id) { GAVETA.dados = await api(`/episodios/${GAVETA.id}`); desenharGavetaEpisodio(); }
 };
 ACOES['cenario-apagar'] = async (b) => {
   if (!window.confirm('Apagar este cenário (16:9 e 9:16)? Ele vai para a lixeira do servidor; a próxima história que pedir esse lugar desenha de novo.')) return;

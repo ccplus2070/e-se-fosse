@@ -105,3 +105,18 @@ def test_vez_marca_quem_responde_e_quando_fecha(tmp_path, monkeypatch):
     assert [(v["quem"], v["fase"]) for v in vistos] == [
         ("Gemini", "ideias"), ("DeepSeek", "ideias"), ("Gemini", "votos"), ("DeepSeek", "votos")]
     assert s["vez"] is None and s["tempo_ia"] == sala.TEMPO_IA and s["fecha_ate"]
+
+
+def test_cancelar_tarefa_que_roda():
+    from app.servicos import tarefas
+
+    async def cenario():
+        async def demorada():
+            await asyncio.sleep(30)
+        tarefas.rodar("teste-cancelar", "Teste", demorada)
+        await asyncio.sleep(0)
+        assert tarefas.cancelar("teste-cancelar") is True
+        await asyncio.sleep(0)
+        assert tarefas.estado("teste-cancelar")["estado"] == "cancelado"
+        assert tarefas.cancelar("teste-cancelar") is False
+    asyncio.run(cenario())

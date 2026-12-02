@@ -19,6 +19,19 @@ def estado(chave: str) -> dict[str, Any]:
     return _estado.get(chave, {"chave": chave, "estado": "parado"})
 
 
+def cancelar(chave: str) -> bool:
+    """Para a tarefa que está rodando (a IA para de ser esperada). False se não havia nada rodando."""
+    e, t = _estado.get(chave), _tarefas.get(chave)
+    if not e or e["estado"] != "rodando":
+        return False
+    if t and not t.done():
+        t.cancel()
+    e["estado"] = "cancelado"
+    e["fim"] = eventos.agora_iso()
+    registro.anotar(f"{e['rotulo']}: parado por você", "aviso", chave)
+    return True
+
+
 def todas() -> list[dict[str, Any]]:
     return sorted(_estado.values(), key=lambda e: e.get("inicio") or "", reverse=True)
 

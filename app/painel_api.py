@@ -521,6 +521,24 @@ async def chamar_sala(p: PedidoSala) -> dict:
     return {"ok": True, "tarefa": tarefas.rodar("sala-roteiristas", "Sala de roteiristas", fazer)}
 
 
+@rota.post("/tarefas/{chave}/cancelar")
+def cancelar_tarefa(chave: str) -> dict:
+    """Para a Sala de roteiristas ou a escrita de um roteiro que já começou."""
+    from .servicos import debate_roteiro, sala_roteiristas, tarefas
+    m = re.fullmatch(r"sala-roteiristas|roteiro-(\d+)", chave)
+    if not m:
+        raise HTTPException(400, "Esta tarefa não pode ser parada por aqui.")
+    parou = tarefas.cancelar(chave)
+    if chave == "sala-roteiristas":
+        sala_roteiristas.encerrar_se_parada(sala_roteiristas.ler_atual(), rodando=False)
+    else:
+        debate = debate_roteiro.ler(int(m.group(1)))
+        if debate and debate.get("ao_vivo"):
+            debate_roteiro.falar(debate, "Estúdio", "fim", "Você parou a escrita do roteiro.")
+            debate_roteiro.fechar(debate)
+    return {"ok": True, "parou": parou}
+
+
 @rota.get("/sala")
 def ver_sala() -> dict:
     from .servicos import sala_roteiristas, tarefas
