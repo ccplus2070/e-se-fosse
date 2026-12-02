@@ -507,8 +507,10 @@ def _tomadas(cenas: list[dict], falas: list[dict], total: float) -> list[dict]:
                 por({"ini": ini - 0.1, "fim": fim_tomada, "tipo": "impacto", "ator": aid, "lado": lado * 0.4})
             elif emo in EMOCAO_FORTE:
                 # a única hora em que a câmera gira de verdade: volta grande em quem entrou em pânico
+                # sai do ângulo atual e vai até o PERFIL (~100°): é aí que a lateral do personagem aparece
+                sentido = 1 if lado >= 0 else -1
                 por({"ini": ini - 0.1, "fim": fim_tomada, "tipo": "orbita", "ator": aid, "plano": "medio",
-                     "lado": lado, "giro": -1.7 if lado > 0 else 1.7})
+                     "lado": round(lado * 0.4, 3), "giro": round(sentido * 1.55, 3)})
             elif fim - ini > 2.6:                             # fala longa: corta para um segundo ângulo
                 meio = ini + (fim - ini) * 0.5
                 por({"ini": ini - 0.1, "fim": meio, "tipo": "fala", "ator": aid, "plano": plano, "lado": lado, "giro": 0.0})
