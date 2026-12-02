@@ -1426,7 +1426,7 @@ async def produzir(roteiro: dict, pasta: Path, personagens: dict[str, dict],
                    momentos: bool | None = None,
                    episodio_id: int | None = None,
                    desenhar: bool = True, estilo: str = "2d",
-                   ao_andar=None) -> dict[str, Any]:
+                   ao_andar=None, apenas_video: bool = False) -> dict[str, Any]:
     """Produz o episódio segurando a trava de trabalho pesado.
 
     A trava vale entre processos: o painel e o `produzir.py` no terminal não
@@ -1436,7 +1436,7 @@ async def produzir(roteiro: dict, pasta: Path, personagens: dict[str, dict],
     try:
         with trava.trabalho_pesado(f"render de {roteiro.get('titulo', pasta.name)}"):
             return await _produzir(roteiro, pasta, personagens, rascunho, formatos,
-                                   momentos, episodio_id, desenhar, estilo, ao_andar)
+                                   momentos, episodio_id, desenhar, estilo, ao_andar, apenas_video)
     finally:
         imagem_ia.RENDER_FINAL.reset(marca)
 
@@ -1447,7 +1447,7 @@ async def _produzir(roteiro: dict, pasta: Path, personagens: dict[str, dict],
                     momentos: bool | None = None,
                     episodio_id: int | None = None,
                     desenhar: bool = True, estilo: str = "2d",
-                    ao_andar=None) -> dict[str, Any]:
+                    ao_andar=None, apenas_video: bool = False) -> dict[str, Any]:
     """momentos=True força o desenho por fala antigo; desenhar=False pula o
     Desenhista (o painel já chamou ele na etapa "Desenhos de cada cena").
     estilo="2-5d": mesmas vozes e som, mas o vídeo sai do motor 2,5D do PC (diretor25d)."""
@@ -1531,6 +1531,9 @@ async def _produzir(roteiro: dict, pasta: Path, personagens: dict[str, dict],
         destino = saida / f"{nome}.mp4"
         await asyncio.to_thread(montagem.montar_video, quadros, trilha, destino)
         feitos[nome] = str(destino)
+
+    if apenas_video:
+        return feitos
 
     # Conferência automática (ritmo, close, tela parada, buraco de som, volume)
     # antes da prévia chegar ao Julio. Nunca derruba a produção.

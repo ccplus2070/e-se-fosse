@@ -101,9 +101,26 @@ def _prompt_brainstorm(pilar: str, elenco: list[dict[str, Any]], anteriores: lis
             '"final": "a piada final / virada", "elenco": ["nomes do elenco"], "porque_engracado": "1 frase"}]}')
 
 
+def comparar_catalogo(ideia, anteriores):
+    from .marcas import sem_acento
+
+    def termos(texto):
+        return set(re.findall(r"[a-z]{4,}", sem_acento(texto).lower())) - {
+            "fosse", "gancho", "ultima", "cena", "final", "dialogo", "para", "quando", "como", "pelo"}
+
+    busca = termos(" ".join(str(ideia.get(k) or "") for k in ("titulo", "premissa", "virada", "final")))
+    pares = []
+    for resumo in anteriores:
+        palavras = termos(resumo)
+        comuns = busca & palavras
+        if comuns:
+            pares.append((len(comuns) / len(busca | palavras), resumo, sorted(comuns)))
+    return [{"resumo": resumo, "termos": comuns[:8]} for _, resumo, comuns in sorted(pares, reverse=True)[:2]]
+
+
 def _prompt_juri(ideias: list[dict[str, Any]], quem: str) -> str:
     lista = "\n".join(f"[{i['id']}] {i['titulo']} — {i['premissa']} | gancho: {i['gancho']} | virada: {i['virada']}"
-                      f" | final: {i['final']}" for i in ideias)
+                      f" | final: {i['final']} | Catálogo para comparar conflito e desfecho: {i.get('comparacoes', [])}" for i in ideias)
     return (f"Você é {quem}, jurado na SALA DE ROTEIRISTAS de um canal de desenho de humor para 10 a 16 anos.\n"
             f"{HUMOR}\nIDEIAS DOS COLEGAS:\n{lista}\n\n"
             "Dê nota de 0 a 10 para cada uma: humor (faz rir de verdade?), gancho (prende nos 2 primeiros "
@@ -155,6 +172,8 @@ async def rodar(pilar: str = "Escola", quantas: int = 6, elenco: list[dict[str, 
         sala["ao_vivo"] = False
         _falar(sala, "Estúdio", "fim", "Nenhuma ideia saiu desta vez. Tente de novo.")
         return sala
+    for ideia in ideias:
+        ideia["comparacoes"] = comparar_catalogo(ideia, anteriores or [])
     # júri: cada IA vota nas ideias das outras
     for prov in provedores:
         nome = dr.NOME.get(prov, prov)

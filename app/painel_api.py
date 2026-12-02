@@ -437,13 +437,50 @@ async def sugerir_ideias(p: PedidoIdeias) -> dict:
     return {"temas": temas, "pilar": p.pilar}
 
 
+@rota.post("/episodios/{eid}/previa-virada", status_code=202)
+async def previa_virada(eid: int):
+    from tempfile import TemporaryDirectory
+    from .servicos.fila import fila
+    from .servicos import produtor, producao
+
+    ep = _episodio(eid)
+    roteiro = direcao.ler_roteiro(eid) or _ler_json_txt(ep.get("roteiro"), {})
+    cenas = (roteiro or {}).get("cenas") or []
+    if not cenas:
+        raise HTTPException(422, "Escreva o roteiro primeiro.")
+    cena = next((c for c in reversed(cenas) if c.get("piada")), cenas[-1])
+    trecho = {**roteiro, "cenas": [cena], "comentario": "", "pergunta": "", "gancho": ""}
+
+    for ativo in fila.ativos():
+        if ativo["tipo"] == "previa-virada" and ativo["episodio_id"] == eid:
+            return ativo
+
+    async def fazer(trabalho):
+        fila.comecar(trabalho, "virada")
+        alvo = config.DADOS / "previas" / str(eid)
+        alvo.mkdir(parents=True, exist_ok=True)
+        atores = {p["nome"]: p for p in producao._elenco()}
+        with TemporaryDirectory(dir=alvo) as tmp:
+            resultado = await produtor.produzir(trecho, Path(tmp), atores, rascunho=True,
+                                                formatos=("short",), momentos=False, desenhar=False,
+                                                episodio_id=eid, estilo=ep.get("estilo") or "2d", apenas_video=True)
+            Path(resultado["short"]).replace(alvo / "virada.mp4")
+        fila.terminar(trabalho, "virada")
+        return {"url": f"/api/arquivo/previas/{eid}/virada.mp4", "cena": cena["id"]}
+
+    trabalho = fila.novo("Prévia da virada", etapas=[("virada", "Renderizar cena")],
+                         episodio_id=eid, tipo="previa-virada")
+    fila.enfileirar(trabalho, fazer)
+    return trabalho.como_dict()
+
+
 class PedidoSala(BaseModel):
     pilar: str = "Escola"
     quantas: int = 6
 
 
 @rota.post("/sala", status_code=202)
-def chamar_sala(p: PedidoSala) -> dict:
+async def chamar_sala(p: PedidoSala) -> dict:
     """Abre a Sala de roteiristas (as IAs fazem brainstorm e votam). Em segundo plano; acompanhe em GET /sala."""
     from .servicos import producao, sala_roteiristas, tarefas
 
@@ -465,6 +502,7 @@ def ver_sala() -> dict:
 class CriarDaSala(BaseModel):
     titulo: str | None = None          # um dos títulos alternativos, se você preferiu
     estilo: str = "2d"
+    outra_virada: bool = False
 
 
 @rota.post("/sala/ideias/{iid}/criar", status_code=201)
@@ -477,6 +515,9 @@ def criar_da_sala(iid: str, c: CriarDaSala) -> dict:
     titulo = (c.titulo or ideia["titulo"]).strip()
     ep, avisos = episodios.criar(titulo, ideia.get("pilar", "Escola"), ideia.get("elenco") or [],
                                  "sala-roteiristas", estilo=c.estilo)
+    if c.outra_virada:
+        ideia = {**ideia, "virada": "Invente uma virada diferente de: " + ideia.get("virada", ""),
+                 "final": "Crie um desfecho novo, diferente de: " + ideia.get("final", "")}
     sala_roteiristas.guardar_briefing(ep["id"], {**ideia, "titulo": titulo})
     return {**ep, "avisos": avisos}
 
