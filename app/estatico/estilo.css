@@ -695,3 +695,17 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
   .sala-fora { flex-basis: 90px; }
   .reuniao-sala { border-right: 0; border-bottom: 1px solid var(--borda); }
 }
+
+/* Mesa de roteiro vista do teto, com folhas, lápis e café. */
+.reuniao-sala .sala-dentro { background: repeating-linear-gradient(95deg,#ead9b6 0 46px,#d9c59e 47px 49px); }
+.reuniao-sala .mesa-grande { inset:37% 15% auto; height:33%; border:3px solid #50352b; border-radius:48%; background: repeating-linear-gradient(4deg,#e1a66d 0 19px,#d59a64 20px 22px); box-shadow:0 6px #93623e,0 11px 0 #47342533; }
+.reuniao-sala .mesa-grande::before { inset:35% auto auto 32%; width:17%; height:34%; background:repeating-linear-gradient(#fff9e8 0 7px,#b4d1cb 8px 9px); border:1px solid #776957; border-radius:2px; transform:rotate(-13deg); }
+.reuniao-sala .mesa-grande::after { inset:38% 28% auto auto; width:22px; height:22px; border:4px solid #fff2d3; border-radius:50%; background:#684132; box-shadow:5px 1px #bc714f; }
+.mesa-grande i { position:absolute; top:48%; left:54%; height:28px; width:4px; border-radius:2px; background:#325b68; transform:rotate(29deg); }
+.mesa-grande i:nth-child(2) { left:56%; background:#ebcd51; }
+.mesa-grande i:nth-child(3) { left:58%; background:#cb6352; }
+.reuniao-sala .lugar { transform:translate(-50%,-50%); }
+.reuniao-sala .lugar b { background:#fff9eb; border-radius:12px; padding:1px 7px; }
+.reuniao-sala .lugar.falando svg { filter:drop-shadow(0 0 4px #ffce32); }
+@media(max-width:700px){.reuniao-sala .sala-fora{flex-basis:65px}.reuniao-sala .lugar svg{width:38px;height:38px}.reuniao-sala .lugar .dica{display:none}}
+@media(prefers-reduced-motion:reduce){.reuniao-sala .lugar svg{animation:none}}

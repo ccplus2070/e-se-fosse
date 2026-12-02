@@ -224,10 +224,15 @@ async def rodar(pilar: str = "Escola", quantas: int = 6, elenco: list[dict[str, 
             continue
         por_id = {i["id"]: i for i in alheias}
         comentarios = []
-        for v in bruto.get("notas") or []:
+        aceitos = set()
+        notas = bruto.get("notas") if isinstance(bruto, dict) else None
+        for v in notas if isinstance(notas, list) else []:
+            if not isinstance(v, dict) or str(v.get("id")) in aceitos:
+                continue
             i = por_id.get(str(v.get("id")))
             if not i:
                 continue
+            aceitos.add(i["id"])
             i["votos"].append({"de": nome, "nota": _nota(v), "comentario": str(v.get("comentario") or "")[:200],
                                **{k: v.get(k) for k in PESOS}})
             alt = _limpar_ideia({"titulo": v.get("titulo_melhor")}, nome, nomes) if v.get("titulo_melhor") else None
@@ -235,7 +240,7 @@ async def rodar(pilar: str = "Escola", quantas: int = 6, elenco: list[dict[str, 
                 i["titulos_alternativos"].append({"titulo": alt["titulo"], "de": nome})
             if v.get("comentario"):
                 comentarios.append(f"“{i['titulo']}”: {str(v['comentario'])[:120]}")
-        _falar(sala, nome, "juri", f"Votei em {len(alheias)} ideias.", dicas=comentarios[:6])
+        _falar(sala, nome, "juri", f"Votei em {len(aceitos)} ideias.", dicas=comentarios[:6])
     for i in ideias:
         notas = [v["nota"] for v in i["votos"]]
         i["nota"] = round(sum(notas) / len(notas), 2) if notas else 0.0

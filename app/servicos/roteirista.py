@@ -353,7 +353,16 @@ async def _pelo_cli(prompt: str, modelo: str) -> dict:
     proc = await asyncio.create_subprocess_exec(
         executavel, "-p", prompt, "--model", modelo,
         stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
-    saida, erro = await proc.communicate()
+    try:
+        saida, erro = await proc.communicate()
+    except asyncio.CancelledError:
+        if proc.returncode is None:
+            try:
+                proc.kill()
+            except ProcessLookupError:
+                pass
+        await proc.communicate()
+        raise
     if proc.returncode != 0:
         raise ErroRoteiro(f"claude -p falhou: {erro.decode('utf-8', 'ignore')[:300]}")
     return _extrair_json(saida.decode("utf-8", "ignore"))

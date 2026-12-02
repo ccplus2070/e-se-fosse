@@ -23,7 +23,7 @@ def test_brainstorm_juri_e_ranking(tmp_path, monkeypatch):
         chamadas.append(prov)
         if "jurado" in prompt:
             ids = [linha.split("]")[0][1:] for linha in prompt.splitlines() if linha.startswith("[")]
-            return {"notas": [{"id": i, "humor": 9 if n == 0 else 5, "gancho": 8, "originalidade": 7, "cabe": 9,
+            return {"notas": [None] + [{"id": i, "humor": 9 if n == 0 else 5, "gancho": 8, "originalidade": 7, "cabe": 9,
                                "titulo_melhor": "E se a merenda tivesse senha do wi-fi?", "comentario": "boa"}
                               for n, i in enumerate(ids)]}
         return _ideias(prov)
@@ -71,7 +71,7 @@ def test_ia_que_nao_responde_sai_e_a_sala_segue(tmp_path, monkeypatch):
             await asyncio.sleep(5)
         if "jurado" in prompt:
             ids = [linha.split("]")[0][1:] for linha in prompt.splitlines() if linha.startswith("[")]
-            return {"notas": [{"id": i, "humor": 7, "gancho": 7, "originalidade": 7, "cabe": 7} for i in ids]}
+            return {"notas": [None] + [{"id": i, "humor": 7, "gancho": 7, "originalidade": 7, "cabe": 7} for i in ids]}
         return _ideias(prov)
     monkeypatch.setattr(roteirista, "_pedir", pedir)
     s = asyncio.run(sala.rodar("Escola", 2, ELENCO, []))
@@ -98,7 +98,7 @@ def test_vez_marca_quem_responde_e_quando_fecha(tmp_path, monkeypatch):
         vistos.append(dict(sala.ler_atual()["vez"]))
         if "jurado" in prompt:
             ids = [linha.split("]")[0][1:] for linha in prompt.splitlines() if linha.startswith("[")]
-            return {"notas": [{"id": i, "humor": 7, "gancho": 7, "originalidade": 7, "cabe": 7} for i in ids]}
+            return {"notas": [None] + [{"id": i, "humor": 7, "gancho": 7, "originalidade": 7, "cabe": 7} for i in ids]}
         return _ideias(prov)
     monkeypatch.setattr(roteirista, "_pedir", pedir)
     s = asyncio.run(sala.rodar("Escola", 2, ELENCO, []))
@@ -115,8 +115,8 @@ def test_cancelar_tarefa_que_roda():
             await asyncio.sleep(30)
         tarefas.rodar("teste-cancelar", "Teste", demorada)
         await asyncio.sleep(0)
-        assert tarefas.cancelar("teste-cancelar") is True
+        assert await tarefas.cancelar("teste-cancelar") is True
         await asyncio.sleep(0)
         assert tarefas.estado("teste-cancelar")["estado"] == "cancelado"
-        assert tarefas.cancelar("teste-cancelar") is False
+        assert await tarefas.cancelar("teste-cancelar") is False
     asyncio.run(cenario())
