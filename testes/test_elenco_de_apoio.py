@@ -111,3 +111,26 @@ def test_figurante_em_personagens_vira_figurante_criado():
     cena = r["cenas"][0]
     assert [p["nome"] for p in cena["personagens"]] == ["Léo"]
     assert cena["figurantes"] == [{"modo": "criado", "nome": "Cliente Apressado", "acao": "parados"}]
+
+
+# ---------------------------------------------------------------- produção
+def test_figurante_criado_sem_voz(monkeypatch):
+    import asyncio
+    from app.servicos import producao, voz
+    banco.iniciar()
+    chamados = []
+
+    async def espiao(reg):
+        chamados.append(reg["nome"])
+
+    monkeypatch.setattr(voz, "escalar_personagem", espiao)
+    novos = [{"nome": "Seu Peixeiro", "categoria": "coadjuvante", "lugar": "feira", "papel": "x",
+              "descricao": "", "nunca_faz": "", "bordoes": "", "prompt_arte": ""},
+             {"nome": "Cliente Apressado", "categoria": "figurante", "lugar": "feira", "papel": "x",
+              "descricao": "", "nunca_faz": "", "bordoes": "", "prompt_arte": ""}]
+    criados = asyncio.run(producao.cadastrar_novos(novos, producao._elenco()))
+    assert [c["nome"] for c in criados] == ["Seu Peixeiro", "Cliente Apressado"]
+    assert chamados == ["Seu Peixeiro"]
+    cli = _personagem("Cliente Apressado")
+    assert (cli["categoria"], cli["lugar"]) == ("figurante", "feira")
+    assert _personagem("Seu Peixeiro")["categoria"] == "coadjuvante"
