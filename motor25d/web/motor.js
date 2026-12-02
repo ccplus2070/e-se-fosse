@@ -346,6 +346,12 @@ const acaoEm = (id, t) => (P.acoes || []).filter((a) => a.ator === id && t >= a.
 function atuar(t) {
   for (const at of Object.values(ATORES)) {
     if (!at.raiz.visible) continue;
+    // quem fica colado na câmera e não é o foco sai do caminho (senão tapa a tela num giro)
+    if (focoAtual && !focoAtual.has(at.id)) {
+      const dd = deslocamento(at.id, t);
+      const perto = Math.hypot(camera.position.x - (at.raiz.position.x + dd.x), camera.position.z - (at.raiz.position.z + dd.z));
+      if (perto < 1.25 * at.esc) { at.raiz.visible = false; continue; }
+    }
     const rosto = rostoEm(at.id, t);
     const ab = bocaEm(at.id, t);
     let b = ab < 0.12 ? 'A' : ab < 0.45 ? 'C' : 'D';
@@ -471,11 +477,13 @@ function estado(i, k, prof = 0) {
   return enquadrar(cen, alvoAtor, plano, ang, esc, orbitando ? mix(0.15, 0, suave(k)) : mix(0.05, 0, k));
 }
 let tremor = 0;
+let focoAtual = null;                                      // quem a tomada está mostrando (não some)
 function cameraEm(t) {
   let i = (P.tomadas || []).findIndex((tm) => t >= tm.ini && t < tm.fim);
   if (i < 0) i = P.tomadas.length - 1;
   const tm = P.tomadas[i];
   const r = estado(i, entre(t, tm.ini, tm.fim));
+  focoAtual = new Set([tm.ator, ...(tm.atores || [])].filter(Boolean));
   posicionar(t);
   tremor = tremorEm(t);
   const tr = 0.004 + tremor;                               // quase parada; treme só nos efeitos                                // câmera na mão (determinística) + tremor dos efeitos
