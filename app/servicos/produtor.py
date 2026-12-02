@@ -761,6 +761,62 @@ def _ator_vetorial(nome: str, i: int, t: float, bloco: dict, cena: dict,
             "escala": pos["escala"], "vetor": True}
 
 
+ALTURA_FIGURANTE = 0.6      # figurante ≈ 60% da altura do elenco: fica ao fundo
+
+
+def figurantes_da_cena(cena: dict, close: bool) -> list[dict]:
+    """Os figurantes desenhados como bonecos (grupo e criado). No close não há
+    ninguém ao fundo; a multidão é uma camada à parte."""
+    if close:
+        return []
+    return [i for i in cena.get("figurantes") or []
+            if isinstance(i, dict) and i.get("modo") in ("grupo", "criado")]
+
+
+def atores_figurantes(cena: dict, *, t: float, dentro: float, enquadramento: float,
+                      ocupados_x: list[float], episodio_id: int | None,
+                      close: bool = False) -> list[dict[str, Any]]:
+    """Atores dos figurantes da cena, para entrar ANTES do elenco na lista (o
+    compor_quadro desenha na ordem: quem vem antes fica atrás)."""
+    from .vetor import figurantes
+    semente = int(episodio_id or 0) * 100 + int(cena.get("id") or 0)
+    saida: list[dict[str, Any]] = []
+    k = 0
+    for item in figurantes_da_cena(cena, close):
+        if item["modo"] == "grupo":
+            nomes = [figurantes.nome(semente, k + j) for j in range(int(item.get("quantidade") or 1))]
+        else:
+            nomes = [item["nome"]]
+        lugares = figurantes.posicoes(item.get("acao", "parados"), len(nomes),
+                                      ocupados_x + [a["x_rel"] for a in saida], dentro)
+        for nome, lugar in zip(nomes, lugares):
+            ficha = figurantes.ficha(nome) or {}
+            porte = figurantes.PORTES.get(ficha.get("porte", "adulto"), 1.0)
+            altura_rel = enquadramento * ALTURA_FIGURANTE * porte * _FOLGA_VETOR
+            altura_px = max(128, min(1024, (int(1920 * altura_rel) // 48 + 1) * 48))
+            movimento, segundos = figurantes.movimento_em(k, t, item.get("acao", "parados"))
+            try:
+                if figurantes.eh_figurante(nome):
+                    imagem = figurantes.imagem(nome, movimento, segundos, altura_px)
+                else:          # figurante criado pela história: o boneco dele
+                    from .vetor import render as vetor_render
+                    imagem = vetor_render.imagem(nome, movimento, segundos, "neutro",
+                                                 altura=altura_px, _sem_smear=True)
+            except Exception:          # sem versão vetorial: fica de fora, a cena segue
+                k += 1
+                continue
+            if lugar.get("espelhar"):
+                imagem = imagem.transpose(Image.FLIP_LEFT_RIGHT)
+            caixa = imagem.getbbox() or (0, 0, imagem.width, imagem.height)
+            saida.append({"imagem": imagem, "altura_rel": altura_rel, "x_rel": lugar["x_rel"],
+                          "y_rel": lugar["y_rel"], "escala": lugar["escala"], "pode_sair": True,
+                          "caixa": (caixa[0] / imagem.width, caixa[1] / imagem.height,
+                                    caixa[2] / imagem.width, caixa[3] / imagem.height),
+                          "figurante": True})
+            k += 1
+    return saida
+
+
 LOOP = 0.35          # segundos finais que emendam no primeiro quadro (loop do Short)
 RESPIRO_ENTRE_FALAS = 0.28   # respiro entre duas falas do mesmo personagem
 BATIDA_DE_REACAO = 0.6       # cara de quem vai falar, antes de abrir a boca (0,5–0,8 s)
@@ -1069,6 +1125,13 @@ def render_formato(roteiro: dict, linha: list[dict], personagens: dict[str, dict
                                    "altura_rel": tamanho, "x_rel": ator["x_rel"],
                                    "y_rel": ator["y_rel"] - altura * nivel + tamanho / 2,
                                    "pode_sair": True})
+
+        # gente ao fundo: entra ANTES do elenco (o compor_quadro desenha em ordem)
+        if cena.get("figurantes"):
+            ocupados_x = [a["x_rel"] for a in atores if a.get("etiqueta")]
+            atores[0:0] = atores_figurantes(cena, t=t, dentro=dentro, enquadramento=enquadramento,
+                                            ocupados_x=ocupados_x, episodio_id=episodio_id,
+                                            close=fechar_no_falante)
 
         from .vetor import movimentos, objetos
         for item in objetos_cena:
