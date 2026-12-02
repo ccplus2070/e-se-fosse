@@ -986,9 +986,10 @@ async function desenharSala(corpo) {
       </div>
     </div>
     ${salaDesenhada(s, r)}
-    ${s ? `<div class="grade grade-2 secao" style="align-items:start">
-      <div>${(s.ideias || []).length ? s.ideias.map(ideia).join('') : `<p class="dica">${rodando ? 'As ideias aparecem aqui quando a votação terminar.' : 'Sem ideias nesta rodada.'}</p>`}</div>
+    ${s ? `<div class="secao" style="display:flex;flex-direction:column;gap:16px">
+      ${(s.ideias || []).length ? `<div style="display:flex;flex-direction:column;gap:12px">${s.ideias.map(ideia).join('')}</div>` : ''}
       <div class="cartao"><h2 style="margin-bottom:6px">Conversa ${rodando ? '<span class="tag amarela"><span class="ponto"></span> ao vivo</span>' : ''}</h2>
+        ${(s.ideias || []).length ? '' : `<p class="dica" style="margin:0 0 8px">${rodando ? 'As ideias aparecem acima da conversa quando a votação terminar.' : 'Sem ideias nesta rodada.'}</p>`}
         <div class="acoes" style="justify-content:flex-start">${(s.participantes || []).map((p) => `<span class="tag ${(s.fora || []).includes(p) ? '' : (COR_SALA[p] || '')}" style="${(s.fora || []).includes(p) ? 'text-decoration:line-through;opacity:.6' : ''}">${esc(p)}</span>`).join('')}</div>
         ${(s.mensagens || []).map(msg).join('')}</div>
     </div>` : '<p class="dica secao">Chame a sala para a primeira rodada de ideias.</p>'}`;
