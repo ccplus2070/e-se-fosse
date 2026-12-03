@@ -103,7 +103,8 @@ def montar_prompt(roteiro: dict[str, Any], tema: str, pilar: str, personagens: l
         f"Quem escreveu foi o {autor}. Seu trabalho: dizer com franqueza se o roteiro PRENDE o público "
         f"e se a sátira acerta, e dar dicas concretas para melhorar. Não reescreva o roteiro inteiro.\n\n"
         f"{regras}\n\nELENCO:\n{ficha}\n\nPILAR: {pilar}\nTEMA: {tema}\n\n"
-        f"ROTEIRO (JSON):\n{json.dumps(limpo, ensure_ascii=False)[:14000]}\n\n"
+        + _revisoes_da_mesa()
+        + f"ROTEIRO (JSON):\n{json.dumps(limpo, ensure_ascii=False)[:14000]}\n\n"
         + (f"O QUE OS OUTROS REVISORES JÁ DISSERAM (concorde ou discorde pelo nome, sem repetir):\n{conversa}\n\n"
            if conversa else "")
         + (f"OS ÚLTIMOS EPISÓDIOS DO CANAL (estrutura; cobre variação):\n{recentes}\n\n" if recentes else "")
@@ -121,6 +122,15 @@ def montar_prompt(roteiro: dict[str, Any], tema: str, pilar: str, personagens: l
         '{"notas": {"gancho": 0, "satira": 0, "ritmo": 0, "final": 0, "personagens": 0, "dialogo": 0, "originalidade": 0, "graca": 0},\n'
         ' "comentario": "2 a 3 frases, falando direto com o roteirista, sobre o que funciona e o que não",\n'
         ' "dicas": ["até 3 dicas concretas, citando cena/fala"]}')
+
+
+def _revisoes_da_mesa() -> str:
+    from . import revisoes
+    bloco = revisoes.bloco_prompt("mesa").strip()
+    if not bloco:
+        return ""
+    return (bloco + "\nSe o roteiro descumpre uma dessas revisões, diga qual numa dica e tire nota do "
+            "critério que ela toca (no máximo 6).\n\n")
 
 
 def _limpar_parecer(bruto: dict[str, Any]) -> dict[str, Any]:
