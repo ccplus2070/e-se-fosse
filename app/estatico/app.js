@@ -351,11 +351,9 @@ async function checarPC() {
   if (!d) return;
   const antes = GLOBAL.pc && GLOBAL.pc.online;
   GLOBAL.pc = d;
-  if (antes !== d.online) {
-    montarMenu();
-    const faixa = document.getElementById('aj-pc');
-    if (faixa) faixa.outerHTML = faixaPC();
-  }
+  if (antes !== d.online) montarMenu();
+  const faixa = document.getElementById('aj-pc');
+  if (faixa && !faixa.contains(document.activeElement)) faixa.outerHTML = faixaPC();   // não atrapalha quem está digitando
 }
 
 // Ajustes › Docker do PC: o porteiro do PC lê isto a cada minuto (liga só o serviço que cada trabalho
@@ -372,7 +370,9 @@ function faixaPC() {
   const ate = c.modo === 'ligado' && c.ligado_ate ? ` até ${new Date(c.ligado_ate).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}` : '';
   return `<section class="cartao" id="aj-pc" style="margin-bottom:16px">
     <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">${etiquetaPC(false)}
-      <b>Docker do PC</b><span class="dica">conferido às ${quando}</span></div>
+      <b>Docker do PC</b><span class="dica">conferido às ${quando}</span>
+      ${pc.porteiro ? `<span class="tag ${pc.porteiro.vivo ? 'verde' : 'vermelha'}" title="O porteiro é a tarefa do Windows que liga e desliga o Docker do PC">porteiro ${pc.porteiro.vivo ? 'ativo' : (pc.porteiro.visto ? 'parado desde ' + new Date(pc.porteiro.visto).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) : 'sem contato')}</span>` : ''}</div>
+    ${pc.motivo_espera ? `<p class="dica bp-aviso" style="margin:6px 0 0">${esc(pc.motivo_espera)}</p>` : ''}
     <p class="dica" style="margin:6px 0 10px">O PC liga só o serviço que cada trabalho precisa e desliga sozinho quando fica parado. Parado, o Docker ocupa bastante memória: aqui você manda.</p>
     <div class="acoes" style="justify-content:flex-start;margin-bottom:10px">
       ${botaoModo('automatico', 'Automático')}${botaoModo('ligado', 'Ligado por 1 h')}${botaoModo('desligado', 'Desligado')}
@@ -433,7 +433,9 @@ async function batimento() {
     if (GLOBAL.trabalho) {
       const t = GLOBAL.trabalho;
       pil.hidden = false;
-      pil.innerHTML = `${anel(t.progresso, t.estado, 26)}<span><b>${Math.round(t.progresso * 100)}%</b> · ${esc(t.etapa_atual)} · ${esc(t.titulo)}</span>`;
+      const esperaPC = t.estado === 'na_fila' && GLOBAL.pc?.ativo && !GLOBAL.pc.online;
+      pil.innerHTML = `${anel(t.progresso, t.estado, 26)}<span><b>${Math.round(t.progresso * 100)}%</b> · ${esperaPC ? 'esperando o PC' : esc(t.etapa_atual)} · ${esc(t.titulo)}</span>`;
+      pil.title = esperaPC ? (GLOBAL.pc.motivo_espera || '') : '';
     } else pil.hidden = true;
     bannerProducao(GLOBAL.trabalho);
     if (antes !== ativos) montarMenu();
@@ -487,7 +489,7 @@ function bannerProducao(t) {
     <div class="bp-topo">${anel(t.progresso, t.estado, 30)}
       <div class="bp-titulo"><b>${esc(t.titulo)}</b><span class="dica">${pct}% · ${t.estado === 'rodando' ? 'produzindo' : 'na fila'}</span></div>
       <button class="btn p bp-min" data-acao="banner-minimizar" title="Minimizar" aria-label="Minimizar">–</button></div>
-    ${esperandoPC ? '<p class="dica bp-aviso">Esperando o PC ligar o Docker (o porteiro liga sozinho em até 1–2 min).</p>' : ''}
+    ${esperandoPC ? `<p class="dica bp-aviso">${esc(GLOBAL.pc.motivo_espera || 'Esperando o PC ligar o Docker (o porteiro liga sozinho em até 1–3 min).')}</p>` : ''}
     ${linha('antes', anterior, 'feita', anterior?.segundos ? `<span class="dica"> · ${Math.round(anterior.segundos)} s</span>` : '')}
     ${linha('agora', atual, 'atual', detalheAtual)}
     ${linha('depois', proxima, 'proxima')}

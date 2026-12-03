@@ -41,9 +41,15 @@ if ($Remover) {
 if ($Instalar) {
     $acao = New-ScheduledTaskAction -Execute 'powershell.exe' `
         -Argument "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$PSCommandPath`""
+    # Ao entrar no Windows E a cada 5 min: se o porteiro cair (03/12/2026 ele parou e a produção
+    # ficou na fila sem ninguém saber), a próxima volta o liga de novo. IgnoreNew + a trava (Mutex)
+    # abaixo garantem um porteiro só.
     $gatilho = New-ScheduledTaskTrigger -AtLogOn -User $env:USERNAME
+    $gatilho.Repetition = (New-ScheduledTaskTrigger -Once -At (Get-Date) `
+        -RepetitionInterval (New-TimeSpan -Minutes 5)).Repetition
     $config = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries `
-        -ExecutionTimeLimit ([TimeSpan]::Zero) -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1)
+        -ExecutionTimeLimit ([TimeSpan]::Zero) -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1) `
+        -MultipleInstances IgnoreNew
     Register-ScheduledTask -TaskName $NomeTarefa -Action $acao -Trigger $gatilho -Settings $config `
         -Description 'Liga o Docker do estúdio só quando há trabalho pesado (E Se Fosse).' -Force | Out-Null
     # quem liga agora é o porteiro: os containers não sobem sozinhos com o Docker
@@ -150,6 +156,10 @@ function Rodada {
 }
 
 if ($UmaVez) { Rodada; Write-Output "Rodada feita. Log: $Log"; return }
+
+# um porteiro só: se já há outro rodando, este sai calado
+$trava = New-Object System.Threading.Mutex($false, 'Global\EseFossePorteiroDocker')
+if (-not $trava.WaitOne(0)) { return }
 
 Escrever-Log "Porteiro começou (estúdio $Estudio, desliga após $OciosoMin min sem trabalho)."
 while ($true) {
