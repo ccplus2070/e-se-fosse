@@ -1,4 +1,5 @@
-"""Nota abaixo de 8: até duas reescritas; abaixo de 8 na última, a ideia é descartada."""
+"""Nota abaixo de 8: até duas reescritas; abaixo de 8 na última, a melhor versão fica salva
+com o aviso de que a mesa achou fraco, e o Julio decide (03/12/2026)."""
 import asyncio
 
 import pytest
@@ -27,11 +28,22 @@ def _mesa(monkeypatch, notas):
     return pedidos
 
 
-def test_terceira_tentativa_abaixo_de_8_descarta(monkeypatch):
+def test_abaixo_de_8_fica_salvo_para_o_julio_decidir(monkeypatch):
     pedidos = _mesa(monkeypatch, [5, 6.5, 7.5])
-    with pytest.raises(roteirista.IdeiaDescartada):
-        asyncio.run(roteirista._debater({"titulo": "v1", "cenas": []}, "P", "t", "Escola", [], set(), None))
+    r = asyncio.run(roteirista._debater({"titulo": "v1", "cenas": []}, "P", "t", "Escola", [], set(), None))
     assert len(pedidos) == 2                        # duas reescritas, e para
+    db = r["_debate"]
+    assert r["titulo"] == "v3" and db["nota_final"] == 7.5        # a melhor versão
+    assert db["decisao"] == dr.DECISAO_FRACA and db["abaixo_da_nota"] is True
+    assert "2 reescrita" in db["mensagens"][-1]["texto"] or any(
+        "2 reescrita" in m["texto"] for m in db["mensagens"])
+
+
+def test_reescrita_pior_conta_como_tentativa(monkeypatch):
+    _mesa(monkeypatch, [7, 6, 5])
+    r = asyncio.run(roteirista._debater({"titulo": "v1", "cenas": []}, "P", "t", "Escola", [], set(), None))
+    assert r["titulo"] == "v1" and r["_debate"]["nota_final"] == 7
+    assert any("2 reescrita" in m["texto"] for m in r["_debate"]["mensagens"])
 
 
 def test_segunda_reescrita_chega_a_8_e_aprova(monkeypatch):

@@ -1304,8 +1304,10 @@ def _preparar_reescrita(outro: dict, roteiro: dict, nomes: set[str], personagens
 
 async def _debater(roteiro: dict, prompt: str, tema: str, pilar: str, personagens: list[dict[str, Any]],
                    nomes: set[str], novelinha: dict[str, Any] | None) -> dict:
-    """A mesa: quem escreveu + até duas outras IAs. Revisam; nota abaixo de 8, o autor reescreve 1
-    vezes; se ainda ficar abaixo, a ideia é descartada (IdeiaDescartada); e depois a mesa discute a direção. Quem cai sai da mesa; nunca trava o roteiro."""
+    """A mesa: quem escreveu + até três outras IAs. Revisam; nota abaixo de 8, o autor reescreve até
+    MAX_REESCRITAS vezes e fica a versão de nota maior. Se ainda ficar abaixo de 8, o roteiro é salvo
+    assim mesmo, marcado "abaixo da nota": a mesa opina, o Julio decide (03/12/2026). Depois a mesa
+    discute a direção. Quem cai sai da mesa; nunca trava o roteiro."""
     from . import debate_roteiro as dr
     cfg = config.carregar()["roteiro"]
     autor = roteiro.pop("_autor", None) or cfg.get("provedor", "cli")
@@ -1385,17 +1387,18 @@ async def _debater(roteiro: dict, prompt: str, tema: str, pilar: str, personagen
     debate["alteracao_pct"] = dr.alteracao_pct(original, roteiro) if roteiro is not original else 0
     nota = final["nota"]
     debate["nota_final"] = nota
+    debate["reescritas"] = tentativa                # tentadas, mesmo as que ficaram piores
     debate.setdefault("reescrita_usada", False)
-    if nota < dr.NOTA_MINIMA:
-        debate["decisao"] = "ideia descartada"
+    debate["abaixo_da_nota"] = nota < dr.NOTA_MINIMA
+    if debate["abaixo_da_nota"]:
+        debate["decisao"] = dr.DECISAO_FRACA
         dr.falar(debate, "Estúdio", "decisao",
-                 f"Ideia descartada: nota {nota:g}/10, abaixo de {dr.NOTA_MINIMA:g}, mesmo depois de "
-                 f"{debate.get('reescritas', 0)} reescrita(s). O roteiro não foi salvo.", fase="fim")
-        dr.fechar(debate)
-        raise IdeiaDescartada(f"Ideia descartada pela mesa: nota {nota:g}/10 (mínimo {dr.NOTA_MINIMA:g}).")
-    debate["decisao"] = "aprovado"
-    dr.falar(debate, "Estúdio", "decisao",
-             f"Roteiro: {debate['decisao']} com nota {nota:g}/10.", fase="roteiro")
+                 f"A mesa achou fraco: nota {nota:g}/10, abaixo de {dr.NOTA_MINIMA:g}, depois de "
+                 f"{tentativa} reescrita(s). Fica salva a melhor versão para você ler e decidir.", fase="roteiro")
+    else:
+        debate["decisao"] = "aprovado"
+        dr.falar(debate, "Estúdio", "decisao",
+                 f"Roteiro: {debate['decisao']} com nota {nota:g}/10.", fase="roteiro")
     if cfg.get("mesa_direcao", True) is not False:
         roteiro = await _mesa_direcao(roteiro, debate, tema, autor, presentes, nomes)
     dr.falar(debate, "Estúdio", "decisao", "A mesa terminou. Vai para a sua revisão no painel.", fase="fim")
