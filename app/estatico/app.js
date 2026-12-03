@@ -1447,14 +1447,14 @@ async function telaEpisodios(idAbrir) {
   const desenhar = () => {
     const termo = EPS.busca.toLowerCase();
     const lista = eps.filter((e) => (EPS.filtro === 'todos' || cat(e) === EPS.filtro)
-      && (!termo || `${e.titulo} ${e.tema}`.toLowerCase().includes(termo)));
+      && (!termo || `#${e.id} ${e.titulo} ${e.tema}`.toLowerCase().includes(termo) || termo.replace('#', '') === String(e.id)));
     $('#lista-eps').innerHTML = lista.length ? lista.map((ep) => {
       const [r, cor] = estadoEpisodio(ep, ativos.has(ep.id));
       const capa = capas[ep.id];
       return `<button class="ep-cartao" data-acao="abrir-episodio" data-id="${ep.id}">
         <span class="ep-capa">${capa ? `<img src="${esc(capa)}" alt="" loading="lazy">` : esc((ep.titulo || '?').replace(/^E se\s*/i, '').charAt(0).toUpperCase())}</span>
         <span style="min-width:0">
-          <p class="ep-titulo">${esc(ep.titulo)}</p>
+          <p class="ep-titulo"><span class="dica">#${ep.id}</span> ${esc(ep.titulo)}</p>
           <span class="ep-meta">
             <span class="tag amarela">${esc(ep.pilar)}</span>${tagEstilo(ep.estilo)}
             ${ep.nota_ia != null ? `<span class="tag ${ep.nota_ia >= 7 ? 'verde' : (ep.nota_ia >= 5 ? 'amarela' : 'vermelha')}" title="Nota da discussão do roteiro (${esc(ep.debate_ia)})">IA ${ep.nota_ia}/10</span>` : ''}
