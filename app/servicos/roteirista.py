@@ -1294,8 +1294,10 @@ def _preparar_reescrita(outro: dict, roteiro: dict, nomes: set[str], personagens
     """Prepara a reescrita da mesa (personagens novos, série) e confere com as regras do elenco."""
     outro.pop("_autor", None)
     outro["novos_personagens"] = novos_personagens(outro, nomes)
+    if "molde" in roteiro:                       # o molde é do código: a reescrita não troca
+        outro["molde"] = roteiro["molde"]
     if novelinha:
-        outro.update({k: roteiro[k] for k in ("molde", "formato", "serie", "serie_numero", "serie_id", "serie_total")
+        outro.update({k: roteiro[k] for k in ("formato", "serie", "serie_numero", "serie_id", "serie_total")
                       if k in roteiro})
     rel = conferir(outro, nomes | {p["nome"] for p in outro["novos_personagens"]},
                    figurantes_do_roteiro(outro, personagens), exigir_elenco=True)

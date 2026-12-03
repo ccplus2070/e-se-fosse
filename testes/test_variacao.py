@@ -49,3 +49,11 @@ def test_aviso_da_primeira_fala_so_na_abertura_que_le_o_titulo():
     assert any(aviso in a for a in roteirista.conferir_boas_praticas(dict(rot)))
     com = roteirista.conferir_boas_praticas({**rot, "molde": {"abertura": "no_meio"}})
     assert not any(aviso in a for a in com)
+
+
+def test_reescrita_mantem_o_molde(monkeypatch):
+    monkeypatch.setattr(roteirista, "conferir", lambda *a, **k: {"ok": True, "erros": [], "avisos": []})
+    molde = {"estrutura": "mentira", "abertura": "camera", "final": "corte_seco", "titulo": "fala", "capa": "dupla"}
+    outro, _ = roteirista._preparar_reescrita({"titulo": "v2", "cenas": []}, {"titulo": "v1", "molde": molde},
+                                              set(), [], None)
+    assert outro["molde"] == molde
