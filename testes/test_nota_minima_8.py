@@ -52,22 +52,14 @@ def test_nota_8_de_primeira_nao_reescreve(monkeypatch):
     assert r["titulo"] == "v1" and not pedidos
 
 
-def test_produz_sozinho_so_com_nota_8(monkeypatch):
-    from app.servicos import episodios, trabalhos
-    pedidos = []
+def test_roteiro_nunca_produz_sozinho():
+    """Decisão de 03/12/2026: nota boa não manda produzir; o Julio aprova e produz."""
+    import inspect
 
-    async def licencas(eid):
-        return None
-
-    class T:
-        id = 9
-
-    monkeypatch.setattr(trabalhos, "conferir_licencas", licencas)
-    monkeypatch.setattr(trabalhos, "pedir_producao", lambda eid: (pedidos.append(eid), (T(), False))[1])
-    monkeypatch.setattr(episodios.eventos, "publicar", lambda *a, **k: None)
-    assert asyncio.run(episodios._produzir_se_nota_boa(1, {"nota_final": 7.9}, True)) is None
-    assert asyncio.run(episodios._produzir_se_nota_boa(1, {"nota_final": 9}, False)) is None
-    assert asyncio.run(episodios._produzir_se_nota_boa(1, {"nota_final": 8}, True))["ok"] and pedidos == [1]
+    from app.servicos import episodios
+    assert not hasattr(episodios, "_produzir_se_nota_boa")
+    fonte = inspect.getsource(episodios.escrever_roteiro)
+    assert "pedir_producao" not in fonte and "produzir_sozinho" not in fonte
 
 
 def test_reescrita_com_erro_de_regra_corrige(monkeypatch):

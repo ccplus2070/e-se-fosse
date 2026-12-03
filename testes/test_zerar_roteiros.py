@@ -76,15 +76,15 @@ def test_repetidos_viram_um():
 def test_lote_segue_depois_de_falha(monkeypatch):
     chamados = []
 
-    async def escrever(eid, pedido="", produzir_sozinho=True):
-        chamados.append((eid, produzir_sozinho))
+    async def escrever(eid, pedido=""):
+        chamados.append(eid)
         if eid == 1:
             raise RuntimeError("Os créditos do Gemini acabaram (402).")
         return {"ok": True}
 
     monkeypatch.setattr(episodios, "escrever_roteiro", escrever)
     r = asyncio.run(zerar_roteiros.refazer([1, 2]))
-    assert chamados == [(1, False), (2, False)]
+    assert chamados == [1, 2]
     assert (r["total"], r["feitos"], r["ok"]) == (2, 2, 1)
     assert r["falhas"][0]["id"] == 1 and "402" in r["falhas"][0]["erro"] and r["atual"] is None
 
@@ -96,7 +96,7 @@ def test_rotas_pedem_confirmacao_e_mostram_andamento(monkeypatch):
     eid = _ep("E se o recreio durasse o dia todo?")
     feitos = []
 
-    async def escrever(eid, pedido="", produzir_sozinho=True):
+    async def escrever(eid, pedido=""):
         feitos.append(eid)
         return {"ok": True}
 

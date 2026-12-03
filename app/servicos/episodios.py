@@ -273,11 +273,12 @@ def pedido_de_correcao(eid: int) -> str:
     return str(cp.get("nota") or "").strip() if cp.get("estado") == "reprovado" else ""
 
 
-async def escrever_roteiro(eid: int, pedido: str = "", produzir_sozinho: bool = True) -> dict[str, Any]:
-    """A IA escreve o roteiro do episódio (5 cenas) e ele fica para revisão.
+async def escrever_roteiro(eid: int, pedido: str = "") -> dict[str, Any]:
+    """A IA escreve o roteiro do episódio (5 cenas), a mesa dá as notas e ele fica PENDENTE
+    DE REVISÃO. Nunca começa a produção sozinho: quem aprova e manda produzir é o Julio
+    (decisão de 03/12/2026, que desfaz a produção automática com nota >= 8 de 02/12).
 
-    `pedido` (ou, sem ele, o motivo da reprovação do roteiro) vai para a IA como correção.
-    `produzir_sozinho=False` (lote de zerar roteiros): nunca começa a produção sozinha."""
+    `pedido` (ou, sem ele, o motivo da reprovação do roteiro) vai para a IA como correção."""
     from . import producao, roteirista
     ep = ler(eid)
     pedido = (pedido or pedido_de_correcao(eid)).strip()[:500]
@@ -332,25 +333,5 @@ async def escrever_roteiro(eid: int, pedido: str = "", produzir_sozinho: bool = 
     mapa = direcao.retrato(eid)
     mapa["novos_personagens"] = [p.get("nome") for p in roteiro.get("novos_personagens") or []]
     mapa["conformidade"] = {k: parecer[k] for k in ("ok", "reprovadas", "manuais", "avisos")}
-    mapa["producao_automatica"] = (await _produzir_se_nota_boa(eid, debate, parecer["ok"])
-                                   if produzir_sozinho else None)
+    mapa["nota_mesa"] = (debate or {}).get("nota_final")
     return mapa
-
-
-async def _produzir_se_nota_boa(eid: int, debate: dict | None, conforme: bool) -> dict | None:
-    """Nota da mesa >= 8 e roteiro conforme: o vídeo entra na fila sozinho (decisão do Julio,
-    02/12/2026). Publicar continua só com aprovação humana. Falha aqui nunca derruba o roteiro."""
-    from . import debate_roteiro as dr, trabalhos
-    nota = (debate or {}).get("nota_final")
-    if nota is None or nota < dr.NOTA_MINIMA or not conforme:
-        return None
-    try:
-        await trabalhos.conferir_licencas(eid)
-        t, ja = trabalhos.pedir_producao(eid)
-    except Exception as erro:
-        registro.anotar(f"Episódio {eid} · nota {nota:g}, mas a produção automática não começou: {erro}",
-                        "aviso", "roteiro")
-        return {"ok": False, "motivo": str(erro)[:200]}
-    eventos.publicar("episodio.producao_automatica", f"Episódio {eid}: nota {nota:g}, produção começou sozinha.",
-                     "bom", episodio_id=eid, dados={"nota": nota, "trabalho": t.id})
-    return {"ok": True, "trabalho": t.id, "ja_na_fila": ja}
