@@ -62,7 +62,13 @@ melhoria para os outros vídeos.
 - "Transformar em melhorias" manda o texto para a IA; as melhorias aparecem embaixo.
   Mandar de novo depois de editar o texto refaz as melhorias **deste** episódio (as de outros
   episódios não mudam); as que o Julio editou à mão ou desligou são mantidas.
-- Cada melhoria: editar o texto, desligar/ligar; as "precisa de programação" têm "descartar".
+- Abaixo do campo, **"O que os próximos vídeos vão seguir"** (pedido do Julio: ver o conjunto, não a
+  lista do episódio): TODAS as instruções valendo, agrupadas por quem segue — Roteiro (roteirista,
+  sala de ideias, mesa), Desenho e cenário (desenhista, diretor de arte), Voz e som, e "Esperando
+  programação" à parte. O que saiu deste vídeo vem marcado **NOVO** (ou **REFORÇADA** quando
+  repetiu uma instrução antiga) e aparece primeiro no grupo; o resto do grupo fica recolhido em
+  "+ N instruções". No topo: "14 instruções valendo · 3 novas deste vídeo".
+- Editar, desligar e o histórico de cada instrução ficam na página Melhorias (link no fim).
 
 ### Considerações → melhorias
 
@@ -98,7 +104,9 @@ quais ainda estão pendentes ("3 melhorias entram agora; 2 esperam programação
 
 Pedido do Julio: ver no painel, historicamente, tudo o que foi salvo.
 
-- **Linha do tempo**, mais recente em cima, agrupada por dia. Cada entrada mostra de qual
+- Duas abas: **Instruções valendo** (o mesmo agrupamento por quem segue, completo, com editar e
+  desligar — é a "regra do canal" que vale para todo vídeo novo) e **Histórico**.
+- **Histórico: linha do tempo**, mais recente em cima, agrupada por dia. Cada entrada mostra de qual
   episódio veio (link), a área, o texto da regra e o estado (ativa / desligada / precisa de
   programação / programada).
 - **Histórico de cada melhoria** (abre ao clicar): criada (de qual vídeo e trecho das
