@@ -1,4 +1,4 @@
-"""Nota abaixo de 8: uma reescrita; abaixo de 8 de novo, a ideia é descartada."""
+"""Nota abaixo de 8: até duas reescritas; abaixo de 8 na última, a ideia é descartada."""
 import asyncio
 
 import pytest
@@ -27,11 +27,17 @@ def _mesa(monkeypatch, notas):
     return pedidos
 
 
-def test_segunda_tentativa_abaixo_de_8_descarta(monkeypatch):
-    pedidos = _mesa(monkeypatch, [5, 7.5])
+def test_terceira_tentativa_abaixo_de_8_descarta(monkeypatch):
+    pedidos = _mesa(monkeypatch, [5, 6.5, 7.5])
     with pytest.raises(roteirista.IdeiaDescartada):
         asyncio.run(roteirista._debater({"titulo": "v1", "cenas": []}, "P", "t", "Escola", [], set(), None))
-    assert len(pedidos) == 1                        # só uma reescrita
+    assert len(pedidos) == 2                        # duas reescritas, e para
+
+
+def test_segunda_reescrita_chega_a_8_e_aprova(monkeypatch):
+    _mesa(monkeypatch, [5, 7, 8])
+    r = asyncio.run(roteirista._debater({"titulo": "v1", "cenas": []}, "P", "t", "Escola", [], set(), None))
+    assert r["titulo"] == "v3" and r["_debate"]["decisao"] == "aprovado"
 
 
 def test_reescrita_chega_a_8_e_aprova(monkeypatch):
