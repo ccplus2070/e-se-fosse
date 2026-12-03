@@ -1264,14 +1264,14 @@ async function desenharAbaIdeias() {
     corpo.innerHTML = '<p class="carregando">Lendo a pasta roteiros/…</p>';
     const lista = await api('/roteiros');
     corpo.innerHTML = `<div class="cartao">
-      <div class="cartao-topo"><div><h2>Roteiros prontos</h2><p>Arquivos em <code>roteiros/</code>. Criar um episódio com eles pula a escrita e vai direto para a Direção, sem gastar IA.</p></div></div>
+      <div class="cartao-topo"><div><h2>Roteiros prontos</h2><p>Arquivos em <code>roteiros/</code>. Criar um episódio com eles pula a escrita e vai direto para a Direção, sem gastar IA. Os modelos antigos, feitos à mão antes do roteirista atual, foram aposentados em <code>roteiros/antigos/</code>.</p></div></div>
       ${lista.length ? `<div class="lista">${lista.map((r) => `
         <div class="lista-item">
           <div class="corpo"><strong>${esc(r.titulo)}</strong><span class="dica"><code>${esc(r.nome)}</code> · ${plural(r.cenas, 'cena', 'cenas')}</span></div>
           ${r.longo ? '<span class="tag roxa">longo</span>' : '<span class="tag">short</span>'}
           ${r.pilar ? `<span class="tag amarela">${esc(r.pilar)}</span>` : ''}
           <button class="btn p primario" data-acao="usar-roteiro" data-nome="${esc(r.nome)}">${ic('mais', 'p')}Criar episódio</button>
-        </div>`).join('')}</div>` : vazio('livro', 'Nenhum roteiro na pasta')}
+        </div>`).join('')}</div>` : vazio('livro', 'Nenhum roteiro pronto', 'Os antigos foram aposentados: hoje o roteirista escreve cada episódio com as regras novas.')}
     </div>`;
     ACOES['usar-roteiro'] = async (b) => {
       const r = await ocupado(b, () => api(`/roteiros/${encodeURIComponent(b.dataset.nome)}/usar`, { metodo: 'POST' }), 'criando…');
@@ -1433,8 +1433,11 @@ async function telaEpisodios(idAbrir) {
   tela.innerHTML = `
     <header class="cabeca">
       <div><h1>Episódios</h1><p>Cada episódio passa por roteiro, direção, produção e publicação. Clique em um para ver e continuar de onde parou.</p></div>
-      <div class="acoes"><a class="btn primario" href="#/ideias">${ic('mais')}Novo episódio</a></div>
+      <div class="acoes">
+        <button class="btn" data-acao="zerar-roteiros" title="Troca o roteiro de todos os episódios não publicados pelo roteirista atual (com backup)">${ic('girar')}Zerar e refazer roteiros</button>
+        <a class="btn primario" href="#/ideias">${ic('mais')}Novo episódio</a></div>
     </header>
+    <div id="zerar-andamento"></div>
     <div class="acoes" style="justify-content:space-between;margin-bottom:16px">
       ${segmentos('filtro-ep', [['todos', 'Todos', eps.length], ['criacao', 'Em criação', conta('criacao')], ['producao', 'Produzindo', conta('producao')], ['prontos', 'Prontos', conta('prontos')], ['publicados', 'Publicados', conta('publicados')]], EPS.filtro)}
       <div class="busca" style="width:min(280px,100%)">${ic('busca')}<input type="search" id="busca-ep" placeholder="Buscar episódio" value="${esc(EPS.busca)}"></div>
@@ -1468,6 +1471,7 @@ async function telaEpisodios(idAbrir) {
   ligarSegmentos(tela, 'filtro-ep', (v) => { EPS.filtro = v; desenhar(); });
   $('#busca-ep').oninput = (e) => { EPS.busca = e.target.value; desenhar(); };
   desenhar();
+  vigiarZerar();
   if (idAbrir) abrirEpisodio(idAbrir);
 }
 
@@ -1574,6 +1578,58 @@ function proximoPasso(d) {
   return cartaoComecar(d);
 }
 
+// --------------------------------------------------- zerar e refazer roteiros
+function cartaoZerar(z) {
+  const l = z.lote || {};
+  if (z.estado === 'parado' || !l.total) return '';
+  const pct = Math.round((l.feitos / l.total) * 100);
+  const falhas = (l.falhas || []).map((f) => `<li>Episódio ${esc(f.id)}: ${esc(String(f.erro).slice(0, 160))}</li>`).join('');
+  const rodando = z.estado === 'rodando';
+  return alerta(rodando ? 'info' : (falhas ? 'aviso' : 'bom'), rodando ? 'pulso' : 'check', `
+    <b>${rodando ? 'Refazendo os roteiros' : 'Roteiros refeitos'}:</b> ${l.feitos} de ${l.total}
+    (${l.ok} ${l.ok === 1 ? 'aprovado' : 'aprovados'}${l.falhas?.length ? `, ${l.falhas.length} com falha` : ''})
+    ${l.atual ? ` · agora: episódio ${esc(l.atual)} <button class="btn p" data-acao="abrir-episodio" data-id="${esc(l.atual)}">${ic('conversa', 'p')}Ver a reunião</button>` : ''}
+    <div style="height:6px;background:var(--borda);border-radius:3px;margin:8px 0"><div style="height:6px;width:${pct}%;background:var(--primaria, #f5b301);border-radius:3px"></div></div>
+    ${falhas ? `<details><summary>Falhas (dá para refazer cada uma na gaveta do episódio)</summary><ul>${falhas}</ul></details>` : ''}
+    ${l.removidos?.length ? `<span class="dica">Repetidos removidos: ${l.removidos.map(esc).join(', ')}.</span> ` : ''}
+    ${l.backup ? `<span class="dica">Backup: <code>${esc(String(l.backup).split(/[\\/]/).pop())}</code></span>` : ''}
+    ${rodando ? '<div class="acoes" style="margin-top:8px"><button class="btn p perigo" data-acao="zerar-parar">Parar</button></div>' : ''}`);
+}
+
+let VIGIA_ZERAR = null;
+async function vigiarZerar() {
+  clearInterval(VIGIA_ZERAR);
+  const pintar = async () => {
+    const caixa = $('#zerar-andamento');
+    if (!caixa) { clearInterval(VIGIA_ZERAR); return; }
+    let z;
+    try { z = await api('/zerar-roteiros'); } catch { return; }
+    caixa.innerHTML = cartaoZerar(z);
+    if (z.estado !== 'rodando') clearInterval(VIGIA_ZERAR);
+  };
+  await pintar();
+  VIGIA_ZERAR = setInterval(pintar, 5000);
+}
+
+ACOES['zerar-roteiros'] = async (b) => {
+  const z = await api('/zerar-roteiros');
+  if (z.estado === 'rodando') { avisar('Os roteiros já estão sendo refeitos.', 'bom'); return vigiarZerar(); }
+  if (!window.confirm(`Zerar e refazer os roteiros de ${z.candidatos} episódio(s) não publicado(s)?\n\n`
+    + '• Roteiro, direção, desenhos, vozes e vídeos de cada um saem (vão para um backup no servidor).\n'
+    + '• Temas repetidos viram um só.\n'
+    + '• O roteirista atual reescreve um por vez (alguns minutos cada), sem produzir sozinho.\n'
+    + '• Episódios publicados não são tocados.')) return;
+  const r = await ocupado(b, () => api('/zerar-roteiros?confirmar=sim', { metodo: 'POST' }), 'zerando…');
+  if (!r) return;
+  avisar('Roteiros zerados. O roteirista está refazendo um por vez: pode sair desta tela.', 'bom');
+  telaEpisodios();
+};
+
+ACOES['zerar-parar'] = async (b) => {
+  await ocupado(b, () => api('/zerar-roteiros/parar', { metodo: 'POST' }), 'parando…');
+  vigiarZerar();
+};
+
 // "Começar o vídeo": roteiro (o estado de verdade), estilo e produzir, num cartão só.
 function cartaoComecar(d) {
   const revisado = d.roteiro_origem === 'revisado';
@@ -1597,7 +1653,14 @@ function cartaoComecar(d) {
   const passo = (n, titulo, conteudo) => `<div style="display:flex;gap:12px;align-items:flex-start;padding:10px 0;border-top:1px solid var(--borda)">
       <span class="tag" style="flex:none;width:26px;text-align:center">${n}</span>
       <div style="flex:1;min-width:0"><b>${titulo}</b><div class="acoes" style="justify-content:flex-start;margin-top:6px">${conteudo}</div></div></div>`;
-  return `<section class="cartao destaque" style="margin-bottom:16px">
+  const tarefa = d.roteiro_tarefa || {};
+  const avisoRoteiro = tarefa.estado === 'falhou'
+    ? alerta('aviso', 'alerta', `<b>A última tentativa de roteiro não foi salva.</b> ${esc(String(tarefa.erro || '').slice(0, 240))}
+        ${d.roteiro ? ' Este ainda é o roteiro anterior.' : ''} <button class="btn p" data-acao="mesa-abrir" data-eid="${d.id}">${ic('conversa', 'p')}Ver a reunião</button>`)
+    : (d.roteiro_modelo_antigo && !escrevendo
+      ? alerta('aviso', 'alerta', '<b>Roteiro do modelo antigo</b> (copiado de <code>roteiros/</code>, feito à mão antes do roteirista atual). Use <b>Refazer</b> para escrever com as regras novas.')
+      : '');
+  return `${avisoRoteiro}<section class="cartao destaque" style="margin-bottom:16px">
     <h2 style="margin-bottom:4px">Começar o vídeo</h2>
     <p class="dica" style="margin:0 0 6px">Três passos: o roteiro, o estilo e produzir.</p>
     ${passo(1, 'Roteiro', linhaRoteiro)}

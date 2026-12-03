@@ -44,7 +44,7 @@ def test_roteiro_bom_passa():
     assert p["ok"], p["reprovadas"]
 
 
-@pytest.mark.parametrize("roteiro_dos_arquivos", sorted(glob.glob(str(RAIZ / "roteiros" / "*.json"))))
+@pytest.mark.parametrize("roteiro_dos_arquivos", sorted(glob.glob(str(RAIZ / "roteiros" / "antigos" / "*.json"))))
 def test_os_roteiros_de_roteiros_passam(roteiro_dos_arquivos):
     r = json.loads(Path(roteiro_dos_arquivos).read_text("utf-8"))
     assert conformidade.conferir_roteiro(r, ELENCO)["ok"]

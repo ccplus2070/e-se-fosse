@@ -29,7 +29,7 @@ def test_brainstorm_juri_e_ranking(tmp_path, monkeypatch):
         return _ideias(prov)
     monkeypatch.setattr(roteirista, "_pedir", pedir)
     s = asyncio.run(sala.rodar("Escola", 3, ELENCO, []))
-    assert s["participantes"] == ["Gemini", "DeepSeek"] and not s["ao_vivo"]
+    assert s["participantes"] == ["DeepSeek", "Gemini"] and not s["ao_vivo"]
     assert len(s["ideias"]) == 3 and s["ideias"][0]["nota"] >= s["ideias"][-1]["nota"]
     todas = [i["titulo"] for i in s["ideias"]]
     assert all(t.startswith("E se ") and t.endswith("?") for t in todas)       # formato garantido
@@ -103,7 +103,7 @@ def test_vez_marca_quem_responde_e_quando_fecha(tmp_path, monkeypatch):
     monkeypatch.setattr(roteirista, "_pedir", pedir)
     s = asyncio.run(sala.rodar("Escola", 2, ELENCO, []))
     assert [(v["quem"], v["fase"]) for v in vistos] == [
-        ("Gemini", "ideias"), ("DeepSeek", "ideias"), ("Gemini", "votos"), ("DeepSeek", "votos")]
+        ("DeepSeek", "ideias"), ("Gemini", "ideias"), ("DeepSeek", "votos"), ("Gemini", "votos")]
     assert s["vez"] is None and s["tempo_ia"] == sala.TEMPO_IA and s["fecha_ate"]
 
 

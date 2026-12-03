@@ -60,7 +60,7 @@ def test_duas_cenas_nao_exigem_dias():
 
 
 def test_narrador_e_cortado_em_doze_palavras():
-    roteiro = json.loads((RAIZ / "roteiros" / "ep02-prova-fase.json").read_text(encoding="utf-8"))
+    roteiro = json.loads((RAIZ / "roteiros" / "antigos" / "ep02-prova-fase.json").read_text(encoding="utf-8"))
     nomes = {"Narrador"} | {p["nome"] for c in roteiro["cenas"] for p in c.get("personagens", [])}
     cena = roteiro["cenas"][0]
     cena.setdefault("personagens", []).append({"nome": "Narrador", "emocao": "feliz"})

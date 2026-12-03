@@ -87,3 +87,31 @@ def test_lote_segue_depois_de_falha(monkeypatch):
     assert chamados == [(1, False), (2, False)]
     assert (r["total"], r["feitos"], r["ok"]) == (2, 2, 1)
     assert r["falhas"][0]["id"] == 1 and "402" in r["falhas"][0]["erro"] and r["atual"] is None
+
+
+def test_rotas_pedem_confirmacao_e_mostram_andamento(monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from app.main import app
+    eid = _ep("E se o recreio durasse o dia todo?")
+    feitos = []
+
+    async def escrever(eid, pedido="", produzir_sozinho=True):
+        feitos.append(eid)
+        return {"ok": True}
+
+    monkeypatch.setattr(episodios, "escrever_roteiro", escrever)
+    with TestClient(app, base_url="http://127.0.0.1:8810") as c:
+        assert c.post("/api/zerar-roteiros").status_code == 400
+        antes = c.get("/api/zerar-roteiros").json()
+        assert antes["estado"] == "parado" and antes["candidatos"] >= 1
+        r = c.post("/api/zerar-roteiros?confirmar=sim").json()
+        assert r["lote"]["backup"] and r["estado"] in ("rodando", "pronto")
+        import time
+        for _ in range(50):
+            if c.get("/api/zerar-roteiros").json()["estado"] != "rodando":
+                break
+            time.sleep(0.05)
+        depois = c.get("/api/zerar-roteiros").json()
+    assert depois["estado"] == "pronto" and eid in feitos and depois["lote"]["ok"] == depois["lote"]["total"]
+    assert episodios.ler(eid)["passo"] == 2

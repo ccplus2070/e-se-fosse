@@ -274,6 +274,9 @@ def detalhe_episodio(eid: int) -> dict:
         "roteiro": roteiro or None,
         "memoria_anterior": episodios.memoria_anterior(ep),
         "roteiro_origem": "revisado" if revisado else ("produzido" if produzido else ""),
+        # roteiro copiado de roteiros/ (feito à mão, antes do roteirista atual): o painel avisa
+        "roteiro_modelo_antigo": bool(roteiro) and str(ep.get("origem") or "").startswith("roteiro:")
+                                 and not (roteiro or {}).get("_autor"),
         "debate_roteiro": _debate(eid),
         "roteiro_tarefa": {k: v for k, v in tarefas.estado(f"roteiro-{eid}").items() if k != "resultado"},
         "pasta": pasta.name if pasta else None,
@@ -325,6 +328,29 @@ def editar_episodio(eid: int, e: EdicaoEpisodio) -> dict:
         with banco.conectar() as con:
             con.execute(f"UPDATE episodio SET {', '.join(campos)} WHERE id = ?", valores)
     return detalhe_episodio(eid)
+
+
+@rota.get("/zerar-roteiros")
+def ver_zerar_roteiros() -> dict:
+    """Andamento do lote que refaz os roteiros (total, feitos, ok, falhas, atual, backup)."""
+    from .servicos import zerar_roteiros
+    return {**zerar_roteiros.estado(), "candidatos": len(zerar_roteiros.candidatos())}
+
+
+@rota.post("/zerar-roteiros")
+async def zerar_roteiros_agora(confirmar: str = "") -> dict:
+    """Zera os roteiros dos episódios NÃO publicados (backup antes) e refaz um por vez."""
+    if confirmar != "sim":
+        raise HTTPException(400, "Zerar troca o roteiro de todos os episódios não publicados: envie confirmar=sim.")
+    from .servicos import zerar_roteiros
+    return zerar_roteiros.comecar()
+
+
+@rota.post("/zerar-roteiros/parar")
+async def parar_zerar_roteiros() -> dict:
+    from .servicos import zerar_roteiros
+    await tarefas.cancelar(zerar_roteiros.CHAVE)
+    return zerar_roteiros.estado()
 
 
 @rota.delete("/episodios/{eid}")

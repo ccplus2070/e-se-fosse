@@ -68,7 +68,7 @@ def test_fala_cortada_em_14_palavras():
 
 def test_roteiros_do_projeto_continuam_passando():
     """Os roteiros prontos em roteiros/ não podem quebrar com a conferência nova."""
-    for arquivo in sorted((RAIZ / "roteiros").glob("*.json")):
+    for arquivo in sorted((RAIZ / "roteiros" / "antigos").glob("*.json")):
         roteiro = json.loads(arquivo.read_text("utf-8"))
         nomes = {"Narrador"}
         for cena in roteiro.get("cenas", []):
