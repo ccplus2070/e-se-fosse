@@ -656,10 +656,18 @@ async def _pela_api(prompt: str, modelo: str) -> dict:
     except ImportError as erro:
         raise ErroRoteiro("pip install anthropic") from erro
     cliente = AsyncAnthropic(api_key=chave)
-    r = await cliente.messages.create(
-        model=modelo, max_tokens=8000,
-        messages=[{"role": "user", "content": prompt}])
-    return _extrair_json("".join(b.text for b in r.content if getattr(b, "text", None)))
+    # O Opus 5.5 sempre pensa antes de responder, e o raciocínio conta no max_tokens: com 8000
+    # o roteiro longo estourava e voltava sem texto. Stream evita o timeout de pedido grande.
+    async with cliente.messages.stream(
+            model=modelo, max_tokens=32000,
+            messages=[{"role": "user", "content": prompt}]) as fluxo:
+        r = await fluxo.get_final_message()
+    if r.stop_reason == "refusal":
+        raise ErroRoteiro("O Claude recusou escrever este roteiro (filtro de segurança).")
+    texto = "".join(b.text for b in r.content if getattr(b, "type", "") == "text")
+    if r.stop_reason == "max_tokens":
+        raise ErroRoteiro("O Claude passou do limite de tamanho antes de terminar o roteiro.")
+    return _extrair_json(texto)
 
 
 # --------------------------------------------------------------------------- #
