@@ -98,7 +98,7 @@ async def refazer(ids: list[int]) -> dict[str, Any]:
         ESTADO["atual"] = eid
         chave = f"roteiro-{eid}"
         tarefas.rodar(chave, f"Roteiro do episódio {eid}",
-                      lambda eid=eid: episodios.escrever_roteiro(eid, produzir_sozinho=False),
+                      lambda eid=eid: episodios.escrever_roteiro(eid),
                       episodio_id=eid)
         tarefa = tarefas._tarefas.get(chave)
         try:
