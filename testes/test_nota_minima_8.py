@@ -62,3 +62,24 @@ def test_produz_sozinho_so_com_nota_8(monkeypatch):
     assert asyncio.run(episodios._produzir_se_nota_boa(1, {"nota_final": 7.9}, True)) is None
     assert asyncio.run(episodios._produzir_se_nota_boa(1, {"nota_final": 9}, False)) is None
     assert asyncio.run(episodios._produzir_se_nota_boa(1, {"nota_final": 8}, True))["ok"] and pedidos == [1]
+
+
+def test_reescrita_com_erro_de_regra_corrige(monkeypatch):
+    """A reescrita pôs gente demais falando: o autor recebe o erro e corrige uma vez."""
+    pedidos = _mesa(monkeypatch, [6, 8])
+    respostas = iter([{"titulo": "v2-errado", "cenas": []}, {"titulo": "v2-certo", "cenas": []}])
+
+    async def pedir(prompt, *a, **k):
+        pedidos.append(prompt)
+        return next(respostas)
+
+    def conferir(r, n, *a, **k):
+        if r.get("titulo") == "v2-errado":
+            return {"ok": False, "erros": ["6 personagens falando; no máximo 4 no short"], "avisos": []}
+        return {"ok": True, "erros": [], "avisos": []}
+
+    monkeypatch.setattr(roteirista, "_pedir", pedir)
+    monkeypatch.setattr(roteirista, "conferir", conferir)
+    r = asyncio.run(roteirista._debater({"titulo": "v1", "cenas": []}, "P", "t", "Escola", [], set(), None))
+    assert r["titulo"] == "v2-certo" and r["_debate"]["decisao"] == "aprovado"
+    assert len(pedidos) == 2 and "6 personagens falando" in pedidos[1]
