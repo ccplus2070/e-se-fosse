@@ -115,3 +115,16 @@ def test_rotas_pedem_confirmacao_e_mostram_andamento(monkeypatch):
         depois = c.get("/api/zerar-roteiros").json()
     assert depois["estado"] == "pronto" and eid in feitos and depois["lote"]["ok"] == depois["lote"]["total"]
     assert episodios.ler(eid)["passo"] == 2
+
+
+def test_nao_zera_com_producao_na_fila():
+    """Produção ou desenho na fila: zerar moveria a pasta no meio do render. Recusa e não mexe em nada."""
+    import pytest
+
+    from app.servicos.fila import fila
+    eid = _ep("E se o recreio durasse o dia todo?")
+    fila.novo("Produção", episodio_id=eid)
+    with pytest.raises(zerar_roteiros.TrabalhoAtivo) as erro:
+        zerar_roteiros.comecar()
+    assert str(eid) in str(erro.value)
+    assert _linhas("episodio_roteiro", eid) == 1 and (config.EPISODIOS / f"ep{eid:03d}-x").exists()

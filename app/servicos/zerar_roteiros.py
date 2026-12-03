@@ -28,6 +28,10 @@ ESTADO: dict[str, Any] = {"total": 0, "feitos": 0, "ok": 0, "falhas": [], "atual
                           "backup": "", "removidos": []}
 
 
+class TrabalhoAtivo(RuntimeError):
+    """Há produção ou desenho na fila: zerar moveria a pasta do episódio no meio do trabalho."""
+
+
 def _publicado(ep: dict[str, Any]) -> bool:
     if ep.get("youtube_id"):
         return True
@@ -124,6 +128,12 @@ def comecar() -> dict[str, Any]:
     """Zera e põe o lote para rodar. Com o lote já rodando, só devolve o andamento."""
     if tarefas.estado(CHAVE).get("estado") == "rodando":
         return estado()
+    from .fila import fila
+    ids = {ep["id"] for ep in candidatos()}
+    ocupados = sorted({t["episodio_id"] for t in fila.ativos() if t.get("episodio_id") in ids})
+    if ocupados:
+        raise TrabalhoAtivo(f"Há produção ou desenho na fila dos episódios {', '.join(map(str, ocupados))}: "
+                            "espere terminar (ou cancele em Produção) e zere de novo.")
     r = zerar()
     ESTADO.update(total=len(r["episodios"]), feitos=0, ok=0, falhas=[], atual=None,
                   backup=r["backup"], removidos=r["removidos"])

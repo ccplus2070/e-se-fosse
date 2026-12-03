@@ -343,7 +343,10 @@ async def zerar_roteiros_agora(confirmar: str = "") -> dict:
     if confirmar != "sim":
         raise HTTPException(400, "Zerar troca o roteiro de todos os episódios não publicados: envie confirmar=sim.")
     from .servicos import zerar_roteiros
-    return zerar_roteiros.comecar()
+    try:
+        return zerar_roteiros.comecar()
+    except zerar_roteiros.TrabalhoAtivo as erro:
+        raise HTTPException(409, str(erro)) from None
 
 
 @rota.post("/zerar-roteiros/parar")
