@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import asyncio
 import os
+import time
 from datetime import datetime
 from typing import Any
 
@@ -27,6 +28,11 @@ _pedido: dict[str, Any] = {"em": 0.0, "motivo": ""}
 # (antes um desenho avulso ligava os quatro e o WSL segurava ~12 GB de RAM à toa).
 SERVICOS = ("comfyui", "ouvido", "voz", "motor25d")
 _pedidos: dict[str, dict[str, Any]] = {}
+# O porteiro do PC chama /api/agente/pc/demanda a cada minuto. Se some por PORTEIRO_SUMIU_S,
+# o painel avisa que o PC está desligado ou o porteiro parou (antes a produção só ficava "na fila").
+PORTEIRO_SUMIU_S = 180
+_porteiro: dict[str, Any] = {"visto": None}
+_INICIO = time.time()
 CONTROLE_PADRAO = {"modo": "automatico", "ligado_ate": None, "ocioso_min": 10, "atelie_pode_ligar": False}
 
 
@@ -131,10 +137,37 @@ def esperar_pc(motivo: str, limite_s: int = 240) -> bool:
         time.sleep(10)
 
 
+def porteiro_chamou() -> None:
+    _porteiro["visto"] = time.time()
+
+
+def porteiro() -> dict[str, Any]:
+    visto = _porteiro["visto"]
+    return {"visto": datetime.fromtimestamp(visto).astimezone().isoformat(timespec="seconds") if visto else None,
+            "vivo": bool(visto) and time.time() - visto < PORTEIRO_SUMIU_S}
+
+
+def motivo_espera() -> str:
+    """Por que desenho e vídeo não andam agora, em português de gente. Vazio quando não há espera."""
+    if not ativo() or online():
+        return ""
+    if controle()["modo"] == "desligado":
+        return "O Docker do PC está desligado em Ajustes › Docker do PC: a produção espera até você ligar."
+    p = porteiro()
+    if p["vivo"]:
+        return "O PC está ligando o Docker (o porteiro já recebeu o pedido; leva de 1 a 3 min)."
+    if not p["visto"] and time.time() - _INICIO < PORTEIRO_SUMIU_S:
+        return "O estúdio acabou de reiniciar e está conferindo o PC (até 3 min)."
+    desde = f" desde {p['visto'][11:16]}" if p["visto"] else ""
+    return (f"O PC não responde{desde}: ele está desligado, sem a sua conta aberta, ou o porteiro do Docker parou. "
+            "Ligue o PC e entre no Windows; a produção começa sozinha.")
+
+
 def estado() -> dict[str, Any]:
     from . import comfyui
     return {"ativo": ativo(), "online": online() if ativo() else None, "desde": _estado["desde"],
             "ultima_checagem": _estado["ultima_checagem"], "comfyui": comfyui._url(),
+            "porteiro": porteiro(), "motivo_espera": motivo_espera(),
             "espera": sorted(TIPOS_DO_PC),
             "explicacao": ("Desenho e vídeo esperam o PC ligar (ComfyUI pela rede); o resto roda o tempo todo."
                            if ativo() else "Desligado: tudo roda nesta máquina, sem esperar o PC.")}

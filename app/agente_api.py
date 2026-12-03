@@ -242,6 +242,7 @@ async def pedir_atelie_agente(p: PedidoAtelieAgente, idempotency_key: str | None
 def pc_demanda() -> dict:
     """Para o porteiro do PC: há trabalho pesado esperando ou rodando? (liga/desliga o Docker)"""
     from .servicos import pc_noturno
+    pc_noturno.porteiro_chamou()
     return pc_noturno.demanda()
 
 
