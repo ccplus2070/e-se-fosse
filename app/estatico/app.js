@@ -321,12 +321,12 @@ const estadoEpisodio = (ep, ativo) => {
 
 const V2 = /^\/v2\/?$/.test(location.pathname);
 const MENU_V1 = [
-  ['Estúdio', [['', 'Visão geral', 'casa'], ['ideias', 'Ideias', 'lampada'], ['episodios', 'Episódios', 'filme'], ['agenda', 'Agenda', 'calendario'], ['analises', 'Análises', 'pulso']]],
+  ['Estúdio', [['', 'Visão geral', 'casa'], ['ideias', 'Ideias', 'lampada'], ['episodios', 'Episódios', 'filme'], ['melhorias', 'Melhorias', 'varinha'], ['agenda', 'Agenda', 'calendario'], ['analises', 'Análises', 'pulso']]],
   ['Acervo', [['galeria', 'Galeria', 'imagem'], ['banco', 'Banco de imagens', 'arquivo'], ['elenco', 'Elenco', 'pessoas'], ['som', 'Som', 'musica']]],
   ['Sistema', [['monitor', 'Monitor', 'pulso'], ['integracao', 'Integração', 'externo'], ['ajustes', 'Ajustes', 'engrenagem']]],
 ];
 const MENU_V2 = [
-  ['Estúdio', [['', 'Hoje', 'casa'], ['ideias', 'Ideias', 'lampada'], ['episodios', 'Episódios', 'filme'], ['agenda', 'Agenda', 'calendario']]],
+  ['Estúdio', [['', 'Hoje', 'casa'], ['ideias', 'Ideias', 'lampada'], ['episodios', 'Episódios', 'filme'], ['melhorias', 'Melhorias', 'varinha'], ['agenda', 'Agenda', 'calendario']]],
   ['Acervo', [['elenco', 'Elenco', 'pessoas'], ['galeria', 'Galeria', 'imagem'], ['banco', 'Banco de imagens', 'arquivo'], ['som', 'Som', 'musica']]],
   ['Canal', [['analises', 'Análises', 'pulso']]],
   ['Sistema', [['monitor', 'Monitor', 'pulso'], ['integracao', 'Integração', 'externo'], ['ajustes', 'Ajustes', 'engrenagem']]],
@@ -1483,7 +1483,7 @@ async function telaEpisodios(idAbrir) {
 
 const ABAS_EP = [
   ['resumo', 'Resumo', 'info'], ['roteiro', 'Roteiro', 'livro'], ['direcao', 'Direção', 'claquete'],
-  ['audio', 'Áudio', 'musica'], ['producao', 'Produção', 'pulso'], ['publicar', 'Publicar', 'youtube'],
+  ['audio', 'Áudio', 'musica'], ['producao', 'Produção', 'pulso'], ['revisao', 'Revisão', 'lapis'], ['publicar', 'Publicar', 'youtube'],
 ];
 
 function passosDoEpisodio(d) {
@@ -1565,7 +1565,7 @@ async function desenharAbaEpisodio() {
   if (!corpo) return;
   const d = GAVETA.dados;
   const aba = GAVETA.aba;
-  const fn = { resumo: abaResumo, roteiro: abaRoteiro, direcao: abaDirecao, audio: abaAudio, producao: abaProducao, publicar: abaPublicar }[aba];
+  const fn = { resumo: abaResumo, roteiro: abaRoteiro, direcao: abaDirecao, audio: abaAudio, producao: abaProducao, revisao: abaRevisao, publicar: abaPublicar }[aba];
   try { await fn(corpo, d); } catch (e) { corpo.innerHTML = alerta('erro', 'alerta', esc(e.message)); }
 }
 
@@ -2129,6 +2129,271 @@ document.addEventListener('click', (e) => {
   const dica = $('#prod-estilo-dica');
   if (dica) dica.textContent = v === '2-5d' ? 'Mesmo roteiro, vozes e som; o vídeo sai do motor 2,5D no PC (Short vertical e, com o vídeo longo ligado, também o 16:9 do YouTube; ~20 s de render por segundo).' : 'O desenho de sempre: Desenhista, cenas e montagem.';
 });
+
+// ------------------------------------------------------------------ revisão (considerações → melhorias)
+// O Julio assiste o vídeo e escreve livre o que poderia ser melhor; a IA tira instruções gerais que os
+// vídeos novos seguem (página Melhorias). Nada preso ao segundo do vídeo (decisão de 03/12/2026).
+const REV = { eid: null, salvar: null };
+const GRUPOS_REV = [
+  ['roteiro', '✍️ Roteiro', 'sala de ideias, roteirista e mesa leem antes de escrever e de dar nota', ['roteiro', 'outro']],
+  ['desenho', '🎨 Desenho e cenário', 'desenhista e diretor de arte leem antes de cada desenho', ['desenho', 'cenario']],
+  ['voz', '🎙️ Voz e som', 'produção, na hora de gerar as falas e mixar', ['voz', 'som']],
+  ['animacao', '🎬 Edição e animação', 'diretor de câmera do 2D e do 2,5D', ['animacao']],
+];
+const NOME_ESTADO_MEL = { criada: 'criada', editada: 'editada por você', reforcada: 'reforçada', refeita: 'refeita (transformou de novo)',
+  ativa: 'ligada', desligada: 'desligada', excluida: 'excluída', programacao: 'esperando programação', programada: 'programada' };
+
+function marcaMelhoria(r, eid) {
+  if (eid && r.episodio_origem === eid) return '<span class="mel-b novo">novo</span>';
+  if (eid && (r.reforcos || []).includes(eid)) return '<span class="mel-b ref">reforçada</span>';
+  if (!eid && (r.reforcos || []).length) return `<span class="mel-b ref">reforçada ${r.reforcos.length}×</span>`;
+  return '';
+}
+
+function origemMelhoria(r) {
+  const eps = [r.episodio_origem, ...(r.reforcos || [])].filter(Boolean);
+  return eps.length ? `de ${eps.map((e) => `<a href="#/episodios/${e}" class="mel-ep">#${e}</a>`).join(', ')}` : '';
+}
+
+function itemMelhoria(r, eid, completo) {
+  const desl = r.estado === 'desligada';
+  const prog = r.estado === 'programacao' || r.estado === 'programada';
+  const acoes = completo ? `<span class="mel-acoes">
+      ${prog ? '' : `<button class="mel-link" data-acao="mel-editar" data-id="${r.id}">editar</button>`}
+      <button class="mel-link perigo" data-acao="mel-excluir" data-id="${r.id}">excluir</button>
+      <button class="mel-link" data-acao="mel-hist" data-id="${r.id}">histórico</button>
+      ${prog ? '' : `<button class="mel-chave ${desl ? '' : 'on'}" data-acao="mel-chave" data-id="${r.id}" role="switch" aria-checked="${!desl}" title="${desl ? 'Desligada: os vídeos novos não seguem. Clique para ligar.' : 'Valendo. Clique para desligar.'}"></button>`}
+    </span>` : '';
+  const estado = prog ? `<span class="mel-st ${r.estado === 'programada' ? 'ok' : ''}">${r.estado === 'programada' ? `programada${r.pr ? ' · ' + esc(r.pr) : ''}` : 'na fila do Claude'}</span>` : '';
+  return `<div class="mel-item ${desl ? 'desl' : ''} ${marcaMelhoria(r, eid) && eid ? 'destaque' : ''}" data-mel="${r.id}">
+    <p class="mel-texto">${esc(r.regra)}</p>
+    <div class="mel-meta">${marcaMelhoria(r, eid)}${estado}${completo ? origemMelhoria(r) : ''}${desl ? ' · desligada' : ''}${acoes}</div>
+    <div class="mel-hist-caixa" hidden></div>
+  </div>`;
+}
+
+function blocoInstrucoes(lista, eid, completo) {
+  const vivas = lista.filter((r) => r.estado !== 'excluida');
+  if (!vivas.length) {
+    return `<div class="rev-cab"><b>O que os próximos vídeos vão seguir</b></div>
+      <p class="dica">Ainda não há instruções. Escreva suas considerações e clique em “Transformar em melhorias”.</p>`;
+  }
+  const valendo = vivas.filter((r) => r.estado === 'ativa').length;
+  const novas = eid ? vivas.filter((r) => r.episodio_origem === eid || (r.reforcos || []).includes(eid)).length : 0;
+  const ordem = (a, b) => (marcaMelhoria(b, eid) ? 1 : 0) - (marcaMelhoria(a, eid) ? 1 : 0) || String(b.criada_em).localeCompare(String(a.criada_em));
+  const grupo = ([chave, nome, quem, areas]) => {
+    const itens = vivas.filter((r) => areas.includes(r.area) && r.estado !== 'programacao' && r.estado !== 'programada').sort(ordem);
+    if (!itens.length) return '';
+    const visiveis = completo ? itens : itens.filter((r) => marcaMelhoria(r, eid));
+    const resto = completo ? [] : itens.filter((r) => !marcaMelhoria(r, eid));
+    return `<section class="mel-grupo" data-grupo="${chave}">
+      <div class="mel-gcab">${nome}<span class="mel-n">${itens.filter((r) => r.estado === 'ativa').length} valendo</span></div>
+      <div class="mel-quem">${quem}</div>
+      ${visiveis.map((r) => itemMelhoria(r, eid, completo)).join('')}
+      ${resto.length ? `<details class="mel-resto"><summary>+ ${plural(resto.length, 'instrução', 'instruções')}</summary>${resto.map((r) => itemMelhoria(r, eid, completo)).join('')}</details>` : ''}
+    </section>`;
+  };
+  const progs = vivas.filter((r) => r.estado === 'programacao' || r.estado === 'programada').sort(ordem);
+  return `<div class="rev-cab"><b>O que os próximos vídeos vão seguir</b>
+      <span class="dica">${plural(valendo, 'instrução valendo', 'instruções valendo')}${novas ? ` · <span class="mel-novas">${plural(novas, 'nova deste vídeo', 'novas deste vídeo')}</span>` : ''}</span></div>
+    ${GRUPOS_REV.map(grupo).join('')}
+    ${progs.length ? `<section class="mel-grupo prog">
+      <div class="mel-gcab">⚙ Esperando programação<span class="mel-n">não dá para resolver só com instrução: vai para o Claude</span></div>
+      ${progs.map((r) => itemMelhoria(r, eid, completo)).join('')}</section>` : ''}
+    ${completo ? '' : '<p class="dica" style="margin-top:8px">Editar, excluir, desligar e ver o histórico de cada instrução: <a href="#/melhorias">página Melhorias →</a></p>'}`;
+}
+
+async function abaRevisao(corpo, d) {
+  const videos = d.arquivos.filter((a) => a.tipo === 'video' && /^short(-outra)?\.mp4$/.test(a.nome));
+  const rv = await api(`/episodios/${d.id}/revisao`);
+  REV.eid = d.id;
+  const v2d = videos.find((a) => a.nome === 'short.mp4') || videos[0];
+  const v25 = videos.find((a) => a.nome === 'short-outra.mp4');
+  const c = rv.consideracoes;
+  corpo.innerHTML = `
+    <div class="rev-topo">
+      <div class="rev-video">
+        ${v2d ? `<video id="rev-video" src="${esc(v2d.url)}" controls playsinline preload="metadata"></video>
+          ${v25 ? `<div class="rev-seg"><button data-acao="rev-versao" data-url="${esc(v2d.url)}" aria-pressed="true">2D</button><button data-acao="rev-versao" data-url="${esc(v25.url)}" aria-pressed="false">2,5D</button></div>` : ''}`
+        : `<div class="rev-semvideo">${ic('filme')}<span>O vídeo aparece aqui quando a produção terminar.</span></div>`}
+      </div>
+      <div class="rev-campo">
+        <div class="rev-cab"><b>Suas considerações</b><span class="dica">escreva do seu jeito, quantas quiser</span></div>
+        <textarea id="rev-texto" rows="10" placeholder="O que poderia ser melhor neste vídeo? Ex.: o fundo ficou vazio, a voz da professora está sem emoção, esse desenho não faz sentido…">${esc(c.texto)}</textarea>
+        <div class="rev-botoes">
+          <span class="dica" id="rev-salvo">${c.salvo_em ? `salvo ${relativo(c.salvo_em)}` : ''}</span>
+          <button class="btn p" data-acao="rev-transformar">${ic('varinha', 'p')}Transformar em melhorias</button>
+          <button class="btn p primario" data-acao="rev-refazer" id="rev-refazer" ${rv.pode_refazer ? '' : 'disabled'}
+            title="Mesma história, roteiro reescrito pela mesa com as melhorias e desenhos refeitos. Fica pendente para você ler antes de produzir.">${ic('girar', 'p')}Refazer com as melhorias</button>
+        </div>
+        <p class="dica" id="rev-dica-refazer">${rv.pode_refazer ? 'Refazer guarda o vídeo atual como “versão anterior” e reescreve o roteiro; você lê antes de produzir.' : 'O Refazer acende depois que as considerações viram melhorias.'}</p>
+      </div>
+    </div>
+    <div class="rev-largo" id="rev-instrucoes">${blocoInstrucoes(rv.instrucoes, d.id, false)}</div>`;
+  const campo = $('#rev-texto');
+  campo.oninput = () => {
+    $('#rev-refazer').disabled = true;
+    $('#rev-salvo').textContent = 'salvando…';
+    clearTimeout(REV.salvar);
+    REV.salvar = setTimeout(() => salvarConsideracoes(d.id).catch((e) => avisar(e.message, 'erro')), 800);
+  };
+}
+
+async function salvarConsideracoes(eid) {
+  clearTimeout(REV.salvar);
+  const campo = $('#rev-texto');
+  if (!campo) return null;
+  const rv = await api(`/episodios/${eid}/consideracoes`, { metodo: 'PUT', corpo: { texto: campo.value } });
+  const salvo = $('#rev-salvo');
+  if (salvo) salvo.textContent = 'salvo agora';
+  const bt = $('#rev-refazer');
+  if (bt) bt.disabled = !rv.pode_refazer;
+  return rv;
+}
+
+ACOES['rev-versao'] = (b) => {
+  const v = $('#rev-video');
+  if (v) { v.src = b.dataset.url; v.play().catch(() => {}); }
+  $$('[data-acao="rev-versao"]').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+};
+
+ACOES['rev-transformar'] = (b) => ocupado(b, async () => {
+  const eid = REV.eid;
+  const salvo = await salvarConsideracoes(eid);
+  if (!salvo?.consideracoes?.texto?.trim()) { avisar('Escreva suas considerações primeiro.', 'erro'); return; }
+  const rv = await api(`/episodios/${eid}/consideracoes/transformar`, { metodo: 'POST' });
+  $('#rev-instrucoes').innerHTML = blocoInstrucoes(rv.instrucoes, eid, false);
+  $('#rev-refazer').disabled = !rv.pode_refazer;
+  $('#rev-dica-refazer').textContent = 'Refazer guarda o vídeo atual como “versão anterior” e reescreve o roteiro; você lê antes de produzir.';
+  avisar(`${plural(rv.novas.length, 'melhoria nova', 'melhorias novas')} para os próximos vídeos.`, 'bom');
+}, 'a IA está lendo…');
+
+ACOES['rev-refazer'] = async (b) => {
+  if (!await perguntar({ titulo: 'Refazer este vídeo com as melhorias?',
+    texto: 'Mesma história: a mesa reescreve o roteiro seguindo as melhorias e, na produção, os desenhos são refeitos. O vídeo atual fica guardado como “versão anterior”. O roteiro novo fica esperando você ler e mandar produzir.',
+    sim: 'Refazer' })) return;
+  await ocupado(b, async () => {
+    await api(`/episodios/${REV.eid}/refazer-com-melhorias`, { metodo: 'POST' });
+    avisar('Reescrevendo o roteiro com as melhorias. Acompanhe na reunião da mesa.', 'bom');
+    GAVETA.dados = await api(`/episodios/${REV.eid}`);
+    irParaAba('roteiro');
+  }, 'começando…');
+};
+
+// ------------------------------------------------------------------ página Melhorias
+const MEL = { aba: 'valendo' };
+
+async function telaMelhorias() {
+  const m = await api('/melhorias');
+  const c = m.contagem;
+  const progs = (c.programacao || 0);
+  tela.innerHTML = `
+    <header class="cabeca"><div><h1>Melhorias</h1>
+      <p>Tudo o que os vídeos novos seguem, tirado das suas considerações. Vale para todo episódio criado daqui para frente.</p></div></header>
+    <div class="abas mel-abas" role="tablist">
+      <button role="tab" data-acao="mel-aba" data-aba="valendo" aria-selected="${MEL.aba === 'valendo'}">Instruções valendo</button>
+      <button role="tab" data-acao="mel-aba" data-aba="historico" aria-selected="${MEL.aba === 'historico'}">Histórico</button>
+    </div>
+    <div class="mel-resumo">
+      <span class="mel-pill"><b>${c.ativa || 0}</b> valendo</span>
+      <span class="mel-pill"><b>${c.desligada || 0}</b> desligadas</span>
+      <span class="mel-pill"><b>${progs}</b> esperando programação</span>
+      <span class="mel-pill"><b>${c.programada || 0}</b> programadas</span>
+      ${MEL.aba === 'valendo' ? '<input class="mel-busca" id="mel-busca" type="search" placeholder="buscar instrução…">' : ''}
+    </div>
+    <div id="mel-corpo"></div>`;
+  if (MEL.aba === 'valendo') {
+    $('#mel-corpo').innerHTML = `<div class="cartao">${blocoInstrucoes(m.instrucoes, null, true)}</div>`;
+    $('#mel-busca').oninput = (e) => {
+      const termo = e.target.value.toLowerCase();
+      $$('#mel-corpo .mel-item').forEach((x) => { x.hidden = termo && !x.textContent.toLowerCase().includes(termo); });
+    };
+  } else {
+    await desenharHistoricoMelhorias();
+  }
+}
+
+async function desenharHistoricoMelhorias() {
+  const h = await api('/melhorias/historico');
+  const porDia = {};
+  for (const e of h.historico) (porDia[String(e.em).slice(0, 10)] ||= []).push(e);
+  const dia = (d) => { const [a, mm, dd] = d.split('-'); return `${dd}/${mm}/${a}`; };
+  $('#mel-corpo').innerHTML = `<div class="cartao">
+    ${h.excluidas.length ? `<div class="mel-dia">Excluídas (dá para restaurar)</div>${h.excluidas.map((r) => `<div class="mel-item desl">
+        <p class="mel-texto">${esc(r.regra)}</p>
+        <div class="mel-meta">${origemMelhoria(r)}<span class="mel-acoes"><button class="mel-link" data-acao="mel-restaurar" data-id="${r.id}">restaurar</button></span></div></div>`).join('')}` : ''}
+    ${Object.keys(porDia).length ? Object.entries(porDia).map(([d, evs]) => `<div class="mel-dia">${dia(d)}</div>
+      ${evs.map((e) => `<div class="mel-ev"><span class="mel-q">${String(e.em).slice(11, 16)} · ${esc(NOME_ESTADO_MEL[e.tipo] || e.tipo)}</span>
+        ${e.episodio_id ? ` · <a href="#/episodios/${e.episodio_id}" class="mel-ep">#${e.episodio_id}</a>` : ''}
+        <div>${e.tipo === 'editada' ? `<span class="mel-antes">${esc(e.antes)}</span> → ${esc(e.depois)}` : esc(e.regra)}${e.pr ? ` · ${esc(e.pr)}` : ''}</div></div>`).join('')}`).join('')
+      : '<p class="dica">Nada ainda. O histórico começa quando você transforma as primeiras considerações.</p>'}
+  </div>`;
+}
+
+async function recarregarMelhorias() {
+  if (GLOBAL.rota === 'melhorias') return telaMelhorias();
+  if (GAVETA.tipo === 'episodio' && GAVETA.aba === 'revisao' && REV.eid) {
+    const rv = await api(`/episodios/${REV.eid}/revisao`);
+    const caixa = $('#rev-instrucoes');
+    if (caixa) caixa.innerHTML = blocoInstrucoes(rv.instrucoes, REV.eid, false);
+  }
+  return undefined;
+}
+
+ACOES['mel-aba'] = (b) => { MEL.aba = b.dataset.aba; telaMelhorias().catch((e) => avisar(e.message, 'erro')); };
+
+ACOES['mel-chave'] = (b) => ocupado(b, async () => {
+  const ligar = b.getAttribute('aria-checked') !== 'true';
+  await api(`/melhorias/${b.dataset.id}`, { metodo: 'PATCH', corpo: { estado: ligar ? 'ativa' : 'desligada' } });
+  avisar(ligar ? 'Instrução ligada: os vídeos novos seguem.' : 'Instrução desligada: os vídeos novos não seguem mais.', 'bom');
+  await recarregarMelhorias();
+}, '');
+
+ACOES['mel-excluir'] = async (b) => {
+  const item = b.closest('[data-mel]');
+  if (!await perguntar({ titulo: 'Excluir esta instrução?', texto: `“${$('.mel-texto', item)?.textContent || ''}”\nEla sai da lista e os vídeos novos não seguem mais. Fica no Histórico, de onde dá para restaurar.`, sim: 'Excluir', perigo: true })) return;
+  await ocupado(b, async () => {
+    await api(`/melhorias/${b.dataset.id}`, { metodo: 'PATCH', corpo: { estado: 'excluida' } });
+    avisar('Instrução excluída.', 'bom');
+    await recarregarMelhorias();
+  }, '');
+};
+
+ACOES['mel-restaurar'] = (b) => ocupado(b, async () => {
+  await api(`/melhorias/${b.dataset.id}`, { metodo: 'PATCH', corpo: { estado: 'ativa' } });
+  avisar('Instrução restaurada e valendo de novo.', 'bom');
+  await recarregarMelhorias();
+}, '');
+
+ACOES['mel-editar'] = (b) => {
+  const item = b.closest('[data-mel]');
+  const p = $('.mel-texto', item);
+  if (!p || $('textarea', item)) return;
+  p.outerHTML = `<div class="mel-edita"><textarea rows="3">${esc(p.textContent)}</textarea>
+    <div class="acoes"><button class="btn p fantasma" data-acao="mel-cancelar">Cancelar</button><button class="btn p primario" data-acao="mel-salvar" data-id="${b.dataset.id}">Salvar</button></div></div>`;
+  $('textarea', item).focus();
+};
+ACOES['mel-cancelar'] = () => recarregarMelhorias();
+ACOES['mel-salvar'] = (b) => ocupado(b, async () => {
+  const texto = $('textarea', b.closest('[data-mel]')).value;
+  await api(`/melhorias/${b.dataset.id}`, { metodo: 'PATCH', corpo: { texto } });
+  avisar('Instrução editada. Transformar de novo não desfaz sua edição.', 'bom');
+  await recarregarMelhorias();
+}, 'salvando…');
+
+ACOES['mel-hist'] = async (b) => {
+  const item = b.closest('[data-mel]');
+  const caixa = $('.mel-hist-caixa', item);
+  if (!caixa.hidden) { caixa.hidden = true; return; }
+  const h = await api('/melhorias/historico').catch((e) => { avisar(e.message, 'erro'); return null; });
+  if (!h) return;
+  const evs = h.historico.filter((e) => e.regra_id === b.dataset.id);
+  caixa.innerHTML = evs.length ? evs.map((e) => `<div class="mel-ev"><span class="mel-q">${quando(e.em)} · ${esc(NOME_ESTADO_MEL[e.tipo] || e.tipo)}</span>
+      ${e.episodio_id ? ` · <a href="#/episodios/${e.episodio_id}" class="mel-ep">#${e.episodio_id}</a>` : ''}
+      ${e.tipo === 'editada' ? `<div><span class="mel-antes">${esc(e.antes)}</span> → ${esc(e.depois)}</div>` : ''}</div>`).join('')
+    : '<p class="dica">Sem histórico.</p>';
+  caixa.hidden = false;
+};
 
 // ------------------------------------------------------------------ publicar
 function midiaHtml(a, todos = []) {
@@ -4083,7 +4348,7 @@ const ROTAS = {
   integracao: async () => (await import(`./integracao.js?v=${Date.now()}`)).telaIntegracao({ api, esc, ic, alerta, vazio, avisar, tela, quando }),
   // portal de análises: módulo à parte, carregado na hora (sem cache velho)
   analises: async () => (await import(`./analises.js?v=${Date.now()}`)).telaAnalises({ api, esc, ic, alerta, vazio, avisar, tela, quando }),
-  galeria: telaGaleria, banco: telaBanco, elenco: telaElenco, som: telaSom, monitor: telaMonitor, ajustes: telaAjustes,
+  melhorias: telaMelhorias, galeria: telaGaleria, banco: telaBanco, elenco: telaElenco, som: telaSom, monitor: telaMonitor, ajustes: telaAjustes,
 };
 
 async function navegar() {

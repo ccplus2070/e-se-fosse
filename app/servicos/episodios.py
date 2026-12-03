@@ -179,6 +179,43 @@ def pasta_do_episodio(eid: int) -> Path | None:
     return max(achadas, key=lambda p: p.stat().st_mtime) if achadas else None
 
 
+def guardar_versao_anterior(eid: int) -> Path | None:
+    """Antes de refazer com as melhorias: o vídeo e os desenhos vão para versao-anterior/<quando>/.
+
+    Sem os desenhos na pasta, a produção desenha tudo de novo (com as revisões do Julio)."""
+    import shutil
+    from datetime import datetime
+    pasta = pasta_do_episodio(eid)
+    if pasta is None:
+        return None
+    destino = pasta / "versao-anterior" / datetime.now().strftime("%Y%m%d-%H%M%S")
+    movidos = 0
+    for origem in [*sorted((pasta / "saida").glob("*.mp4")), pasta / "desenhos"]:
+        if origem.exists():
+            destino.mkdir(parents=True, exist_ok=True)
+            shutil.move(str(origem), str(destino / origem.name))
+            movidos += 1
+    return destino if movidos else None
+
+
+def preparar_refazer(eid: int) -> tuple[dict[str, Any], str]:
+    """Confere que dá para refazer e guarda a versão anterior. Devolve (roteiro atual, considerações)."""
+    from . import direcao, revisoes
+    ler(eid)
+    roteiro = direcao.ler_roteiro(eid)
+    if not roteiro or not roteiro.get("cenas"):
+        raise ErroEstudio(400, "SEM_ROTEIRO", "Este episódio ainda não tem roteiro para refazer.",
+                          "Escreva o roteiro primeiro.")
+    c = revisoes.ler_consideracoes(eid)
+    if not c.get("transformado_em") or c.get("texto_transformado") != c["texto"]:
+        raise ErroEstudio(400, "MELHORIAS_PENDENTES", "Transforme as considerações em melhorias antes de refazer.",
+                          "Clique em \"Transformar em melhorias\" na aba Revisão.")
+    guardar_versao_anterior(eid)
+    eventos.publicar("episodio.refazer", "Refazendo com as melhorias (a versão anterior ficou guardada).",
+                     "info", episodio_id=eid)
+    return roteiro, c["texto"].strip()[:500]
+
+
 def serie_em_andamento() -> dict[str, Any] | None:
     """O episódio que falta na novelinha mais antiga ainda aberta.
 
@@ -273,7 +310,7 @@ def pedido_de_correcao(eid: int) -> str:
     return str(cp.get("nota") or "").strip() if cp.get("estado") == "reprovado" else ""
 
 
-async def escrever_roteiro(eid: int, pedido: str = "") -> dict[str, Any]:
+async def escrever_roteiro(eid: int, pedido: str = "", base: dict[str, Any] | None = None) -> dict[str, Any]:
     """A IA escreve o roteiro do episódio (5 cenas), a mesa dá as notas e ele fica PENDENTE
     DE REVISÃO. Nunca começa a produção sozinho: quem aprova e manda produzir é o Julio
     (decisão de 03/12/2026, que desfaz a produção automática com nota >= 8 de 02/12).
@@ -290,7 +327,7 @@ async def escrever_roteiro(eid: int, pedido: str = "") -> dict[str, Any]:
         roteiro = await roteirista.escrever(tema, personagens, pilar=ep["pilar"] or "Escola", cenas=5,
                                             tipo="short", anteriores=producao._anteriores(eid, tema),
                                             novelinha=novelinha_do_episodio(eid, ep), correcao=pedido,
-                                            briefing=_briefing(eid))
+                                            briefing=_briefing(eid), base=base)
     except roteirista.ErroRoteiro as erro:
         reprovado = isinstance(erro, roteirista.RoteiroReprovado)
         if isinstance(erro, roteirista.IdeiaDescartada):

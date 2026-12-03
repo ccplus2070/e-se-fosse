@@ -116,11 +116,14 @@ def conferir(img: Image.Image, pedido: Pedido) -> dict[str, Any]:
     if medidas["chapado"] < 0.55:
         problemas.append({"chave": "estilo", "texto": "muitas cores e degradês: não parece doodle chapado"})
 
-    if pedido.tipo == "cenario":
+    if pedido.tipo in ("cenario", "inserto"):
+        # cena-surpresa (inserto) ocupa a tela inteira, como o cenário: branco é defeito.
+        # Antes caía na regra do personagem e era MANDADA ter fundo branco (ep. 15, 03/12/2026).
         medidas["branco"] = round(_fracao_branca(img), 3)
         if medidas["branco"] > 0.06:
             problemas.append({"chave": "branco",
-                              "texto": f"{int(medidas['branco'] * 100)}% de área branca no cenário"})
+                              "texto": f"{int(medidas['branco'] * 100)}% de área branca no "
+                                       f"{'cenário' if pedido.tipo == 'cenario' else 'quadro'}"})
     else:
         medidas["borda_branca"] = round(_fracao_borda_branca(img), 3)
         if medidas["borda_branca"] < 0.85:
@@ -291,6 +294,16 @@ def _fundo_especial(cena: dict[str, Any]) -> bool:
     return (isinstance(arte, str) and bool(arte.strip())) or (isinstance(arte, dict) and bool(arte.get("cenario")))
 
 
+def _regras_julio() -> str:
+    """As revisões do Julio para o desenhista (página Melhorias), coladas no fim do pedido."""
+    from . import revisoes
+    ativas = revisoes.ids_ativos("desenhista")
+    if not ativas:
+        return ""
+    textos = [r["regra"] for r in revisoes.regras() if r["id"] in ativas]
+    return " Owner's rules (follow them): " + " ".join(textos)
+
+
 def inserto_arquivo(desenhos: Path, cena_id: int, k: int) -> Path:
     return desenhos / f"cena-{int(cena_id):02d}-inserto-{k}.png"
 
@@ -337,7 +350,8 @@ def planejar_episodio(roteiro: dict[str, Any], personagens: dict[str, dict],
                 "cenario",
                 f"{imagem_ia.ESTILO_CENARIO} An empty stage set, deserted, before anyone arrives: {fundo}. "
                 "Full bleed, no border. Only 3 to 5 big simple objects, flat colors, no white areas. "
-                "Keep the lower middle area empty. Any sign or word is in BRAZILIAN PORTUGUESE.",
+                "Keep the lower middle area empty. Any sign or word is in BRAZILIAN PORTUGUESE."
+                + _regras_julio(),
                 alvo_fundo, proporcao="16:9",
                 contexto={"cena": cid, "enredo": cena.get("descricao_visual", "")},
                 episodio_id=episodio_id))
@@ -349,7 +363,7 @@ def planejar_episodio(roteiro: dict[str, Any], personagens: dict[str, dict],
                 "inserto",
                 f"{imagem_ia.ESTILO} A full-frame cartoon shot that shows this situation, filling "
                 f"the whole picture edge to edge: {desenho}. Full bleed, no border, no white areas, "
-                "flat colors. Any sign or word is in BRAZILIAN PORTUGUESE.",
+                "flat colors. Any sign or word is in BRAZILIAN PORTUGUESE." + _regras_julio(),
                 inserto_arquivo(desenhos, cid, k), proporcao="9:16",
                 contexto={"cena": cid, "inserto": k, "enredo": str(ins.get("desenho"))[:200]},
                 episodio_id=episodio_id))

@@ -132,11 +132,18 @@ def _prompt_brainstorm(pilar: str, elenco: list[dict[str, Any]], anteriores: lis
     ja = ("\nJÁ EXISTEM (não repita a ideia nem o conflito): " + "; ".join(anteriores[:20])) if anteriores else ""
     return (f"Você está numa SALA DE ROTEIRISTAS de um canal de desenho de humor (Shorts de 30 a 50 s).\n"
             f"PILAR: {pilar}. {pilares.orientacao(pilar)}\n\n{HUMOR}\nELENCO:\n{ficha}{ja}\n\n"
-            f"Proponha {quantas} ideias BEM diferentes entre si, cada uma com um conflito próprio.\n"
+            + _revisoes()
+            + f"Proponha {quantas} ideias BEM diferentes entre si, cada uma com um conflito próprio.\n"
             "Responda SOMENTE com JSON válido:\n"
             '{"ideias": [{"titulo": "E se ...? (até 50 letras, engraçado)", "premissa": "1 frase", '
             '"gancho": "a primeira fala/imagem dos 2 primeiros segundos", "virada": "o absurdo que piora tudo", '
             '"final": "a piada final / virada", "elenco": ["nomes do elenco"], "porque_engracado": "1 frase"}]}')
+
+
+def _revisoes() -> str:
+    from . import revisoes
+    bloco = revisoes.bloco_prompt("ideias").strip()
+    return bloco + "\n\n" if bloco else ""
 
 
 def comparar_catalogo(ideia, anteriores):
@@ -161,7 +168,8 @@ def _prompt_juri(ideias: list[dict[str, Any]], quem: str) -> str:
                       f" | final: {i['final']} | Catálogo para comparar conflito e desfecho: {i.get('comparacoes', [])}" for i in ideias)
     return (f"Você é {quem}, jurado na SALA DE ROTEIRISTAS de um canal de desenho de humor para 10 a 16 anos.\n"
             f"{HUMOR}\nIDEIAS DOS COLEGAS:\n{lista}\n\n"
-            "Dê nota de 0 a 10 para cada uma: humor (faz rir de verdade?), gancho (prende nos 2 primeiros "
+            + _revisoes()
+            + "Dê nota de 0 a 10 para cada uma: humor (faz rir de verdade?), gancho (prende nos 2 primeiros "
             "segundos?), originalidade (nunca vi isso?), cabe (cabe em 45 s?). Seja exigente: 9 e 10 só para o que é "
             "muito bom. Se souber um título MAIS engraçado, sugira (até 50 letras, começando com \"E se\").\n"
             "Responda SOMENTE com JSON válido:\n"

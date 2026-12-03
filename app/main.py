@@ -615,6 +615,87 @@ async def escrever_roteiro(eid: int, corpo: PedidoRoteiro | None = None) -> dict
                                                 episodio_id=eid)}
 
 
+class Consideracoes(BaseModel):
+    texto: str = ""
+
+
+class MudancaMelhoria(BaseModel):
+    texto: str | None = None
+    estado: str | None = None
+
+
+@app.get("/api/episodios/{eid}/revisao")
+def ver_revisao(eid: int) -> dict:
+    """A aba Revisão: as considerações do Julio e as instruções que os vídeos novos seguem."""
+    from .servicos import revisoes
+    _episodio_ou_404(eid)
+    return revisoes.da_vez(eid)
+
+
+@app.put("/api/episodios/{eid}/consideracoes")
+def salvar_consideracoes(eid: int, c: Consideracoes) -> dict:
+    from .servicos import revisoes
+    _episodio_ou_404(eid)
+    revisoes.salvar_consideracoes(eid, c.texto)
+    return revisoes.da_vez(eid)
+
+
+@app.post("/api/episodios/{eid}/consideracoes/transformar")
+async def transformar_consideracoes(eid: int) -> dict:
+    """A IA tira melhorias gerais das considerações (leva uns segundos)."""
+    from .servicos import revisoes
+    _episodio_ou_404(eid)
+    try:
+        novas = await revisoes.transformar(eid)
+    except revisoes.ErroRevisao as erro:
+        raise HTTPException(400, str(erro)) from None
+    return {**revisoes.da_vez(eid), "novas": novas}
+
+
+@app.post("/api/episodios/{eid}/refazer-com-melhorias", status_code=202)
+async def refazer_com_melhorias(eid: int) -> dict:
+    """Mesma história, roteiro reescrito com as melhorias; o vídeo e os desenhos antigos ficam em
+    versao-anterior/. O roteiro novo fica PENDENTE: quem manda produzir é o Julio."""
+    from .servicos import episodios, tarefas
+    base, consideracoes = episodios.preparar_refazer(eid)
+    return {"ok": True, "tarefa": tarefas.rodar(
+        f"roteiro-{eid}", f"Refazer o episódio {eid} com as melhorias",
+        lambda: episodios.escrever_roteiro(eid, pedido=consideracoes, base=base), episodio_id=eid)}
+
+
+@app.get("/api/melhorias")
+def ver_melhorias() -> dict:
+    from .servicos import revisoes
+    lista = revisoes.valendo()
+    conta = {e: sum(1 for r in lista if r.get("estado") == e) for e in ("ativa", "desligada", "programacao", "programada")}
+    return {"instrucoes": lista, "contagem": conta,
+            "no_prompt": {p: revisoes.ids_ativos(p) for p in revisoes.AGENTES}}
+
+
+@app.get("/api/melhorias/historico")
+def historico_melhorias(limite: int = 300) -> dict:
+    from .servicos import revisoes
+    return {"historico": revisoes.historico(max(1, min(limite, 2000))),
+            "excluidas": [r for r in revisoes.regras() if r.get("estado") == "excluida"]}
+
+
+@app.patch("/api/melhorias/{rid}")
+def mudar_melhoria(rid: str, m: MudancaMelhoria) -> dict:
+    """Editar o texto, ligar/desligar, excluir ou restaurar (estado "ativa") uma instrução."""
+    from .servicos import revisoes
+    try:
+        r = None
+        if m.texto is not None:
+            r = revisoes.editar(rid, m.texto)
+        if m.estado is not None:
+            r = revisoes.mudar_estado(rid, m.estado)
+    except ValueError as erro:
+        raise HTTPException(400, str(erro)) from None
+    if r is None:
+        raise HTTPException(400, "Mande texto ou estado.")
+    return r
+
+
 class PedidoDesenho(BaseModel):
     rascunho: bool = True
     refazer: bool = False

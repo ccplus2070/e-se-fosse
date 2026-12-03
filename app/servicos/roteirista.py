@@ -478,6 +478,7 @@ def montar_prompt(tema: str, personagens: list[dict[str, Any]], *,
         + (variacao.instrucoes(molde) + "\n" if molde else "")
         + (_bloco_serie(novelinha) + "\n" if novelinha else "")
         + _bloco_licoes_x()
+        + _bloco_revisoes("roteirista")
         + "Antes de entregar, releia o episódio como uma sequência de causa e consequência. "
         "Mostre o desejo do protagonista no gancho. Cada tentativa muda a situação seguinte. "
         "Faça a virada aproveitar algo apresentado antes. Dê a cada personagem uma intenção "
@@ -486,6 +487,11 @@ def montar_prompt(tema: str, personagens: list[dict[str, Any]], *,
         "posicione o detalhe importante do cenário perto da ação. Use efeito de tela e som "
         "no instante em que reforçam uma ação visível.\n"
         + _estrutura())
+
+
+def _bloco_revisoes(para: str) -> str:
+    from . import revisoes
+    return revisoes.bloco_prompt(para)
 
 
 def _bloco_licoes_x() -> str:
@@ -1189,13 +1195,26 @@ async def escrever(tema: str, personagens: list[dict[str, Any]], *, pilar: str =
                    cenas: int = 5, tipo: str = "short",
                    anteriores: list[str] | None = None,
                    novelinha: dict[str, Any] | None = None,
-                   tentativas: int = 3, correcao: str = "", briefing: str = "") -> dict[str, Any]:
+                   tentativas: int = 3, correcao: str = "", briefing: str = "",
+                   base: dict[str, Any] | None = None) -> dict[str, Any]:
+    """`base`: refazer com as melhorias — a mesma história, reescrita seguindo as revisões do Julio
+    (o molde da versão anterior fica; `correcao` vira as considerações dele sobre o vídeo)."""
     molde = novo_molde()
+    if base and isinstance(base.get("molde"), dict):
+        molde = {**molde, **{k: v for k, v in base["molde"].items() if v in variacao.PARTES.get(k, ())}}
     prompt = montar_prompt(tema, personagens, pilar=pilar, cenas=cenas,
                            tipo=tipo, anteriores=anteriores, novelinha=novelinha, molde=molde)
     if briefing:
         prompt += (f"\n\nIDEIA APROVADA NA SALA DE ROTEIRISTAS (escreva a partir dela, sem perder a graça): {briefing}")
-    if correcao:
+    if base:
+        anterior = {k: v for k, v in base.items() if not k.startswith("_") and k not in ("molde", "regras_julio")}
+        prompt += ("\n\nREFAZER COM AS MELHORIAS: este episódio já tem um roteiro e o dono do canal assistiu o "
+                   "vídeo. Mantenha a MESMA HISTÓRIA (título, premissa, elenco, virada e final), mas reescreva "
+                   "para cumprir as REVISÕES DO JULIO acima"
+                   + (f" e o que ele escreveu sobre o vídeo: \"{correcao}\"" if correcao else "")
+                   + ". Melhore cenas, ações visíveis, insertos e falas; não troque a ideia.\n"
+                   f"ROTEIRO ATUAL (JSON):\n{json.dumps(anterior, ensure_ascii=False)[:12000]}")
+    elif correcao:
         prompt += (f"\n\nO ROTEIRO ANTERIOR FOI REPROVADO pelo dono do canal. Pedido dele: \"{correcao}\". "
                    "Escreva um roteiro novo que resolva isso, mantendo todas as regras.")
     nomes = {p["nome"] for p in personagens}
@@ -1237,6 +1256,8 @@ async def escrever(tema: str, personagens: list[dict[str, Any]], *, pilar: str =
                 roteiro["tecnicas_teste"] = licoes_x.ids_em_teste()
             except Exception:
                 pass
+            from . import revisoes
+            roteiro["regras_julio"] = sorted(set(revisoes.ids_ativos("roteirista")) | set(revisoes.ids_ativos("mesa")))
             return await _debater(roteiro, prompt, tema, pilar, personagens, nomes, novelinha)
         ultimo = "; ".join(rel["erros"])
         reprovado = True
