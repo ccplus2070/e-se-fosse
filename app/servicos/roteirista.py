@@ -63,6 +63,17 @@ REGRAS = """\
 REGRAS DO CANAL (obrigatórias)
 - Público de 10 a 16 anos. Português do Brasil, frases curtas, linguagem de escola.
 - Humor leve. Sem violência, sem palavrão, sem susto, sem tema adulto.
+- TOM: HUMOR DE 5ª SÉRIE. O objetivo é a criança dar RISADA, não achar "inteligente".
+  Besteira assumida, do jeito que a turma do fundão conta no recreio:
+  * tombo, escorregão, cara na porta, cadeira que quebra (ninguém se machuca de verdade);
+  * vergonha na frente da turma: voz que desafina, calça rasgada, falar "mãe" para a professora;
+  * nojinho leve: pum na hora do silêncio, arroto, chulé, meleca, baba, lancheira podre;
+  * exagero absurdo: o pum que derruba a sala, a fila que dá volta no planeta;
+  * alguém sendo burro com toda a confiança, e o plano dando MUITO errado;
+  * piada que repete e cresce (a mesma desgraça três vezes, cada uma pior);
+  * trocadilho bobo e apelido de zoação entre amigos (sem humilhar ninguém de verdade).
+  Frase que só informa ("Missão noventa e nove!") não é piada. Cada cena precisa de um
+  momento em que dá para rir alto, e o final é a besteira MAIOR do vídeo.
 - NUNCA incentivar compra nem pedir dinheiro (nada de "me dá dinheiro", "compra isso").
 - Nenhuma marca registrada na fala nem na descrição visual. Nada de logo ou arte oficial.
 - Mostrar, não narrar: pelo menos 60% das falas são de personagens, não do narrador.

@@ -36,7 +36,9 @@ CRITERIOS = {
     "personagens": "cada um age como a ficha diz?",
     "dialogo": "as falas respondem umas às outras, dá para entender a história só ouvindo, e é engraçado?",
     "originalidade": "a escada, o fecho, a palavra do comentário e as piadas fogem dos últimos episódios?",
+    "graca": "faz rir ALTO, humor de 5ª série (besteira, tombo, vergonha, pum, exagero)? quantas risadas de verdade?",
 }
+NOTA_GRACA_MINIMA = 7.0      # abaixo disso a graça vira a nota geral: roteiro certinho e sem graça não passa
 NOME = {"gemini": "Gemini", "api": "Claude", "cli": "Claude", "deepseek": "DeepSeek", "grok": "Grok"}
 MODELO_REVISOR = {"gemini": "gemini-3.8-flash", "api": "claude-sonnet-5-5", "deepseek": "deepseek-chat", "grok": "grok-4.3"}
 # o Grok primeiro; o Gemini (sem crédito com frequência) depois; quem cai é trocado pelo próximo
@@ -110,15 +112,22 @@ def montar_prompt(roteiro: dict[str, Any], tema: str, pilar: str, personagens: l
         "levam diálogo no máximo 4. Nunca peça para encurtar falas para 1 a 4 palavras.\n"
         "Mesma escada, mesmo fecho ou mesma palavra de comentário dos últimos episódios: "
         "originalidade no máximo 5.\n"
+        "GRAÇA é a nota mais importante: o canal é de humor de 5ª série, a criança tem de rir alto. "
+        "Conte as risadas de verdade. Roteiro coerente e 'inteligente' que não faz rir leva graça no máximo 5, "
+        "mesmo com o resto bom. Frase que só informa não é piada. Nas dicas, diga qual besteira (tombo, "
+        "vergonha, pum, exagero, plano burro) faria a cena mais fraca virar risada.\n"
         "Responda SOMENTE com JSON válido:\n"
-        '{"notas": {"gancho": 0, "satira": 0, "ritmo": 0, "final": 0, "personagens": 0, "dialogo": 0, "originalidade": 0},\n'
+        '{"notas": {"gancho": 0, "satira": 0, "ritmo": 0, "final": 0, "personagens": 0, "dialogo": 0, "originalidade": 0, "graca": 0},\n'
         ' "comentario": "2 a 3 frases, falando direto com o roteirista, sobre o que funciona e o que não",\n'
         ' "dicas": ["até 3 dicas concretas, citando cena/fala"]}')
 
 
 def _limpar_parecer(bruto: dict[str, Any]) -> dict[str, Any]:
     notas = {}
+    dadas = bruto.get("notas") or {}
     for k in CRITERIOS:
+        if k == "graca" and k not in dadas:      # parecer antigo, de antes da nota de graça
+            continue
         try:
             notas[k] = max(0.0, min(10.0, float((bruto.get("notas") or {}).get(k, 0))))
         except (TypeError, ValueError):
@@ -126,6 +135,8 @@ def _limpar_parecer(bruto: dict[str, Any]) -> dict[str, Any]:
     media = round(sum(notas.values()) / len(notas), 1)
     if notas["satira"] <= 3:                     # sátira que ofende derruba a nota geral
         media = min(media, notas["satira"])
+    if "graca" in notas and notas["graca"] < NOTA_GRACA_MINIMA:   # não faz rir: não passa
+        media = min(media, notas["graca"])
     return {"notas": notas, "nota": media,
             "comentario": str(bruto.get("comentario") or "").strip()[:800],
             "dicas": [str(d).strip()[:300] for d in (bruto.get("dicas") or []) if str(d).strip()][:3]}
