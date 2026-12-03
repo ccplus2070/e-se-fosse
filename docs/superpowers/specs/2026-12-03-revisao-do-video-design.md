@@ -116,7 +116,9 @@ Pedido do Julio: ver no painel, historicamente, tudo o que foi salvo.
   feitos com ela** (o roteiro guarda `regras_julio`).
 - Filtros: área, estado, episódio de origem; busca por texto.
 - No topo, números simples: ativas, desligadas, esperando programação, vídeos refeitos.
-- Nada some: desligar ou descartar só muda o estado; o histórico fica.
+- Cada instrução tem **editar, excluir, histórico** e a chave liga/desliga (pedido do Julio).
+  Excluir pede confirmação e tira a instrução da lista e dos prompts de vez; no Histórico fica a
+  linha "excluída por você" com o texto, e dali dá para restaurar. Desligar é o "por enquanto".
 
 Arquivos:
 - Considerações: `dados/revisoes/consideracoes/<eid>.json` (texto, salvo_em, versões anteriores).
