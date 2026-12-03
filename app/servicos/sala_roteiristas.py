@@ -27,6 +27,9 @@ from .. import config
 PESOS = {"humor": 0.4, "gancho": 0.25, "originalidade": 0.25, "cabe": 0.1}
 HUMOR = (
     "O QUE FAZ RIR NESTE CANAL (desenho para 10 a 16 anos):\n"
+    "- Humor de 5ª série: besteira assumida que faz rir alto (tombo, vergonha na frente da turma, "
+    "pum na hora do silêncio, arroto, chulé, exagero absurdo, plano burro que dá muito errado). "
+    "Ideia só 'inteligente', que não faz rir, perde.\n"
     "- Uma situação comum da escola/casa levada ao absurdo, que piora em degraus.\n"
     "- Imagens concretas e visuais (dá para desenhar a piada), nada de humor só de diálogo.\n"
     "- Personagem com um defeito claro que vira o motor da confusão.\n"
