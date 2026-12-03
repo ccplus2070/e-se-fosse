@@ -1239,10 +1239,13 @@ def _fala_do_parecer(parecer: dict) -> str:
 
 async def _rodada(debate: dict, roteiro: dict, tema: str, pilar: str, personagens: list[dict[str, Any]],
                   revisores: list[str], autor: str) -> tuple[list[str], list[dict]]:
-    """Cada revisor fala na sua vez, lendo o que os outros já disseram. Quem cai sai da mesa."""
+    """Cada revisor fala na sua vez, lendo o que os outros já disseram. Quem cai sai da mesa e o
+    próximo da lista entra; para ao juntar MAX_REVISORES pareceres."""
     from . import debate_roteiro as dr
     presentes, pareceres = [], []
     for rev in revisores:
+        if len(pareceres) >= dr.MAX_REVISORES:
+            break
         nome = dr.NOME.get(rev, rev)
         if nome in debate.get("fora_da_mesa", []):
             continue

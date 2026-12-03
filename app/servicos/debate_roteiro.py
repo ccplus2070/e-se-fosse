@@ -39,8 +39,9 @@ CRITERIOS = {
 }
 NOME = {"gemini": "Gemini", "api": "Claude", "cli": "Claude", "deepseek": "DeepSeek", "grok": "Grok"}
 MODELO_REVISOR = {"gemini": "gemini-3.8-flash", "api": "claude-sonnet-5-5", "deepseek": "deepseek-chat", "grok": "grok-4.3"}
-ORDEM_REVISORES = ["gemini", "deepseek", "api", "grok"]
-MAX_REVISORES = 2
+# o Grok primeiro; o Gemini (sem crédito com frequência) depois; quem cai é trocado pelo próximo
+ORDEM_REVISORES = ["grok", "deepseek", "gemini", "api"]
+MAX_REVISORES = 3
 
 
 def arquivo(eid: int) -> Path:
@@ -83,8 +84,9 @@ def revisores_para(provedor: str) -> list[str]:
     if str(cfg.get("revisor", "auto")).lower() in ("nao", "não", "off", "false", "0"):
         return []
     autor = "api" if provedor == "cli" else provedor
-    # a mesa é quem escreveu + até 2 revisores (o Grok entra quando um dos outros não tem chave)
-    return [p for p in ORDEM_REVISORES if p != autor and _tem_chave(p)][:MAX_REVISORES]
+    # todos com chave, sem quem escreveu: a rodada usa até MAX_REVISORES e, se um cair,
+    # o próximo da lista entra no lugar (a mesa fica com pelo menos 3 IAs quando há chaves)
+    return [p for p in ORDEM_REVISORES if p != autor and _tem_chave(p)]
 
 
 def montar_prompt(roteiro: dict[str, Any], tema: str, pilar: str, personagens: list[dict[str, Any]],

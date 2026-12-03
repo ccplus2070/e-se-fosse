@@ -28,7 +28,7 @@ def test_tres_na_mesa_e_um_cai(monkeypatch):
 
     async def revisar(roteiro, tema, pilar, pers, rev, autor, conversa=""):
         conversas.append((rev, conversa))
-        if rev == "gemini":
+        if rev == "grok":
             raise rt.ErroRoteiro("503 muita demanda")
         return _parecer(8)
 
@@ -45,8 +45,9 @@ def test_tres_na_mesa_e_um_cai(monkeypatch):
     monkeypatch.setattr(rt, "_pedir", pedir)
     r = asyncio.run(rt._debater(json.loads(json.dumps(ROTEIRO)), "P", "tema", "Escola", [], {"Léo"}, None))
     d = r["_debate"]
-    assert d["participantes"] == ["Claude", "Gemini", "DeepSeek"]
-    assert d["fora_da_mesa"] == ["Gemini"] and d["revisor"] == "DeepSeek"
+    # a mesa: o autor + Grok, DeepSeek e Gemini; o Grok cai e os outros dois seguem
+    assert d["participantes"] == ["Claude", "Grok", "DeepSeek", "Gemini"]
+    assert d["fora_da_mesa"] == ["Grok"] and d["revisor"] == "DeepSeek + Gemini"
     assert any(m["papel"] == "saiu" for m in d["mensagens"])
     assert r["cenas"][0]["camera"] == "close"
     assert r["cenas"][0]["falas"][0]["emocao"] == "empolgado"
@@ -65,7 +66,7 @@ def test_segundo_revisor_le_o_primeiro(monkeypatch):
 
     monkeypatch.setattr(rt, "_revisar", revisar)
     asyncio.run(rt._debater(json.loads(json.dumps(ROTEIRO)), "P", "tema", "Escola", [], set(), None))
-    assert vistos["gemini"] == "" and "Gemini" in vistos["deepseek"]
+    assert vistos["grok"] == "" and "Grok" in vistos["deepseek"] and "DeepSeek" in vistos["gemini"]
 
 
 def test_autor_cai_e_outro_escreve(monkeypatch):
@@ -80,7 +81,8 @@ def test_autor_cai_e_outro_escreve(monkeypatch):
 
     monkeypatch.setattr(rt, "_pedir", pedir)
     roteiro, autor = asyncio.run(rt._pedir_autor("P"))
-    assert autor == "deepseek" and chamados == [None, "deepseek"]
+    # sem o autor escolhido, o próximo da ordem (o Grok) escreve
+    assert autor == "grok" and chamados == [None, "grok"]
 
 
 def test_conversa_gravada_ao_vivo(monkeypatch, tmp_path):
