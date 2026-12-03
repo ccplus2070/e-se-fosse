@@ -38,6 +38,7 @@ CRITERIOS = {
     "originalidade": "a escada, o fecho, a palavra do comentário e as piadas fogem dos últimos episódios?",
     "graca": "faz rir ALTO, humor de 5ª série (besteira, tombo, vergonha, pum, exagero)? quantas risadas de verdade?",
 }
+DECISAO_FRACA = "abaixo de 8: você decide"   # nada é descartado: a mesa opina, o Julio decide
 NOTA_GRACA_MINIMA = 7.0      # abaixo disso a graça vira a nota geral: roteiro certinho e sem graça não passa
 NOME = {"gemini": "Gemini", "api": "Claude", "cli": "Claude", "deepseek": "DeepSeek", "grok": "Grok"}
 MODELO_REVISOR = {"gemini": "gemini-3.8-flash", "api": "claude-sonnet-5-5", "deepseek": "deepseek-chat", "grok": "grok-4.3"}

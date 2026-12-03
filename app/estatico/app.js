@@ -1660,7 +1660,11 @@ function cartaoComecar(d) {
     : (d.roteiro_modelo_antigo && !escrevendo
       ? alerta('aviso', 'alerta', '<b>Roteiro do modelo antigo</b> (copiado de <code>roteiros/</code>, feito à mão antes do roteirista atual). Use <b>Refazer</b> para escrever com as regras novas.')
       : '');
-  return `${avisoRoteiro}<section class="cartao destaque" style="margin-bottom:16px">
+  const dbr = d.debate_roteiro || {};
+  const avisoMesa = dbr.abaixo_da_nota && !escrevendo && tarefa.estado !== 'falhou'
+    ? alerta('aviso', 'alerta', `<b>A mesa achou fraco: nota ${esc(dbr.nota_final)}/10</b> (abaixo de 8, depois de ${esc(dbr.reescritas || 0)} reescrita(s)). Leia o roteiro e a reunião e decida: aprovar, pedir ajuste ou refazer. <button class="btn p" data-acao="mesa-abrir" data-eid="${d.id}">${ic('conversa', 'p')}Ver a reunião</button>`)
+    : '';
+  return `${avisoRoteiro}${avisoMesa}<section class="cartao destaque" style="margin-bottom:16px">
     <h2 style="margin-bottom:4px">Começar o vídeo</h2>
     <p class="dica" style="margin:0 0 6px">Três passos: o roteiro, o estilo e produzir.</p>
     ${passo(1, 'Roteiro', linhaRoteiro)}
