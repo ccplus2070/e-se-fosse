@@ -418,6 +418,12 @@ def _texto_do_cta(roteiro: dict) -> str:
         gancho = " ".join(str(roteiro.get("gancho") or "").split())
         if gancho:
             return gancho
+    # o molde do episódio decide o fecho (variação: nem todo vídeo termina igual)
+    final = (roteiro.get("molde") or {}).get("final") if isinstance(roteiro.get("molde"), dict) else None
+    if final == "corte_seco":
+        return ""                                   # acaba na piada, sem narrador
+    if final == "pergunta":
+        return str(roteiro.get("pergunta") or roteiro.get("comentario") or "").strip()
     return str(roteiro.get("comentario") or roteiro.get("pergunta") or "").strip()
 
 

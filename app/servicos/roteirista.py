@@ -17,7 +17,7 @@ import shutil
 from typing import Any
 
 from .. import config
-from . import elenco_audio, marcas, pilares, serie
+from . import elenco_audio, marcas, pilares, serie, variacao
 
 CENARIOS_VALIDOS = ["sala-de-aula", "corredor-escola", "recreio", "rua", "casa", "quarto", "praca"]
 EMOCOES = ["neutro", "feliz", "panico", "surpresa", "triste", "bravo", "empolgado"]
@@ -77,23 +77,19 @@ REGRAS DO CANAL (obrigatórias)
 - NUNCA incentivar compra nem pedir dinheiro (nada de "me dá dinheiro", "compra isso").
 - Nenhuma marca registrada na fala nem na descrição visual. Nada de logo ou arte oficial.
 - Mostrar, não narrar: pelo menos 60% das falas são de personagens, não do narrador.
-- O primeiro quadro é um rosto reagindo, com o título por cima, e dura no máximo 1 segundo.
+- O primeiro quadro ("quadro0") dura no máximo 1 segundo; o que ele mostra segue o MOLDE.
 - A primeira fala entra em seguida, sem cartela longa: o vídeo tem de começar acontecendo.
-- O título do feed ("titulo_feed") é a SITUAÇÃO, sem começar com "E se":
-  "Seu professor repete a mesma frase? Ele é um NPC."
-- O titulo_feed tem até 50 caracteres e nenhum #.
+- O título do feed ("titulo_feed") não começa com "E se", tem até 50 caracteres e nenhum #;
+  o formato dele segue o MOLDE.
 - Nada de "inscreva-se" no meio do vídeo, nem "obrigado por assistir" no fim, nem
   aviso de que o vídeo vai acabar: quem assiste vai embora nesse segundo.
-- A PRIMEIRA fala lê a pergunta do título em voz alta ("E se a sua mãe virasse
-  admin da casa?"): quem chega pelo feed entende em 1 segundo.
-- Estrutura que segura até o fim: pergunta → 3 a 5 degraus de escalada, cada um
-  mais absurdo que o anterior (pode ser "Dia 1, Dia 2, Dia 3…") → virada → uma
-  segunda virada curta no fim.
+- Quem chega pelo feed entende a situação em 1 segundo; a abertura, a estrutura e o
+  final seguem o MOLDE DESTE EPISÓDIO, que vem mais abaixo e muda a cada vídeo.
 - Tema com porta de entrada: UMA pessoa que todo mundo conhece (mãe, pai, avó,
   professora, irmão, vizinho) + UM verbo simples. Quem não é do nicho tem de
   entender a graça sem explicação; nada de piada que só gamer entende.
-- O pedido de comentário é UMA palavra em MAIÚSCULA ligada à piada ("Comenta
-  PASTEL"), de preferência como brincadeira da própria história.
+- Quando o MOLDE pede comentário, ele é UMA palavra em MAIÚSCULA ligada à piada
+  ("Comenta PASTEL"), de preferência como brincadeira da própria história.
 - Cada cena tem no máximo 3 personagens e de 3 a 5 falas.
 - HISTÓRIA PRIMEIRO, contada pela imagem (o "descricao_visual" de cada cena):
   * cena 1 mostra a VONTADE do personagem principal com o corpo, sem explicar
@@ -148,7 +144,8 @@ REGRAS DO CANAL (obrigatórias)
   deste personagem — nunca copie a descrição da cena.
 - A mascote Bolinha (vira-lata) aparece em pelo menos uma cena. Ela só late: "Au au!", "Au… plim!".
 - A última cena é a virada da piada e tem "piada": true.
-- Termina com pergunta ao público de resposta de uma palavra, e gancho do próximo episódio.
+- Preencha sempre "pergunta" (resposta de uma palavra) e "gancho"; quem decide se o vídeo
+  termina nelas é o MOLDE.
 """
 
 ESTRUTURA = """\
@@ -447,7 +444,8 @@ ORIGINALIDADE = (
 def montar_prompt(tema: str, personagens: list[dict[str, Any]], *,
                   pilar: str = "Escola", cenas: int = 5, tipo: str = "short",
                   anteriores: list[str] | None = None,
-                  novelinha: dict[str, Any] | None = None) -> str:
+                  novelinha: dict[str, Any] | None = None,
+                  molde: dict[str, str] | None = None) -> str:
     if tipo == "longo":
         forma = (
             f"Escreva um VÍDEO LONGO de 5 a 6 minutos, com {cenas} cenas.\n"
@@ -461,8 +459,6 @@ def montar_prompt(tema: str, personagens: list[dict[str, Any]], *,
         forma = (
             f"Escreva um SHORT de 40 a 55 segundos, com {cenas} cenas.\n"
             "- A cena 1 é o gancho: a confusão já começou.\n"
-            "- A escalada é por dias: \"capitulo\" DIA 1 na primeira cena, DIA 2 na seguinte, "
-            "e cada dia mais absurdo e num lugar maior.\n"
             "- A última cena é a virada da piada.")
 
     historico = ""
@@ -479,6 +475,7 @@ def montar_prompt(tema: str, personagens: list[dict[str, Any]], *,
         f"{bloco_elenco(personagens)}\n"
         f"{historico}\n{ORIGINALIDADE}\n\n"
         f"PILAR: {pilar}\n{orientacao}\nTEMA: {pedido}\n\n{forma}\n\n"
+        + (variacao.instrucoes(molde) + "\n" if molde else "")
         + (_bloco_serie(novelinha) + "\n" if novelinha else "")
         + _bloco_licoes_x()
         + "Antes de entregar, releia o episódio como uma sequência de causa e consequência. "
@@ -726,7 +723,8 @@ def conferir_boas_praticas(roteiro: dict) -> list[str]:
         avisos.append(f"titulo_feed com {len(feed)} caracteres (ideal até 50: o começo é o que aparece)")
     # a pergunta do título é dita logo na 1ª fala
     primeira = next((f for c in roteiro.get("cenas", []) for f in c.get("falas", [])), None)
-    if primeira:
+    abre = (roteiro.get("molde") or {}).get("abertura", "pergunta") if isinstance(roteiro.get("molde"), dict) else "pergunta"
+    if primeira and abre == "pergunta":
         chave = [p for p in _re.findall(r"[a-z]{4,}", _sem_acento(roteiro.get("titulo", "")))
                  if p not in ("fosse", "voce", "seria", "tivesse", "virasse")]
         dita = _sem_acento(primeira.get("texto", ""))
@@ -800,6 +798,11 @@ def _tipo_degrau(roteiro: dict) -> str:
     return re.sub(r"[\d\s]+$", "", rotulos[0].upper()).strip() or rotulos[0].upper()
 
 
+def novo_molde() -> dict[str, str]:
+    """Sorteia o molde do próximo episódio sem repetir nenhuma parte do anterior."""
+    return variacao.sortear(impressoes_recentes(limite=8, brutas=True))
+
+
 def impressoes_recentes(limite: int = 6, excluir: str = "", brutas: bool = False) -> list:
     """A estrutura dos últimos roteiros (degrau, lugares, palavra do comentário, abertura),
     para a mesa cobrar variação. Sem banco ou sem roteiros, lista vazia."""
@@ -825,12 +828,14 @@ def impressoes_recentes(limite: int = 6, excluir: str = "", brutas: bool = False
         cenas = [c for c in dados["cenas"] if isinstance(c, dict)]
         primeira = next((f.get("texto") for c in cenas for f in c.get("falas") or []
                          if isinstance(f, dict) and str(f.get("personagem", "")).lower() != "narrador"), "")
-        item = {"titulo": nome, "degrau": _tipo_degrau(dados), "palavra": _palavra_comentario(dados),
+        item = {"titulo": nome, "molde": dados.get("molde"),
+                "degrau": _tipo_degrau(dados), "palavra": _palavra_comentario(dados),
                 "lugares": " → ".join(dict.fromkeys(str(c.get("cenario") or "?") for c in cenas)),
                 "cenas": len(cenas), "abre": str(primeira or "")[:60]}
         saida.append(item if brutas else
                      f"{item['titulo']} — {item['cenas']} cenas; degrau: {item['degrau'] or 'nenhum'}; "
-                     f"lugares: {item['lugares']}; comenta: {item['palavra'] or '?'}; abre: \"{item['abre']}\"")
+                     f"lugares: {item['lugares']}; comenta: {item['palavra'] or '?'}; abre: \"{item['abre']}\"; "
+                     f"molde: {variacao.resumo(item['molde'])}")
         if len(saida) == limite:
             break
     return saida
@@ -1185,8 +1190,9 @@ async def escrever(tema: str, personagens: list[dict[str, Any]], *, pilar: str =
                    anteriores: list[str] | None = None,
                    novelinha: dict[str, Any] | None = None,
                    tentativas: int = 3, correcao: str = "", briefing: str = "") -> dict[str, Any]:
+    molde = novo_molde()
     prompt = montar_prompt(tema, personagens, pilar=pilar, cenas=cenas,
-                           tipo=tipo, anteriores=anteriores, novelinha=novelinha)
+                           tipo=tipo, anteriores=anteriores, novelinha=novelinha, molde=molde)
     if briefing:
         prompt += (f"\n\nIDEIA APROVADA NA SALA DE ROTEIRISTAS (escreva a partir dela, sem perder a graça): {briefing}")
     if correcao:
@@ -1203,6 +1209,7 @@ async def escrever(tema: str, personagens: list[dict[str, Any]], *, pilar: str =
             reprovado = False
             continue
         roteiro["_autor"] = autor_real
+        roteiro["molde"] = molde                 # quem escolhe é o código, não a IA
         # os personagens que a história inventou passam a valer na conferência
         inventados = novos_personagens(roteiro, nomes)
         roteiro["novos_personagens"] = inventados
@@ -1288,7 +1295,7 @@ def _preparar_reescrita(outro: dict, roteiro: dict, nomes: set[str], personagens
     outro.pop("_autor", None)
     outro["novos_personagens"] = novos_personagens(outro, nomes)
     if novelinha:
-        outro.update({k: roteiro[k] for k in ("formato", "serie", "serie_numero", "serie_id", "serie_total")
+        outro.update({k: roteiro[k] for k in ("molde", "formato", "serie", "serie_numero", "serie_id", "serie_total")
                       if k in roteiro})
     rel = conferir(outro, nomes | {p["nome"] for p in outro["novos_personagens"]},
                    figurantes_do_roteiro(outro, personagens), exigir_elenco=True)
