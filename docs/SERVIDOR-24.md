@@ -11,6 +11,28 @@
   - endereço do **painel**: atrás do Cloudflare Access, com o login do Julio. O estúdio confere a assinatura
     do JWT; não basta o cabeçalho.
 
+## Atualização pelo GitHub (automática)
+A pasta `/srv/e-se-fosse` do .24 é um clone do GitHub (repositório público, sem chave). Merge no `main`
+vira produção em até 5 minutos:
+
+- o `cron` do usuário `painel` roda `deploy/atualizar-servidor.sh` a cada 5 min (registro em
+  `~/e-se-fosse-atualizar.log`);
+- sem mudança no GitHub, não faz nada; com mudança, `git merge --ff-only` e
+  `docker compose up -d --build estudio`;
+- com produção ou desenho rodando (`dados/.trabalho-pesado.lock`), espera o próximo tique;
+- se o build falhar, volta o código para o commit anterior, sobe de novo e não tenta o mesmo commit outra vez
+  (`.git/atualizar-falhou`);
+- `.env`, `docker-compose.override.yml`, `dados/` e `segredos/` ficam fora do Git e nunca são tocados.
+
+Para subir na hora, sem esperar: `.\implantar.ps1 -GitHub` (ou, no .24,
+`bash deploy/atualizar-servidor.sh --agora`, que não espera o trabalho pesado). Nunca edite código direto
+no .24: o `--ff-only` trava a atualização até a mudança sair de lá.
+
+Linha do cron (`crontab -e` como `painel`):
+```
+*/5 * * * * flock -n /tmp/e-se-fosse-atualizar.lock bash /srv/e-se-fosse/deploy/atualizar-servidor.sh >> /home/painel/e-se-fosse-atualizar.log 2>&1
+```
+
 ## Variáveis no servidor (no `.env` de lá, nunca no Git)
 | Variável | Para quê |
 |---|---|
