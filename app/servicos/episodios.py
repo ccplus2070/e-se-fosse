@@ -17,6 +17,13 @@ def elenco_valido() -> list[str]:
         return [r["nome"] for r in con.execute("SELECT nome FROM personagem ORDER BY nome").fetchall()]
 
 
+def figurantes_cadastrados() -> set[str]:
+    """Quem é figurante no banco: nunca ganha fala, nem em roteiro salvo pela API."""
+    with banco.conectar() as con:
+        return {r["nome"] for r in con.execute(
+            "SELECT nome FROM personagem WHERE categoria = 'figurante'").fetchall()}
+
+
 def ler(eid: int) -> dict[str, Any]:
     with banco.conectar() as con:
         linha = con.execute("SELECT * FROM episodio WHERE id = ?", (eid,)).fetchone()

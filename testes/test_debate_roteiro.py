@@ -33,7 +33,7 @@ def test_debate_reescreve_quando_nota_baixa(monkeypatch):
 
     monkeypatch.setattr(roteirista, "_revisar", revisar)
     monkeypatch.setattr(roteirista, "_pedir", pedir)
-    monkeypatch.setattr(roteirista, "conferir", lambda r, n: {"ok": True, "erros": [], "avisos": []})
+    monkeypatch.setattr(roteirista, "conferir", lambda r, n, *a, **k: {"ok": True, "erros": [], "avisos": []})
     r = asyncio.run(roteirista._debater({"titulo": "v1", "cenas": []}, "P", "tema", "Escola", [], set(), None))
     assert r["titulo"] == "v2"
     d = r["_debate"]
