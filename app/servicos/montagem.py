@@ -23,6 +23,7 @@ import shutil
 import subprocess
 import tempfile
 import threading
+import time
 import wave
 from dataclasses import dataclass
 from pathlib import Path
@@ -53,6 +54,9 @@ def ffmpeg() -> str:
 # um ffmpeg pendurado deixava a produção parada para sempre.
 TEMPO_FFMPEG = 900       # converter, mixar e gravar
 TEMPO_MEDICAO = 180      # loudness: só decodifica, não grava
+# Montar o vídeo: o `tempo` vale SEM AVANÇO (nenhum quadro novo). Desenhar os quadros leva
+# mais que 900 s num episódio longo (ep. 15, 03/12/2026) e o vigia matava um ffmpeg saudável.
+TEMPO_TOTAL_VIDEO = 4 * 3600
 
 
 def _rodar_ffmpeg(cmd: list[str], tempo: int = TEMPO_FFMPEG,
@@ -646,8 +650,9 @@ def _codificar_video(quadros: Iterable[Image.Image], audio: Path, destino: Path,
     Aceita um gerador: cada quadro é composto e enviado na hora, então a
     memória fica constante em vez de guardar o vídeo inteiro.
 
-    O ffmpeg tem prazo (`tempo`, segundos) com um vigia que mata o processo —
-    inclusive quando ele para de ler e a escrita do quadro trava. Qualquer
+    O ffmpeg tem prazo com um vigia que mata o processo — inclusive quando ele
+    para de ler e a escrita do quadro trava. `tempo` conta segundos SEM AVANÇO
+    (nenhum quadro novo, ou o ffmpeg finalizando); TEMPO_TOTAL_VIDEO é o teto. Qualquer
     falha vira RuntimeError com a última linha do ffmpeg, e o arquivo pela
     metade é apagado, para a galeria não publicar um vídeo quebrado.
     """
@@ -671,13 +676,29 @@ def _codificar_video(quadros: Iterable[Image.Image], audio: Path, destino: Path,
             estourou["sim"] = True
             proc.kill()
 
-        vigia = threading.Timer(tempo, _matar)
-        vigia.daemon = True
+        inicio = time.monotonic()
+        avanco = {"em": inicio}
+        parar = threading.Event()
+
+        def _vigiar() -> None:
+            passo = min(1.0, max(0.01, min(tempo, TEMPO_TOTAL_VIDEO) / 5))
+            while not parar.wait(passo):
+                agora = time.monotonic()
+                if agora - avanco["em"] > tempo or agora - inicio > TEMPO_TOTAL_VIDEO:
+                    _matar()
+                    return
+
+        vigia = threading.Thread(target=_vigiar, daemon=True)
+        vigia.cancel = parar.set                  # o finally abaixo chama vigia.cancel()
         vigia.start()
         try:
             for q in itertools.chain((primeiro,), fluxo):
                 proc.stdin.write(q.tobytes())
+                avanco["em"] = time.monotonic()
+                if estourou["sim"]:
+                    break
             proc.stdin.close()
+            avanco["em"] = time.monotonic()
             proc.wait()
         except (BrokenPipeError, OSError) as erro:
             proc.kill()
