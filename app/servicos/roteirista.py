@@ -1239,10 +1239,13 @@ def _fala_do_parecer(parecer: dict) -> str:
 
 async def _rodada(debate: dict, roteiro: dict, tema: str, pilar: str, personagens: list[dict[str, Any]],
                   revisores: list[str], autor: str) -> tuple[list[str], list[dict]]:
-    """Cada revisor fala na sua vez, lendo o que os outros já disseram. Quem cai sai da mesa."""
+    """Cada revisor fala na sua vez, lendo o que os outros já disseram. Quem cai sai da mesa e o
+    próximo da lista entra; para ao juntar MAX_REVISORES pareceres."""
     from . import debate_roteiro as dr
     presentes, pareceres = [], []
     for rev in revisores:
+        if len(pareceres) >= dr.MAX_REVISORES:
+            break
         nome = dr.NOME.get(rev, rev)
         if nome in debate.get("fora_da_mesa", []):
             continue
@@ -1258,6 +1261,19 @@ async def _rodada(debate: dict, roteiro: dict, tema: str, pilar: str, personagen
         presentes.append(rev)
         pareceres.append(parecer)
     return presentes, pareceres
+
+
+def _preparar_reescrita(outro: dict, roteiro: dict, nomes: set[str], personagens: list[dict[str, Any]],
+                       novelinha: dict[str, Any] | None) -> tuple[dict, dict]:
+    """Prepara a reescrita da mesa (personagens novos, série) e confere com as regras do elenco."""
+    outro.pop("_autor", None)
+    outro["novos_personagens"] = novos_personagens(outro, nomes)
+    if novelinha:
+        outro.update({k: roteiro[k] for k in ("formato", "serie", "serie_numero", "serie_id", "serie_total")
+                      if k in roteiro})
+    rel = conferir(outro, nomes | {p["nome"] for p in outro["novos_personagens"]},
+                   figurantes_do_roteiro(outro, personagens), exigir_elenco=True)
+    return outro, rel
 
 
 async def _debater(roteiro: dict, prompt: str, tema: str, pilar: str, personagens: list[dict[str, Any]],
@@ -1308,13 +1324,15 @@ async def _debater(roteiro: dict, prompt: str, tema: str, pilar: str, personagen
                 A = dr.NOME.get(substituto, substituto)
                 autor = substituto
                 outro = await _pedir(novo_prompt, substituto)
-            outro.pop("_autor", None)
-            outro["novos_personagens"] = novos_personagens(outro, nomes)
-            if novelinha:
-                outro.update({k: roteiro[k] for k in ("formato", "serie", "serie_numero", "serie_id", "serie_total")
-                              if k in roteiro})
-            rel = conferir(outro, nomes | {p["nome"] for p in outro["novos_personagens"]},
-                           figurantes_do_roteiro(outro, personagens), exigir_elenco=True)
+            outro, rel = _preparar_reescrita(outro, roteiro, nomes, personagens, novelinha)
+            if not rel["ok"]:
+                # quebrou uma regra (gente demais falando, Léo sem fala…): o autor corrige uma vez
+                dr.falar(debate, A, "roteirista", "A reescrita quebrou uma regra ("
+                         + "; ".join(rel["erros"])[:200] + "). Corrigindo.", fase="roteiro")
+                outro = await _pedir(novo_prompt + "\n\nSua reescrita foi recusada por: "
+                                     + "; ".join(rel["erros"]) + ". Corrija só isso e reenvie o JSON inteiro.",
+                                     autor)
+                outro, rel = _preparar_reescrita(outro, roteiro, nomes, personagens, novelinha)
             if novelinha and not serie.memoria_valida(outro.get("continuidade")):
                 raise ErroRoteiro("Reescrita sem continuidade válida.")
             if not rel["ok"]:

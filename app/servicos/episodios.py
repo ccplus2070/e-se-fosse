@@ -273,10 +273,11 @@ def pedido_de_correcao(eid: int) -> str:
     return str(cp.get("nota") or "").strip() if cp.get("estado") == "reprovado" else ""
 
 
-async def escrever_roteiro(eid: int, pedido: str = "") -> dict[str, Any]:
+async def escrever_roteiro(eid: int, pedido: str = "", produzir_sozinho: bool = True) -> dict[str, Any]:
     """A IA escreve o roteiro do episódio (5 cenas) e ele fica para revisão.
 
-    `pedido` (ou, sem ele, o motivo da reprovação do roteiro) vai para a IA como correção."""
+    `pedido` (ou, sem ele, o motivo da reprovação do roteiro) vai para a IA como correção.
+    `produzir_sozinho=False` (lote de zerar roteiros): nunca começa a produção sozinha."""
     from . import producao, roteirista
     ep = ler(eid)
     pedido = (pedido or pedido_de_correcao(eid)).strip()[:500]
@@ -331,7 +332,8 @@ async def escrever_roteiro(eid: int, pedido: str = "") -> dict[str, Any]:
     mapa = direcao.retrato(eid)
     mapa["novos_personagens"] = [p.get("nome") for p in roteiro.get("novos_personagens") or []]
     mapa["conformidade"] = {k: parecer[k] for k in ("ok", "reprovadas", "manuais", "avisos")}
-    mapa["producao_automatica"] = await _produzir_se_nota_boa(eid, debate, parecer["ok"])
+    mapa["producao_automatica"] = (await _produzir_se_nota_boa(eid, debate, parecer["ok"])
+                                   if produzir_sozinho else None)
     return mapa
 
 

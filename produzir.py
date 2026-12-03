@@ -31,7 +31,8 @@ def elenco() -> dict[str, dict]:
 async def principal() -> None:
     args = [a for a in sys.argv[1:] if not a.startswith("--")]
     rascunho = "--rascunho" in sys.argv
-    arquivos = sorted(ROTEIROS.glob("*.json"))
+    # os modelos antigos (feitos à mão) ficam em roteiros/antigos/: entram por nome
+    arquivos = sorted([*ROTEIROS.glob("*.json"), *(ROTEIROS / "antigos").glob("*.json")])
     if args:
         arquivos = [a for a in arquivos if any(x in a.stem for x in args)]
     if not arquivos:

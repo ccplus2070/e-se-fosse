@@ -13,7 +13,8 @@ def test_parecer_limpo_e_satira_ofensiva_derruba_nota():
 def test_revisor_e_a_outra_ia(monkeypatch):
     monkeypatch.setattr(dr.config, "carregar", lambda: {"roteiro": {"revisor": "auto"}})
     monkeypatch.setattr(dr.config, "segredo", lambda k: "x")
-    assert dr.revisor_para("gemini") == "deepseek" and dr.revisor_para("api") == "gemini"
+    assert dr.revisor_para("gemini") == "grok" and dr.revisor_para("api") == "grok"
+    assert dr.revisor_para("grok") == "deepseek"
     monkeypatch.setattr(dr.config, "carregar", lambda: {"roteiro": {"revisor": "nao"}})
     assert dr.revisor_para("gemini") is None
 
