@@ -23,7 +23,7 @@ def _mesa(monkeypatch, notas):
 
     monkeypatch.setattr(roteirista, "_revisar", revisar)
     monkeypatch.setattr(roteirista, "_pedir", pedir)
-    monkeypatch.setattr(roteirista, "conferir", lambda r, n: {"ok": True, "erros": [], "avisos": []})
+    monkeypatch.setattr(roteirista, "conferir", lambda r, n, *a, **k: {"ok": True, "erros": [], "avisos": []})
     return pedidos
 
 

@@ -116,7 +116,9 @@ def test_ator_multidao_balanca(tmp_path):
     a1 = produtor.ator_multidao(arq, 0.75, horizontal=False)
     assert a0["y_rel"] != a1["y_rel"] and a0["pode_sair"]
     largo = produtor.ator_multidao(arq, 0.0, horizontal=True)
-    assert largo["imagem"].width == 320
+    # deitado: a faixa é repetida espelhada até cobrir a largura do quadro
+    assert largo["imagem"].width >= 320
+    assert largo["imagem"].width * (1080 * largo["altura_rel"]) / largo["imagem"].height >= 1920
     assert produtor.ator_multidao(tmp_path / "nao-existe.png", 0.0, horizontal=False) is None
 
 
@@ -143,6 +145,40 @@ def test_render_poe_multidao_atras_de_tudo(monkeypatch):
     monkeypatch.setattr(montagem, "compor_quadro", compor)
     list(produtor.render_formato(roteiro, linha, {"Léo": {}}, montagem.Formato("short", 360, 640),
                                  fps=10, episodio_id=3))
-    com = [a for a in vistos if a and a[0].get("figurante") and "y_rel" in a[0]
-           and a[0]["altura_rel"] == 0.34]
+    com = [a for a in vistos if a and a[0].get("figurante") and a[0]["imagem"].height == 90]
     assert com, "a multidão não entrou em primeiro"
+
+
+def _gente(largura: int, altura: int, caixa: tuple[int, int, int, int]) -> "Image.Image":
+    from PIL import Image, ImageDraw
+    img = Image.new("RGBA", (largura, altura), (0, 0, 0, 0))
+    ImageDraw.Draw(img).rectangle(caixa, fill=(90, 80, 70, 255))
+    return img
+
+
+def test_multidao_recorta_o_vazio_e_cobre_a_largura(tmp_path):
+    # 16:9 com a gente só no terço de baixo (o resto transparente, como sai do tirar_fundo)
+    caminho = tmp_path / "m.png"
+    _gente(1600, 900, (0, 600, 1599, 899)).save(caminho)
+    for horizontal, (lq, aq) in ((False, (1080, 1920)), (True, (1920, 1080))):
+        produtor._cache_multidao.clear()
+        a = produtor.ator_multidao(caminho, 0.0, horizontal=horizontal)
+        img = a["imagem"]
+        assert img.getchannel("A").getextrema() == (255, 255)      # nada de borda vazia
+        assert produtor.MULTIDAO_ALTURA_MIN <= a["altura_rel"] <= produtor.MULTIDAO_ALTURA_MAX
+        largura_px = img.width * (aq * a["altura_rel"]) / img.height
+        assert largura_px >= lq                                    # cobre o quadro inteiro
+
+
+def test_multidao_estreita_e_repetida_e_vazia_some(tmp_path):
+    estreita = tmp_path / "e.png"
+    _gente(300, 400, (0, 0, 299, 399)).save(estreita)
+    produtor._cache_multidao.clear()
+    a = produtor.ator_multidao(estreita, 1.0, horizontal=True)
+    assert produtor.MULTIDAO_ALTURA_MIN <= a["altura_rel"] <= produtor.MULTIDAO_ALTURA_MAX
+    assert a["imagem"].width > 300                                  # foi repetida
+    assert a["imagem"].width * (1080 * a["altura_rel"]) / a["imagem"].height >= 1920
+    vazia = tmp_path / "v.png"
+    from PIL import Image
+    Image.new("RGBA", (64, 64), (0, 0, 0, 0)).save(vazia)
+    assert produtor.ator_multidao(vazia, 0.0, horizontal=False) is None

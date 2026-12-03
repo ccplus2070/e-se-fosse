@@ -1313,7 +1313,8 @@ async def _debater(roteiro: dict, prompt: str, tema: str, pilar: str, personagen
             if novelinha:
                 outro.update({k: roteiro[k] for k in ("formato", "serie", "serie_numero", "serie_id", "serie_total")
                               if k in roteiro})
-            rel = conferir(outro, nomes | {p["nome"] for p in outro["novos_personagens"]})
+            rel = conferir(outro, nomes | {p["nome"] for p in outro["novos_personagens"]},
+                           figurantes_do_roteiro(outro, personagens), exigir_elenco=True)
             if novelinha and not serie.memoria_valida(outro.get("continuidade")):
                 raise ErroRoteiro("Reescrita sem continuidade válida.")
             if not rel["ok"]:

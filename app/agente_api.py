@@ -686,7 +686,8 @@ def enviar_roteiro(eid: int, corpo: RoteiroEnviado, pedido: Request) -> dict[str
                           "Use conferir_e_salvar ou so_conferir.")
     parecer = conformidade.conferir_roteiro(corpo.roteiro)
     normalizado = copy.deepcopy(corpo.roteiro)
-    rel = roteirista.conferir(normalizado, set(episodios.elenco_valido()))
+    rel = roteirista.conferir(normalizado, set(episodios.elenco_valido()),
+                             episodios.figurantes_cadastrados())
     if not parecer["ok"]:
         raise ErroEstudio(422, "CONFORMIDADE_REPROVADA",
                           f"{len(parecer['reprovadas'])} regra(s) reprovada(s): "

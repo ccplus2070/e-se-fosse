@@ -819,30 +819,56 @@ def atores_figurantes(cena: dict, *, t: float, dentro: float, enquadramento: flo
 
 _cache_multidao: dict[tuple, Image.Image | None] = {}
 
+# a multidão fica entre estes tamanhos (fração da altura do quadro): menor que o
+# elenco (está mais longe), mas nunca formiguinha
+MULTIDAO_ALTURA_MIN = 0.14
+MULTIDAO_ALTURA_MAX = 0.40
+# onde ficam os pés da multidão: atrás do elenco, mas no chão. No deitado o elenco
+# pisa mais embaixo (quadro largo), e com 0,70 a multidão boiava sobre as casas
+MULTIDAO_PES = {False: 0.72, True: 0.82}     # chave: horizontal
+_SOBRA_MULTIDAO = 1.04       # 4% a mais de largura: o balanço nunca mostra a borda
+
+
+def _faixa_multidao(img: Image.Image, proporcao_quadro: float) -> Image.Image | None:
+    """Recorta o vazio em volta da gente desenhada e repete a faixa espelhada até
+    cobrir a largura do quadro no tamanho máximo. None se a imagem está vazia."""
+    caixa = img.getchannel("A").point(lambda a: 255 if a > 16 else 0).getbbox()
+    if not caixa:
+        return None
+    img = img.crop(caixa)
+    precisa = proporcao_quadro * _SOBRA_MULTIDAO / MULTIDAO_ALTURA_MAX   # largura/altura mínima
+    if img.width / img.height < precisa:
+        vezes = math.ceil(precisa * img.height / img.width)
+        largo = Image.new("RGBA", (img.width * vezes, img.height), (0, 0, 0, 0))
+        espelho = img.transpose(Image.FLIP_LEFT_RIGHT)
+        for i in range(vezes):
+            largo.alpha_composite(espelho if i % 2 else img, (i * img.width, 0))
+        img = largo
+    return img
+
 
 def ator_multidao(caminho: Path, t: float, *, horizontal: bool) -> dict[str, Any] | None:
     """A camada de multidão como ator: atrás de todos, balançando de leve (sobe e
-    desce em ~3 s). No vídeo deitado a faixa é repetida espelhada para cobrir a
-    largura. Sem o arquivo, None (a cena segue sem a camada)."""
+    desce em ~3 s, vai e volta em ~5 s). O tamanho sai da própria imagem: a faixa
+    recortada cobre a largura do quadro, entre MULTIDAO_ALTURA_MIN e _MAX. Sem o
+    arquivo, ou com ele vazio, None (a cena segue sem a camada)."""
+    proporcao = 16 / 9 if horizontal else 9 / 16
     chave = (str(caminho), horizontal)
     if chave not in _cache_multidao:
         if not Path(caminho).exists():
             return None
-        img = Image.open(caminho).convert("RGBA")
-        if horizontal:
-            largo = Image.new("RGBA", (img.width * 2, img.height), (0, 0, 0, 0))
-            largo.alpha_composite(img, (0, 0))
-            largo.alpha_composite(img.transpose(Image.FLIP_LEFT_RIGHT), (img.width, 0))
-            img = largo
+        img = _faixa_multidao(Image.open(caminho).convert("RGBA"), proporcao)
         if len(_cache_multidao) > 16:
             _cache_multidao.clear()
         _cache_multidao[chave] = img
     img = _cache_multidao[chave]
     if img is None:
         return None
-    # altura em que a faixa (16:9, ou 32:9 repetida) cobre a largura do quadro
-    return {"imagem": img, "altura_rel": 0.52 if horizontal else 0.34, "x_rel": 0.5,
-            "y_rel": 0.70 + 0.004 * math.sin(2 * math.pi * t / 3.0),
+    altura = proporcao * _SOBRA_MULTIDAO / (img.width / img.height)
+    altura = max(MULTIDAO_ALTURA_MIN, min(MULTIDAO_ALTURA_MAX, altura))
+    return {"imagem": img, "altura_rel": altura,
+            "x_rel": 0.5 + 0.003 * math.sin(2 * math.pi * t / 5.0),
+            "y_rel": MULTIDAO_PES[horizontal] + 0.004 * math.sin(2 * math.pi * t / 3.0),
             "pode_sair": True, "figurante": True}
 
 

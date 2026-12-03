@@ -15,7 +15,7 @@ def _cfg(monkeypatch, provedor="api", direcao=True):
     monkeypatch.setattr(rt.config, "carregar", lambda: c)
     monkeypatch.setattr(dr.config, "carregar", lambda: c)
     monkeypatch.setattr(dr.config, "segredo", lambda k: "x")
-    monkeypatch.setattr(rt, "conferir", lambda r, n: {"ok": True, "erros": [], "avisos": []})
+    monkeypatch.setattr(rt, "conferir", lambda r, n, *a, **k: {"ok": True, "erros": [], "avisos": []})
 
 
 def _parecer(n):

@@ -145,3 +145,27 @@ def test_figurante_criado_vale_sem_passar_a_lista():
     roteirista.conferir(r, NOMES)
     assert r["cenas"][0]["figurantes"] == [{"modo": "criado", "nome": "Cliente Apressado",
                                             "acao": "parados"}]
+
+
+def test_figurante_do_banco_nao_ganha_fala_pela_api():
+    """Roteiro enviado pela API (Grok): figurante já cadastrado perde a fala, com aviso."""
+    from fastapi.testclient import TestClient
+
+    from app.main import app
+    from testes.test_conformidade_e_roteiro import roteiro_bom
+    banco.iniciar()
+    with banco.conectar() as con:
+        con.execute("INSERT INTO personagem (nome, papel, descricao, criado_em, categoria, lugar) "
+                    "VALUES ('Moça da Fila', 'na fila', 'x', '2026-12-02', 'figurante', 'feira')")
+    from app.servicos import episodios
+    assert "Moça da Fila" in episodios.figurantes_cadastrados()
+    r = roteiro_bom()
+    r["cenas"][1]["falas"].insert(0, {"personagem": "Moça da Fila", "texto": "Anda logo!"})
+    with TestClient(app, base_url="http://127.0.0.1:8810") as c:
+        eid = c.post("/api/agente/episodios", json={"tema": "E se a fila andasse?"}).json()["episodio"]["id"]
+        resp = c.put(f"/api/agente/episodios/{eid}/roteiro", json={"roteiro": r, "modo": "so_conferir"})
+    assert resp.status_code == 200, resp.text
+    corpo = resp.json()
+    falas = [f["personagem"] for cena in corpo["roteiro_normalizado"]["cenas"] for f in cena["falas"]]
+    assert "Moça da Fila" not in falas
+    assert any("figurante" in a for a in corpo["avisos_normalizacao"])
