@@ -62,7 +62,8 @@ melhoria para os outros vídeos.
 - "Transformar em melhorias" manda o texto para a IA; as melhorias aparecem embaixo.
   Mandar de novo depois de editar o texto refaz as melhorias **deste** episódio (as de outros
   episódios não mudam); as que o Julio editou à mão ou desligou são mantidas.
-- Abaixo do campo, **"O que os próximos vídeos vão seguir"** (pedido do Julio: ver o conjunto, não a
+- Embaixo do vídeo e do campo, ocupando a **largura toda** (grupos em duas colunas no computador,
+  uma no celular), **"O que os próximos vídeos vão seguir"** (pedido do Julio: ver o conjunto, não a
   lista do episódio): TODAS as instruções valendo, agrupadas por quem segue — Roteiro (roteirista,
   sala de ideias, mesa), Desenho e cenário (desenhista, diretor de arte), Voz e som, e "Esperando
   programação" à parte. O que saiu deste vídeo vem marcado **NOVO** (ou **REFORÇADA** quando
