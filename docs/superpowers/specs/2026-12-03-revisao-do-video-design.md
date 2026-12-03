@@ -80,7 +80,7 @@ Se a IA falhar, o texto fica salvo e o botão continua lá para tentar de novo.
 
 ### Botão "Refazer com as melhorias" (pedido do Julio)
 
-Na aba Revisão, depois que as melhorias saíram. Refaz **este** episódio já seguindo a biblioteca:
+Fica **ao lado** de "Transformar em melhorias" (pedido do Julio). Começa desativado e acende assim que as melhorias deste vídeo saem; se o texto das considerações muda depois disso, apaga de novo até transformar outra vez. Refaz **este** episódio já seguindo a biblioteca:
 
 1. **Roteiro:** a mesma história (título, tema, molde e elenco ficam), mas reescrita pela mesa com
    as regras ativas no prompt, junto com as considerações do Julio deste vídeo. Passa pela nota da
@@ -94,15 +94,29 @@ Na aba Revisão, depois que as melhorias saíram. Refaz **este** episódio já s
 As melhorias "precisa de programação" não mudam nada até o Claude programar; o botão avisa
 quais ainda estão pendentes ("3 melhorias entram agora; 2 esperam programação").
 
-### A biblioteca
+### A biblioteca e o histórico (página "Melhorias" no menu)
 
-- Considerações em `dados/revisoes/consideracoes/<eid>.json` (texto, salvo_em); regras em
-  `dados/revisoes/regras.json` (id, episódio de origem, área, regra, para, programacao, ativa,
-  editada_a_mao, criada_em).
-- Página "Revisões" no menu (ou em Ajustes): todas as regras, filtro por área, ligar/desligar,
-  editar; as "precisa de programação" num grupo separado.
-- Limite no prompt: até 12 regras ativas por agente, as mais recentes primeiro (o resto fica
-  guardado, aparece com aviso "fora do prompt").
+Pedido do Julio: ver no painel, historicamente, tudo o que foi salvo.
+
+- **Linha do tempo**, mais recente em cima, agrupada por dia. Cada entrada mostra de qual
+  episódio veio (link), a área, o texto da regra e o estado (ativa / desligada / precisa de
+  programação / programada).
+- **Histórico de cada melhoria** (abre ao clicar): criada (de qual vídeo e trecho das
+  considerações), editada (texto antes → depois), desligada/ligada, reforçada (outro vídeo
+  repetiu a mesma crítica), programada pelo Claude (com o PR), e **quais episódios já foram
+  feitos com ela** (o roteiro guarda `regras_julio`).
+- Filtros: área, estado, episódio de origem; busca por texto.
+- No topo, números simples: ativas, desligadas, esperando programação, vídeos refeitos.
+- Nada some: desligar ou descartar só muda o estado; o histórico fica.
+
+Arquivos:
+- Considerações: `dados/revisoes/consideracoes/<eid>.json` (texto, salvo_em, versões anteriores).
+- Regras: `dados/revisoes/regras.json` (id, episodio_origem, area, regra, para, programacao,
+  estado, editada_a_mao, criada_em, reforcos).
+- Histórico: `dados/revisoes/historico.jsonl` (uma linha por acontecimento: em, regra_id, tipo,
+  antes, depois, episodio_id, quem).
+- Limite no prompt: até 12 regras ativas por agente, as mais reforçadas e recentes primeiro (o
+  resto fica guardado e aparece com aviso "fora do prompt").
 
 ### Onde os agentes leem
 
@@ -125,7 +139,7 @@ ver a tela funcionando com conteúdo real.
 
 ## Decisões do Claude (o Julio pode corrigir)
 
-- A aba se chama "Revisão" e fica no episódio; a biblioteca fica numa página "Revisões".
+- A aba se chama "Revisão" e fica no episódio; a biblioteca e o histórico ficam na página "Melhorias" do menu.
 - Até 12 regras por agente no prompt.
 - Melhoria nova já nasce **ativa** (o Julio desliga se não servir) — é o que ele pediu: escreveu, vale.
 - Arquivo JSON, como as lições do X, em vez de tabela nova no banco.
