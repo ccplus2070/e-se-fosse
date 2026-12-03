@@ -7,14 +7,14 @@ da Dona Sônia sem entonação.
 ## Por quê
 
 O Julio é quem sabe como o vídeo deve ficar. Hoje o que ele observa se perde no chat: o próximo
-episódio repete os mesmos erros. Ele quer assistir, anotar ao lado no momento exato, e que essas
-anotações ensinem os agentes a fazer os próximos vídeos — inclusive na criação do enredo, não só
+episódio repete os mesmos erros. Ele quer assistir, escrever ao lado o que achou, e que essas
+considerações ensinem os agentes a fazer os próximos vídeos — inclusive na criação do enredo, não só
 na correção.
 
 ## Objetivos
 
-- Assistir o vídeo pronto no painel e anotar ao lado, presa ao segundo do vídeo.
-- Cada anotação vira uma **regra geral** (biblioteca de regras), que o Julio vê, edita ou desliga.
+- Assistir o vídeo pronto no painel e escrever ao lado, livremente, o que poderia ser melhor.
+- A IA tira do texto **melhorias gerais** (biblioteca de regras), que o Julio vê, edita ou desliga.
 - Os agentes consultam a biblioteca: sala de roteiristas (ideias), roteirista, mesa de revisão
   (nota e reescrita), desenhista (cenários e insertos).
 - Anotação que nenhuma instrução resolve fica marcada **"precisa de programação"** e vira tarefa
@@ -34,7 +34,7 @@ fundo animado no 2,5D; referência de voz expressiva e marcação de entonação
 
 ## Abordagens consideradas
 
-- **(A) A IA transforma cada anotação numa regra geral** — escolhida pelo Julio, junto com a
+- **(A) A IA transforma as considerações em regras gerais** — escolhida pelo Julio, junto com a
   marcação "precisa de programação" (pedaço da C).
 - (B) Anotação crua em todos os prompts: vaza detalhe do episódio e cresce sem controle.
 - (C) Lista só para o Claude resolver no código: certeiro, mas nada melhora sozinho.
@@ -43,37 +43,62 @@ fundo animado no 2,5D; referência de voz expressiva e marcação de entonação
 
 ### Tela: aba "Revisão" do episódio (só aparece quando há vídeo pronto)
 
+Decisão do Julio (03/12/2026): **nada preso ao segundo do vídeo**. Apontar momento por momento
+deixaria as lições presas àquele desenho; o que ele quer é dar a opinião geral e que ela vire
+melhoria para os outros vídeos.
+
 ```
-┌──────────┐   Considerações                    [2D | 2,5D]
-│  vídeo   │   [Anotar em 0:42]  escreva aqui…
-│  9:16    │   0:42 · desenho · Sol e lua juntos não faz sentido…   [regra ✓] [desligar]
-│  ▶ 0:42  │        Regra: "Passagem de tempo: sol se pondo e lua subindo; nunca os dois juntos."
-└──────────┘   1:05 · voz · Dona Sônia sem entonação.   ⚙ precisa de programação
+┌──────────┐   Suas considerações                 (escreva do seu jeito, quantas quiser)
+│  vídeo   │   ┌──────────────────────────────────────────────────────────────┐
+│  9:16    │   │ O fundo ficou simples demais… A voz da professora não tem…    │
+│          │   └───────────────────────────────── [Transformar em melhorias] ─┘
+└──────────┘   Melhorias para os próximos vídeos (5 tiradas deste vídeo)
+ [2D | 2,5D]    cenário · Cenários nunca têm fundo branco ou vazio…    ativa  editar desligar
+                ⚙ animação · Precisa de programação: no 2,5D, coisas do enredo ao fundo…
 ```
 
-- Seletor 2D / 2,5D quando existirem as duas versões (`short.mp4` e `short-outra.mp4`).
-- Focar o campo pausa o vídeo e guarda o segundo; "Anotar" salva. Clicar na anotação leva o vídeo
-  ao segundo dela.
-- A anotação aparece na hora; a regra chega uns segundos depois (a IA trabalha em segundo plano).
-- Editar o texto da regra, desligar, apagar a anotação.
+- Vídeo com seletor 2D / 2,5D quando existirem as duas versões (`short.mp4` e `short-outra.mp4`).
+- Um campo de texto livre por episódio, salvo sozinho enquanto o Julio escreve.
+- "Transformar em melhorias" manda o texto para a IA; as melhorias aparecem embaixo.
+  Mandar de novo depois de editar o texto refaz as melhorias **deste** episódio (as de outros
+  episódios não mudam); as que o Julio editou à mão ou desligou são mantidas.
+- Cada melhoria: editar o texto, desligar/ligar; as "precisa de programação" têm "descartar".
 
-### Anotação → regra
+### Considerações → melhorias
 
-Uma chamada à IA do estúdio (a mesma do roteiro, com a reserva de sempre) recebe a anotação, o
-segundo, a fala/cena daquele momento do roteiro e devolve:
+Uma chamada à IA do estúdio (a mesma do roteiro, com a reserva de sempre) recebe o texto do Julio,
+o resumo do roteiro do episódio e as regras que já existem (para não duplicar: se uma melhoria
+repete uma regra antiga, reforça a antiga em vez de criar outra). Devolve uma lista; cada item:
 
 - `area`: roteiro | desenho | cenario | animacao | voz | som | outro
-- `regra`: uma frase geral, sem nomes do episódio (a não ser personagem fixo do elenco quando
-  a regra é dele, ex.: "a voz da Dona Sônia…")
+- `regra`: uma frase geral, sem detalhes do episódio (a não ser personagem fixo do elenco
+  quando a regra é dele, ex.: "a voz da Dona Sônia…")
 - `para`: quais agentes leem — subconjunto de {ideias, roteirista, mesa, desenhista}
 - `programacao`: true quando instrução não resolve (animação nova, efeito, voz de referência)
 
-Se a IA falhar, a anotação fica salva sem regra e com um botão "gerar regra de novo".
+Se a IA falhar, o texto fica salvo e o botão continua lá para tentar de novo.
+
+### Botão "Refazer com as melhorias" (pedido do Julio)
+
+Na aba Revisão, depois que as melhorias saíram. Refaz **este** episódio já seguindo a biblioteca:
+
+1. **Roteiro:** a mesma história (título, tema, molde e elenco ficam), mas reescrita pela mesa com
+   as regras ativas no prompt, junto com as considerações do Julio deste vídeo. Passa pela nota da
+   mesa como sempre.
+2. **Fica pendente de revisão** — não produz sozinho (decisão de 03/12/2026). O Julio lê e aperta
+   Produzir.
+3. **Produção refaz os desenhos:** cenários especiais, insertos e cenas são redesenhados (hoje a
+   produção reaproveita o que já existe na pasta). Vozes só se o texto da fala mudou.
+4. O vídeo anterior fica guardado como "versão anterior" para comparar, até o novo ser aprovado.
+
+As melhorias "precisa de programação" não mudam nada até o Claude programar; o botão avisa
+quais ainda estão pendentes ("3 melhorias entram agora; 2 esperam programação").
 
 ### A biblioteca
 
-- Guardada em `dados/revisoes/regras.json` (uma lista; cada item com id, episódio, segundo,
-  anotação, área, regra, para, programacao, ativa, criada_em).
+- Considerações em `dados/revisoes/consideracoes/<eid>.json` (texto, salvo_em); regras em
+  `dados/revisoes/regras.json` (id, episódio de origem, área, regra, para, programacao, ativa,
+  editada_a_mao, criada_em).
 - Página "Revisões" no menu (ou em Ajustes): todas as regras, filtro por área, ligar/desligar,
   editar; as "precisa de programação" num grupo separado.
 - Limite no prompt: até 12 regras ativas por agente, as mais recentes primeiro (o resto fica
@@ -94,7 +119,7 @@ O roteiro guarda os ids das regras que estavam ativas (`regras_julio`), para com
 
 ### Primeiras regras
 
-Já entram as observações do ep. 15 como anotações desse episódio (fundo branco/vazio; inserto
+Já entram as observações do ep. 15 como considerações desse episódio (fundo branco/vazio; inserto
 mostra a ação da fala com o personagem certo; passagem de tempo; voz da Dona Sônia), para o Julio
 ver a tela funcionando com conteúdo real.
 
@@ -102,10 +127,12 @@ ver a tela funcionando com conteúdo real.
 
 - A aba se chama "Revisão" e fica no episódio; a biblioteca fica numa página "Revisões".
 - Até 12 regras por agente no prompt.
-- Regra nova já nasce **ativa** (o Julio desliga se não servir) — é o que ele pediu: anotou, vale.
+- Melhoria nova já nasce **ativa** (o Julio desliga se não servir) — é o que ele pediu: escreveu, vale.
 - Arquivo JSON, como as lições do X, em vez de tabela nova no banco.
+- "Refazer" mantém a história e reescreve; não inventa um roteiro novo do zero.
+- Refazer redesenha tudo do episódio (não só o que a regra cita): é mais simples e o PC não cobra.
 
 ## Fica para o construtor
 
 Layout fino da aba (lado a lado no computador, empilhado no celular), textos dos botões, prompt
-exato da conversão em regra, testes.
+exato da conversão em melhorias, testes.
