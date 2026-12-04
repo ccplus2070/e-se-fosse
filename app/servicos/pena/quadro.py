@@ -174,8 +174,8 @@ def _vinheta(w: int, h: int) -> np.ndarray:
     return (1 - VINHETA * np.clip((d - 0.45) / 0.55, 0, 1) ** 1.6)[..., None]
 
 
-def quadro(cena_r: dict, t: float, largura: int) -> Image.Image:
-    """O quadro final (RGB) no segundo t, com `largura` px (altura proporcional a 9:16)."""
+def quadro(cena_r: dict, t: float, largura: int, com_legenda: bool = True) -> Image.Image:
+    """O quadro final (RGB) no segundo t, com `largura` px (altura proporcional a 9:16). Sem legenda serve de capa."""
     fundo_svg, atores_svg, frente_svg, info = svg_do_quadro(cena_r, t, largura)
     k = largura / L
     fundo = traco.raster(fundo_svg, largura)
@@ -194,7 +194,7 @@ def quadro(cena_r: dict, t: float, largura: int) -> Image.Image:
     arr += rng.normal(0, GRAO, arr.shape[:2])[..., None]
     arr *= _vinheta(arr.shape[1], arr.shape[0])
     img = Image.fromarray(np.clip(arr, 0, 255).astype(np.uint8))
-    txt = legenda_no_tempo(cena_r, t)
+    txt = legenda_no_tempo(cena_r, t) if com_legenda else ""
     if txt:
         legenda.desenhar(img, txt, info["rostos"])
     return img
