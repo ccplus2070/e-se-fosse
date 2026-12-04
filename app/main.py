@@ -675,12 +675,14 @@ async def refazer_com_melhorias(eid: int) -> dict:
 
 
 @app.get("/api/melhorias")
-def ver_melhorias() -> dict:
-    from .servicos import revisoes
-    lista = revisoes.valendo()
+def ver_melhorias(modelo: str | None = None) -> dict:
+    """As instruções valendo de um modelo (sem parâmetro: E se fosse?)."""
+    from .servicos import modelos, revisoes
+    mid = modelos.validar_ou_400(modelo)
+    lista = revisoes.valendo(mid)
     conta = {e: sum(1 for r in lista if r.get("estado") == e) for e in ("ativa", "desligada", "programacao", "programada")}
-    return {"instrucoes": lista, "contagem": conta,
-            "no_prompt": {p: revisoes.ids_ativos(p) for p in revisoes.AGENTES}}
+    return {"instrucoes": lista, "contagem": conta, "modelo": mid,
+            "no_prompt": {p: revisoes.ids_ativos(p, mid) for p in revisoes.AGENTES}}
 
 
 @app.get("/api/melhorias/historico")

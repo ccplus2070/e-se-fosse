@@ -126,6 +126,21 @@ def _limpar_item(bruto: Any) -> dict[str, Any] | None:
             "programacao": bool(bruto.get("programacao")), "reforca": bruto.get("reforca")}
 
 
+def _modelo_de(regra: dict[str, Any]) -> str:
+    """Regra gravada antes dos modelos de vídeo é do E se fosse?."""
+    return regra.get("modelo") or "e-se-fosse"
+
+
+def _modelo_do_episodio(eid: int) -> str:
+    try:
+        from .. import banco
+        with banco.conectar() as con:
+            linha = con.execute("SELECT modelo FROM episodio WHERE id = ?", (int(eid),)).fetchone()
+        return (linha["modelo"] if linha else "") or "e-se-fosse"
+    except Exception:   # sem banco (testes antigos) ou sem a coluna: o padrão
+        return "e-se-fosse"
+
+
 def aplicar(eid: int, itens: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Grava as melhorias tiradas das considerações do episódio `eid`.
 
@@ -133,6 +148,7 @@ def aplicar(eid: int, itens: list[dict[str, Any]]) -> list[dict[str, Any]]:
     programação, sem edição à mão). Editadas, desligadas e excluídas ficam. Item que diz
     `reforca: <id>` de uma regra existente reforça a antiga em vez de criar outra."""
     eid = int(eid)
+    modelo = _modelo_do_episodio(eid)
     lista = regras()
     por_id = {r["id"]: r for r in lista}
     sai = [r for r in lista if r.get("episodio_origem") == eid and not r.get("editada_a_mao")
@@ -154,7 +170,7 @@ def aplicar(eid: int, itens: list[dict[str, Any]]) -> list[dict[str, Any]]:
             continue
         if not item["para"] and not item["programacao"]:
             item["para"] = ["roteirista", "mesa"]
-        regra = {"id": uuid.uuid4().hex[:10], "episodio_origem": eid, "area": item["area"],
+        regra = {"id": uuid.uuid4().hex[:10], "episodio_origem": eid, "modelo": modelo, "area": item["area"],
                  "regra": item["regra"], "para": item["para"], "programacao": item["programacao"],
                  "estado": "programacao" if item["programacao"] else "ativa",
                  "editada_a_mao": False, "criada_em": _agora(), "reforcos": [], "pr": None}
@@ -202,24 +218,25 @@ def mudar_estado(rid: str, estado: str, pr: str | None = None) -> dict[str, Any]
     return r
 
 
-def valendo() -> list[dict[str, Any]]:
-    """Tudo o que não foi excluído (ativas, desligadas e as de programação)."""
-    return [r for r in regras() if r.get("estado") != "excluida"]
+def valendo(modelo: str | None = None) -> list[dict[str, Any]]:
+    """Tudo o que não foi excluído (ativas, desligadas e as de programação); com `modelo`, só as dele."""
+    return [r for r in regras() if r.get("estado") != "excluida" and (modelo is None or _modelo_de(r) == modelo)]
 
 
-def _ativas_para(para: str) -> list[dict[str, Any]]:
-    ativas = [r for r in regras() if r.get("estado") == "ativa" and para in (r.get("para") or [])]
+def _ativas_para(para: str, modelo: str = "e-se-fosse") -> list[dict[str, Any]]:
+    ativas = [r for r in regras() if r.get("estado") == "ativa" and para in (r.get("para") or [])
+              and _modelo_de(r) == modelo]
     ativas.sort(key=lambda r: (len(r.get("reforcos") or []), r.get("criada_em") or ""), reverse=True)
     return ativas[:MAX_NO_PROMPT]
 
 
-def ids_ativos(para: str) -> list[str]:
-    return [r["id"] for r in _ativas_para(para)]
+def ids_ativos(para: str, modelo: str = "e-se-fosse") -> list[str]:
+    return [r["id"] for r in _ativas_para(para, modelo)]
 
 
-def bloco_prompt(para: str) -> str:
-    """O bloco "REVISÕES DO JULIO" para o prompt de um agente (vazio quando não há nada)."""
-    ativas = _ativas_para(para)
+def bloco_prompt(para: str, modelo: str = "e-se-fosse") -> str:
+    """O bloco "REVISÕES DO JULIO" para o prompt de um agente do `modelo` (vazio quando não há nada)."""
+    ativas = _ativas_para(para, modelo)
     if not ativas:
         return ""
     linhas = "\n".join(f"- {r['regra']}" for r in ativas)

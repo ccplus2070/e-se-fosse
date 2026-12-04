@@ -149,3 +149,49 @@ def test_cena_surpresa_branca_e_reprovada_e_nao_pede_fundo_branco():
     pedido = desenhista.Pedido("inserto", "x", __import__("pathlib").Path("x.png"), proporcao="9:16")
     chaves = {p["chave"] for p in desenhista.conferir(branca, pedido)["problemas"]}
     assert "branco" in chaves and "fundo" not in chaves
+
+
+# ------------------------------------------------------------------ por modelo (parte 1)
+def test_regra_antiga_vale_para_e_se_fosse():
+    revisoes._gravar([{"id": "velha1", "episodio_origem": 15, "area": "cenario", "regra": "Fundo cheio.",
+                       "para": ["roteirista"], "programacao": False, "estado": "ativa",
+                       "editada_a_mao": False, "criada_em": "x", "reforcos": [], "pr": None}])
+    assert "Fundo cheio." in revisoes.bloco_prompt("roteirista")
+    assert "Fundo cheio." in revisoes.bloco_prompt("roteirista", "e-se-fosse")
+    assert revisoes.bloco_prompt("roteirista", "nanquim") == ""
+    assert revisoes.ids_ativos("roteirista", "nanquim") == []
+
+
+def test_aplicar_grava_modelo_do_episodio():
+    from app import banco
+    from app.servicos import episodios
+    banco.iniciar()
+    ep, _ = episodios.criar("A galinha do prefeito", modelo="nanquim")
+    novas = revisoes.aplicar(ep["id"], [{"area": "roteiro", "regra": "Mais caretas.", "para": ["roteirista"]}])
+    assert novas[0]["modelo"] == "nanquim"
+    assert "Mais caretas." in revisoes.bloco_prompt("roteirista", "nanquim")
+    assert "Mais caretas." not in revisoes.bloco_prompt("roteirista")
+
+
+def test_valendo_filtra_por_modelo():
+    revisoes._gravar([
+        {"id": "a", "regra": "A", "estado": "ativa", "para": ["roteirista"]},
+        {"id": "b", "regra": "B", "estado": "ativa", "para": ["roteirista"], "modelo": "criando"}])
+    assert [r["id"] for r in revisoes.valendo("e-se-fosse")] == ["a"]
+    assert [r["id"] for r in revisoes.valendo("criando")] == ["b"]
+    assert len(revisoes.valendo()) == 2
+
+
+def test_melhorias_rota_filtra():
+    from fastapi.testclient import TestClient
+
+    from app import banco
+    from app.main import app
+    banco.iniciar()
+    revisoes._gravar([
+        {"id": "a", "regra": "A", "estado": "ativa", "para": ["roteirista"]},
+        {"id": "b", "regra": "B", "estado": "ativa", "para": ["roteirista"], "modelo": "nanquim"}])
+    c = TestClient(app, base_url="http://127.0.0.1:8810")
+    assert [r["id"] for r in c.get("/api/melhorias?modelo=nanquim").json()["instrucoes"]] == ["b"]
+    assert [r["id"] for r in c.get("/api/melhorias").json()["instrucoes"]] == ["a"]
+    assert c.get("/api/melhorias?modelo=xyz").status_code == 400
