@@ -48,3 +48,15 @@ def test_painel_tem_seletor_de_modelo_e_antes_de_publicar():
     assert "seletor-modelo" in js and "api('/modelos')" in js
     assert "antes-de-publicar" in js and "adp-marcar" in js
     assert "`/episodios?modelo=${MODELO}`" in js and "`/melhorias?modelo=${MODELO}`" in js
+
+
+def test_painel_tem_laboratorio_no_sistema(cliente):
+    import re
+    from pathlib import Path
+    js = (Path(__file__).resolve().parent.parent / "app" / "estatico" / "app.js").read_text("utf-8")
+    sistema = re.search(r"const MENU_V2 = \[.*?\['Sistema', \[(.*?)\]\]", js, re.S).group(1)
+    assert "['laboratorio', 'Laboratório', 'varinha']" in sistema
+    assert "async function telaLaboratorio" in js and "laboratorio: telaLaboratorio" in js
+    assert "ACOES['lab-render']" in js and "ACOES['lab-colar']" in js
+    assert "'/laboratorio/render'" in js and "<video controls" in js
+    assert cliente.get("/").status_code == 200
