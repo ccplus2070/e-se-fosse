@@ -10,6 +10,15 @@ import numpy as np
 from PIL import Image
 
 FORCA_MAX = 0.18
+RELOGIO_INI, RELOGIO_FIM = 8 * 60 + 30, 18 * 60     # o mesmo relógio que aparece na tela
+
+
+def minutos_em(t: float, duracao: float) -> float:
+    return RELOGIO_INI + (RELOGIO_FIM - RELOGIO_INI) * min(1.0, max(0.0, t / max(0.001, duracao)))
+
+
+def cor_hex(t: tuple[int, int, int, float]) -> str:
+    return "#%02x%02x%02x" % t[:3]
 # (minutos do dia, cor, força)
 PONTOS = (
     (8 * 60 + 30, (196, 220, 255), 0.14),

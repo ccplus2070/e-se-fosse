@@ -1090,8 +1090,7 @@ def render_formato(roteiro: dict, linha: list[dict], personagens: dict[str, dict
                                 0.5 + (pan - 0.5) * 0.65)
         if melhorias_ligadas:
             # vida no fundo (atrás dos atores) e a luz do céu seguindo o relógio do episódio
-            minutos_ceu = relogio_ini + (relogio_fim - relogio_ini) * min(1.0, t / max(0.001, duracao))
-            fundo = ceu.aplicar(vida.desenhar(fundo, cena, t), ceu.tom(minutos_ceu, cena.get("hora")))
+            fundo = ceu.aplicar(vida.desenhar(fundo, cena, t), ceu.tom(ceu.minutos_em(t, duracao), cena.get("hora")))
 
         no_ar = [p for p in cena.get("personagens", [])]
         if fechar_no_falante:
