@@ -1,0 +1,465 @@
+{
+ "titulo": "A sopa de coroa",
+ "semente": 11,
+ "paleta": [
+  "#7a2e3a",
+  "#d9a43a",
+  "#3f6b5a",
+  "#c9b48a",
+  "#f0e2c2"
+ ],
+ "elenco": [
+  {
+   "id": "rainha",
+   "sexo": "f",
+   "pele": "#f0c7a0",
+   "nariz": "ponta",
+   "chapeu": "coroa",
+   "cilios": true,
+   "batom": "#b8324a",
+   "cabelo": {
+    "tipo": "longo",
+    "cor": "#2e2420"
+   },
+   "cabeca": {
+    "largura": 0.95,
+    "altura": 1.05,
+    "cranio": 1.0,
+    "bochecha": 0.9,
+    "mandibula": 0.75,
+    "queixo": 0.5
+   },
+   "corpo": "baixo",
+   "roupa": {
+    "cor": "#3d4a9a",
+    "cor2": "#e0b23a",
+    "padrao": "flores",
+    "gola": "redonda",
+    "comprimento": "vestido"
+   },
+   "nome": "Rainha Vaidosa"
+  },
+  {
+   "id": "cozinheiro",
+   "pele": "#d9a074",
+   "nariz": "batata",
+   "bigode": "farto",
+   "chapeu": "touca_chef",
+   "idade": 2,
+   "cabelo": {
+    "tipo": "careca",
+    "cor": "#3b2a1e"
+   },
+   "cabeca": {
+    "largura": 1.2,
+    "altura": 1.0,
+    "cranio": 0.8,
+    "bochecha": 1.2,
+    "mandibula": 1.1,
+    "queixo": 0.7
+   },
+   "corpo": "grande",
+   "roupa": {
+    "cor": "#f1ece0",
+    "cor2": "#39405e",
+    "padrao": "liso",
+    "gola": "v",
+    "comprimento": "curto"
+   },
+   "nome": "Cozinheiro"
+  },
+  {
+   "id": "menina",
+   "sexo": "f",
+   "idade": 0,
+   "pele": "#a8714f",
+   "nariz": "bola",
+   "olhos": {
+    "tamanho": 1.3,
+    "tipo": "oval"
+   },
+   "cabelo": {
+    "tipo": "cacheado",
+    "cor": "#2b1d14"
+   },
+   "cilios": true,
+   "cabeca": {
+    "largura": 1.05,
+    "altura": 0.95,
+    "cranio": 1.1,
+    "bochecha": 1.0,
+    "mandibula": 0.8,
+    "queixo": 0.55
+   },
+   "corpo": "baixo",
+   "roupa": {
+    "cor": "#c8553d",
+    "cor2": "#2d6a8e",
+    "padrao": "bolinhas",
+    "gola": "babado",
+    "comprimento": "vestido"
+   },
+   "nome": "Menina"
+  }
+ ],
+ "planos": [
+  {
+   "fala": {
+    "quem": "narrador",
+    "texto": "Na cozinha do castelo, o cozinheiro mexia a sopa da rainha."
+   },
+   "cenario": "cozinha",
+   "luz": "interior",
+   "enquadramento": "aberto",
+   "atores": [
+    {
+     "id": "cozinheiro",
+     "x": 0.62,
+     "atos": [
+      {
+       "quando": 0,
+       "pose": "segura",
+       "expressao": "alegria"
+      },
+      {
+       "quando": 0.5,
+       "pose": "fala",
+       "expressao": "convencido"
+      }
+     ],
+     "virado": "esq"
+    },
+    {
+     "id": "menina",
+     "x": 0.28,
+     "atos": [
+      {
+       "quando": 0.55,
+       "pose": "conta_dedos",
+       "expressao": "convencido"
+      }
+     ],
+     "andar": {
+      "de": -0.1
+     }
+    }
+   ],
+   "objetos": [
+    {
+     "tipo": "concha",
+     "na_mao": "cozinheiro",
+     "entra": 0
+    }
+   ]
+  },
+  {
+   "fala": {
+    "quem": "rainha",
+    "texto": "Cozinheiro! Essa sopa é digna de uma rainha?"
+   },
+   "cenario": "cozinha",
+   "luz": "interior",
+   "enquadramento": "medio",
+   "atores": [
+    {
+     "id": "rainha",
+     "x": 0.36,
+     "atos": [
+      {
+       "quando": 0,
+       "pose": "maos_na_cintura",
+       "expressao": "convencido"
+      },
+      {
+       "quando": "@rainha",
+       "pose": "aponta",
+       "expressao": "convencido"
+      }
+     ]
+    },
+    {
+     "id": "cozinheiro",
+     "x": 0.66,
+     "atos": [
+      {
+       "quando": 0.6,
+       "pose": "encolhe",
+       "expressao": "medo"
+      }
+     ],
+     "virado": "esq"
+    }
+   ]
+  },
+  {
+   "fala": {
+    "quem": "cozinheiro",
+    "texto": "Digníssima, Majestade! Prove com esta concha dourada."
+   },
+   "cenario": "cozinha",
+   "luz": "interior",
+   "enquadramento": "medio",
+   "foco": "cozinheiro",
+   "atores": [
+    {
+     "id": "cozinheiro",
+     "x": 0.55,
+     "atos": [
+      {
+       "quando": 0,
+       "pose": "segura",
+       "expressao": "alegria"
+      },
+      {
+       "quando": "@majestade",
+       "pose": "ri",
+       "expressao": "alegria"
+      },
+      {
+       "quando": "@prove",
+       "pose": "fala",
+       "expressao": "alegria"
+      },
+      {
+       "quando": "@dourada",
+       "pose": "aponta",
+       "expressao": "convencido"
+      }
+     ],
+     "virado": "esq"
+    }
+   ],
+   "objetos": [
+    {
+     "tipo": "concha",
+     "na_mao": "cozinheiro",
+     "entra": 0
+    }
+   ]
+  },
+  {
+   "fala": {
+    "quem": "narrador",
+    "texto": "Ela se inclinou para provar, e a coroa escorregou!"
+   },
+   "cenario": "cozinha",
+   "luz": "interior",
+   "enquadramento": "reacao",
+   "foco": "rainha",
+   "atores": [
+    {
+     "id": "rainha",
+     "x": 0.5,
+     "atos": [
+      {
+       "quando": 0,
+       "pose": "parado",
+       "expressao": "convencido"
+      },
+      {
+       "quando": "@coroa",
+       "pose": "susto",
+       "expressao": "choque",
+       "som": "grito"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "fala": {
+    "quem": "narrador",
+    "texto": "Ploft! Caiu bem no meio da sopa."
+   },
+   "cenario": "cozinha",
+   "luz": "interior",
+   "enquadramento": "objeto",
+   "camera": {
+    "soco": "@ploft"
+   },
+   "atores": [],
+   "objetos": [
+    {
+     "tipo": "panela",
+     "x": 0.43,
+     "y": 0.62,
+     "entra": 0,
+     "escala": 1.1
+    },
+    {
+     "tipo": "coroa",
+     "x": 0.5,
+     "y": 0.622,
+     "entra": "@caiu",
+     "escala": 0.7
+    }
+   ]
+  },
+  {
+   "fala": {
+    "quem": "rainha",
+    "texto": "Argh! Minha coroa de ouro virou tempero!"
+   },
+   "cenario": "cozinha",
+   "luz": "interior",
+   "enquadramento": "medio",
+   "atores": [
+    {
+     "id": "rainha",
+     "x": 0.36,
+     "atos": [
+      {
+       "quando": 0,
+       "pose": "bravo",
+       "expressao": "raiva",
+       "som": "resmungo"
+      },
+      {
+       "quando": "@tempero",
+       "pose": "bate_pe",
+       "expressao": "raiva"
+      }
+     ]
+    },
+    {
+     "id": "cozinheiro",
+     "x": 0.66,
+     "atos": [
+      {
+       "quando": 0.3,
+       "pose": "encolhe",
+       "expressao": "medo"
+      }
+     ],
+     "virado": "esq"
+    }
+   ]
+  },
+  {
+   "fala": {
+    "quem": "menina",
+    "texto": "Calma! Eu pesco a coroa com a concha."
+   },
+   "cenario": "cozinha",
+   "luz": "interior",
+   "enquadramento": "close",
+   "foco": "menina",
+   "atores": [
+    {
+     "id": "menina",
+     "x": 0.5,
+     "atos": [
+      {
+       "quando": 0,
+       "pose": "segura",
+       "expressao": "convencido"
+      },
+      {
+       "quando": "@pesco",
+       "pose": "ergue",
+       "expressao": "alegria"
+      }
+     ]
+    }
+   ],
+   "objetos": [
+    {
+     "tipo": "concha",
+     "na_mao": "menina",
+     "entra": 0
+    }
+   ]
+  },
+  {
+   "fala": {
+    "quem": "narrador",
+    "texto": "No trono, a rainha pôs a coroa de volta, cheirando a cebola."
+   },
+   "cenario": "sala_trono",
+   "luz": "interior",
+   "enquadramento": "aberto",
+   "atores": [
+    {
+     "id": "menina",
+     "x": 0.2,
+     "atos": [
+      {
+       "quando": 0.5,
+       "pose": "ri",
+       "expressao": "alegria",
+       "som": "risada"
+      }
+     ]
+    },
+    {
+     "id": "rainha",
+     "x": 0.5,
+     "atos": [
+      {
+       "quando": 0,
+       "pose": "parado",
+       "expressao": "convencido"
+      },
+      {
+       "quando": "@coroa",
+       "pose": "maos_na_cintura",
+       "expressao": "convencido"
+      }
+     ]
+    },
+    {
+     "id": "cozinheiro",
+     "x": 0.8,
+     "atos": [
+      {
+       "quando": 0.35,
+       "pose": "ri",
+       "expressao": "alegria"
+      }
+     ],
+     "virado": "esq"
+    }
+   ]
+  },
+  {
+   "fala": {
+    "quem": "cozinheiro",
+    "texto": "Pelo menos agora tem sabor, Majestade!"
+   },
+   "cenario": "sala_trono",
+   "luz": "interior",
+   "enquadramento": "medio",
+   "foco": "cozinheiro",
+   "atores": [
+    {
+     "id": "rainha",
+     "x": 0.38,
+     "atos": [
+      {
+       "quando": 0.5,
+       "pose": "bravo",
+       "expressao": "raiva"
+      }
+     ]
+    },
+    {
+     "id": "cozinheiro",
+     "x": 0.64,
+     "atos": [
+      {
+       "quando": 0,
+       "pose": "parado",
+       "expressao": "alegria"
+      },
+      {
+       "quando": "@sabor",
+       "pose": "comemora",
+       "expressao": "alegria"
+      }
+     ],
+     "virado": "esq"
+    }
+   ]
+  }
+ ]
+}

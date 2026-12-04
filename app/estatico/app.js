@@ -44,7 +44,9 @@ async function api(caminho, { metodo = 'GET', corpo, tokenHumano = '', tentativa
     }
     const d = dados?.detail || dados?.erro?.mensagem;
     const dica = dados?.erro?.como_resolver ? ` ${dados.erro.como_resolver}` : '';
-    throw new Error(typeof d === 'string' ? d + dica : `Erro ${r.status}`);
+    const falha = new Error(typeof d === 'string' ? d + dica : `Erro ${r.status}`);
+    falha.detalhes = dados?.erro?.detalhes || {};   // ex.: a lista de erros de uma cena do Laboratório
+    throw falha;
   }
   return dados;
 }
@@ -329,7 +331,7 @@ const MENU_V2 = [
   ['Estúdio', [['', 'Hoje', 'casa'], ['ideias', 'Ideias', 'lampada'], ['episodios', 'Episódios', 'filme'], ['melhorias', 'Melhorias', 'varinha'], ['agenda', 'Agenda', 'calendario']]],
   ['Acervo', [['elenco', 'Elenco', 'pessoas'], ['galeria', 'Galeria', 'imagem'], ['banco', 'Banco de imagens', 'arquivo'], ['som', 'Som', 'musica']]],
   ['Canal', [['analises', 'Análises', 'pulso']]],
-  ['Sistema', [['monitor', 'Monitor', 'pulso'], ['integracao', 'Integração', 'externo'], ['ajustes', 'Ajustes', 'engrenagem']]],
+  ['Sistema', [['monitor', 'Monitor', 'pulso'], ['laboratorio', 'Laboratório', 'varinha'], ['integracao', 'Integração', 'externo'], ['ajustes', 'Ajustes', 'engrenagem']]],
 ];
 const MENU = V2 ? MENU_V2 : MENU_V1;
 
@@ -4445,6 +4447,104 @@ ACOES['x-estado'] = async (b) => {
   desenharLicoesX();
 };
 
+// =========================================================================
+// Laboratório do motor de desenho (pena): roda uma cena até ficha, folha,
+// teste de 10 s ou prévia, para olhar e corrigir antes de produzir.
+// =========================================================================
+const LAB = { lid: null, tid: null };
+const ETAPAS_LAB = [['ficha', 'Ficha'], ['folha', 'Folha'], ['teste', 'Teste 10 s'], ['previa', 'Prévia']];
+const botoesLab = (extra) => `<div class="acoes lab-botoes">${ETAPAS_LAB.map(([e, n]) =>
+  `<button class="btn p${e === 'folha' ? ' primario' : ''}" data-acao="lab-render" data-etapa="${e}" ${extra}>${n}</button>`).join('')}</div>`;
+
+async function telaLaboratorio() {
+  const { exemplos } = await api('/laboratorio/exemplos');
+  tela.innerHTML = `
+    <header class="cabeca">
+      <div><h1>Laboratório</h1><p>O motor de desenho por código. Rode uma cena até a ficha do elenco, a folha de quadros, um teste de 10 s ou a prévia inteira. O vídeo final sai pela produção, não daqui.</p></div>
+    </header>
+    <section class="secao">
+      <p class="sobre">Cenas de exemplo</p>
+      <div class="grade grade-2">${exemplos.map((x) => `
+        <div class="cartao lab-exemplo">
+          <div class="cartao-topo"><div><h2>${esc(x.titulo)}</h2><p>${x.planos} planos · ~${Math.round(x.segundos_estimados)} s</p></div></div>
+          ${botoesLab(`data-exemplo="${esc(x.id)}"`)}
+        </div>`).join('') || vazio('varinha', 'Nenhuma cena de exemplo')}</div>
+    </section>
+    <section class="secao cartao">
+      <div class="cartao-topo"><div><h2>Colar uma cena</h2><p>O JSON da cena (elenco, paleta e planos). Ela é conferida antes de entrar na fila.</p></div></div>
+      <div class="campo"><textarea id="lab-json" rows="10" spellcheck="false" aria-label="JSON da cena" placeholder='{"titulo": "…", "paleta": […], "elenco": […], "planos": […]}'></textarea></div>
+      <div class="acoes" style="justify-content:flex-start"><button class="btn p" data-acao="lab-colar">${ic('check', 'p')}Conferir o JSON</button></div>
+      ${botoesLab('data-colada="1"')}
+    </section>
+    <section class="secao" id="lab-resultado" aria-live="polite"></section>`;
+  if (LAB.lid) desenharResultadoLab(LAB.lid);
+}
+
+function lerCenaColada() {
+  const txt = ($('#lab-json')?.value || '').trim();
+  if (!txt) throw new Error('Cole o JSON da cena na caixa.');
+  try { return JSON.parse(txt); } catch (e) { throw new Error(`O JSON não abre: ${e.message}`); }
+}
+
+function listaAvisosLab(avisos) {
+  if (!avisos?.length) return `<div class="alerta" style="background:var(--verde-suave)">${ic('check')}<div>Nenhum aviso: ritmo, enquadramento e voz dentro do combinado.</div></div>`;
+  return `<div class="alerta">${ic('alerta')}<div><b>${avisos.length} aviso(s)</b><ul class="lab-avisos">${avisos.map((a) =>
+    `<li><span class="tag">plano ${a.plano}</span> <code>${esc(a.codigo)}</code> ${esc(a.texto)}</li>`).join('')}</ul></div></div>`;
+}
+
+async function desenharResultadoLab(lid) {
+  const caixa = $('#lab-resultado');
+  if (!caixa) return;
+  const r = await api(`/laboratorio/${lid}`);
+  const url = (nome) => `/api/laboratorio/${lid}/arquivo/${nome}?v=${Date.now()}`;
+  const a = r.arquivos || {};
+  caixa.innerHTML = `<div class="cartao">
+    <div class="cartao-topo"><div><h2>Resultado</h2><p>Cena ${esc(lid)}</p></div></div>
+    ${listaAvisosLab(r.avisos)}
+    ${a.teste || a.previa ? `<div class="lab-videos">${['teste', 'previa'].filter((k) => a[k]).map((k) =>
+      `<figure><figcaption>${k === 'teste' ? 'Teste 10 s' : 'Prévia'}</figcaption><video controls playsinline preload="metadata" src="${url(a[k])}"></video></figure>`).join('')}</div>` : ''}
+    ${['folha', 'ficha'].filter((k) => a[k]).map((k) =>
+      `<figure class="lab-img"><figcaption>${k === 'folha' ? 'Folha de quadros' : 'Ficha do elenco'}</figcaption><a href="${url(a[k])}" target="_blank" rel="noopener"><img src="${url(a[k])}" alt="${k === 'folha' ? 'Folha de quadros da cena' : 'Ficha do elenco da cena'}"></a></figure>`).join('')}
+  </div>`;
+}
+
+ACOES['lab-colar'] = (b) => {
+  try {
+    const c = lerCenaColada();
+    $('#lab-json').value = JSON.stringify(c, null, 1);
+    avisar(`JSON ok: ${(c.planos || []).length} plano(s). A validação completa acontece ao rodar.`, 'bom');
+  } catch (e) { avisar(e.message, 'erro'); }
+};
+
+ACOES['lab-render'] = async (b) => {
+  const caixa = $('#lab-resultado');
+  const corpo = { etapa: b.dataset.etapa };
+  try {
+    if (b.dataset.exemplo) corpo.exemplo = b.dataset.exemplo;
+    else corpo.cena = lerCenaColada();
+  } catch (e) { avisar(e.message, 'erro'); return; }
+  await ocupado(b, async () => {
+    let r;
+    try {
+      r = await api('/laboratorio/render', { metodo: 'POST', corpo });
+    } catch (e) {
+      const erros = e.detalhes?.erros || [];
+      caixa.innerHTML = alerta('erro', 'alerta', `<b>${esc(e.message)}</b>${erros.length ? `<ul class="lab-avisos">${erros.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}`);
+      return;
+    }
+    LAB.lid = r.lid; LAB.tid = r.trabalho.id;
+    let t = r.trabalho;
+    while (['na_fila', 'rodando'].includes(t.estado) && caixa.isConnected) {
+      caixa.innerHTML = cartaoTrabalho(t, { comLink: false });
+      await new Promise((res) => setTimeout(res, 2000));
+      t = await api(`/trabalhos/${t.id}`);
+    }
+    if (!caixa.isConnected) return;
+    if (t.estado !== 'pronto') { caixa.innerHTML = cartaoTrabalho(t, { comLink: false }); return; }
+    await desenharResultadoLab(r.lid);
+  }, 'na fila…');
+};
+
 const ROTAS = {
   '': V2 ? telaHojeV2 : telaInicio, ideias: telaIdeias, episodios: telaEpisodios, agenda: telaAgenda,
   // integração: contas conectadas e o manual do Grok (/grok)
@@ -4452,6 +4552,7 @@ const ROTAS = {
   // portal de análises: módulo à parte, carregado na hora (sem cache velho)
   analises: async () => (await import(`./analises.js?v=${Date.now()}`)).telaAnalises({ api, esc, ic, alerta, vazio, avisar, tela, quando, modelo: MODELO, modelos: MODELOS.lista }),
   melhorias: telaMelhorias, galeria: telaGaleria, banco: telaBanco, elenco: telaElenco, som: telaSom, monitor: telaMonitor, ajustes: telaAjustes,
+  laboratorio: telaLaboratorio,
 };
 
 async function navegar() {

@@ -1,0 +1,267 @@
+{
+ "titulo": "O que vai virar? Uma águia",
+ "semente": 21,
+ "paleta": [
+  "#2f6f86",
+  "#e2733a",
+  "#7aa95c",
+  "#d8cfb8",
+  "#f3ead2"
+ ],
+ "elenco": [
+  {
+   "id": "cientista",
+   "nome": "Doutora Lia",
+   "sexo": "f",
+   "idade": 2,
+   "pele": "#e2b48c",
+   "nariz": "gancho",
+   "cilios": true,
+   "batom": "#a8443a",
+   "olhos": {
+    "tamanho": 1.1,
+    "tipo": "oval"
+   },
+   "cabelo": {
+    "tipo": "coque",
+    "cor": "#8a3b22"
+   },
+   "cabeca": {
+    "largura": 0.9,
+    "altura": 1.15,
+    "cranio": 1.1,
+    "bochecha": 0.85,
+    "mandibula": 0.7,
+    "queixo": 0.5
+   },
+   "corpo": "magro",
+   "roupa": {
+    "cor": "#f4f1ea",
+    "cor2": "#2f6f86",
+    "padrao": "liso",
+    "gola": "v",
+    "comprimento": "vestido"
+   }
+  }
+ ],
+ "planos": [
+  {
+   "fala": {
+    "quem": "narrador",
+    "texto": "No laboratório, a doutora Lia teve uma ideia maluca: montar um bicho, peça por peça."
+   },
+   "cenario": "laboratorio_branco",
+   "luz": "interior",
+   "enquadramento": "aberto",
+   "atores": [
+    {
+     "id": "cientista",
+     "x": 0.5,
+     "atos": [
+      {
+       "quando": 0,
+       "pose": "parado",
+       "expressao": "neutro"
+      },
+      {
+       "quando": "@lia",
+       "pose": "maos_na_cintura",
+       "expressao": "convencido"
+      },
+      {
+       "quando": "@ideia",
+       "pose": "conta_dedos",
+       "expressao": "convencido"
+      },
+      {
+       "quando": "@peca#2",
+       "pose": "aponta",
+       "expressao": "alegria"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "fala": {
+    "quem": "cientista",
+    "texto": "Primeiro, uma pena bem leve, para flutuar."
+   },
+   "cenario": "laboratorio_branco",
+   "luz": "interior",
+   "enquadramento": "medio",
+   "foco": "cientista",
+   "atores": [
+    {
+     "id": "cientista",
+     "x": 0.45,
+     "atos": [
+      {
+       "quando": 0,
+       "pose": "segura",
+       "expressao": "alegria"
+      },
+      {
+       "quando": "@flutuar",
+       "pose": "ergue",
+       "expressao": "alegria"
+      }
+     ]
+    }
+   ],
+   "objetos": [
+    {
+     "tipo": "pena",
+     "na_mao": "cientista",
+     "entra": "@pena"
+    }
+   ]
+  },
+  {
+   "fala": {
+    "quem": "narrador",
+    "texto": "Depois, uma asa enorme, forte e cheia de penas."
+   },
+   "cenario": "laboratorio_branco",
+   "luz": "interior",
+   "enquadramento": "objeto",
+   "atores": [],
+   "objetos": [
+    {
+     "tipo": "asa",
+     "x": 0.4,
+     "y": 0.56,
+     "entra": "@asa",
+     "escala": 1.1
+    }
+   ]
+  },
+  {
+   "fala": {
+    "quem": "cientista",
+    "texto": "E uma lupa, para enxergar lá de cima, bem longe!"
+   },
+   "cenario": "laboratorio_branco",
+   "luz": "interior",
+   "enquadramento": "close",
+   "foco": "cientista",
+   "atores": [
+    {
+     "id": "cientista",
+     "x": 0.5,
+     "atos": [
+      {
+       "quando": 0,
+       "pose": "segura",
+       "expressao": "convencido"
+      },
+      {
+       "quando": "@longe",
+       "pose": "aponta",
+       "expressao": "alegria"
+      }
+     ]
+    }
+   ],
+   "objetos": [
+    {
+     "tipo": "lupa",
+     "na_mao": "cientista",
+     "entra": "@lupa"
+    }
+   ]
+  },
+  {
+   "fala": {
+    "quem": "narrador",
+    "texto": "Junta tudo, mexe, sacode, e espera um pouquinho..."
+   },
+   "cenario": "laboratorio_branco",
+   "luz": "interior",
+   "enquadramento": "medio",
+   "atores": [],
+   "camera": {
+    "soco": "@sacode"
+   },
+   "objetos": [
+    {
+     "tipo": "pena",
+     "x": 0.36,
+     "y": 0.55,
+     "entra": "@junta"
+    },
+    {
+     "tipo": "asa",
+     "x": 0.5,
+     "y": 0.52,
+     "entra": "@mexe",
+     "escala": 0.9
+    },
+    {
+     "tipo": "lupa",
+     "x": 0.64,
+     "y": 0.55,
+     "entra": "@sacode"
+    }
+   ]
+  },
+  {
+   "fala": {
+    "quem": "cientista",
+    "texto": "Incrível... criamos uma ÁGUIA!"
+   },
+   "cenario": "laboratorio_branco",
+   "luz": "interior",
+   "enquadramento": "reacao",
+   "foco": "cientista",
+   "atores": [
+    {
+     "id": "cientista",
+     "x": 0.5,
+     "atos": [
+      {
+       "quando": 0,
+       "pose": "susto",
+       "expressao": "choque"
+      },
+      {
+       "quando": "@aguia",
+       "pose": "comemora",
+       "expressao": "alegria",
+       "som": "risada"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "fala": {
+    "quem": "narrador",
+    "texto": "E ela saiu voando pela janela, de óculos e tudo."
+   },
+   "cenario": "laboratorio_branco",
+   "luz": "interior",
+   "enquadramento": "objeto",
+   "camera": {
+    "soco": "@voando"
+   },
+   "atores": [],
+   "objetos": [
+    {
+     "tipo": "aguia",
+     "x": 0.5,
+     "y": 0.42,
+     "entra": 0.05,
+     "escala": 1.0
+    },
+    {
+     "tipo": "pena",
+     "x": 0.58,
+     "y": 0.5,
+     "entra": "@janela",
+     "escala": 0.5
+    }
+   ]
+  }
+ ]
+}

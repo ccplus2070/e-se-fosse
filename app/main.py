@@ -764,6 +764,44 @@ async def chamar_desenhista(eid: int, p: PedidoDesenho) -> dict:
     return trabalhos.pedir_desenhista(eid, p.rascunho, p.refazer).como_dict()
 
 
+class PedidoLaboratorio(BaseModel):
+    cena: dict | None = None
+    exemplo: str | None = None
+    etapa: str = "folha"
+
+
+@app.get("/api/laboratorio/exemplos")
+def laboratorio_exemplos() -> dict:
+    """NOVO. Cenas de exemplo do motor de desenho (pena) para rodar no Laboratório."""
+    from .servicos.pena import laboratorio
+    return {"exemplos": laboratorio.exemplos()}
+
+
+@app.post("/api/laboratorio/render")
+def laboratorio_render(p: PedidoLaboratorio) -> dict:
+    """NOVO. Põe na fila uma cena (colada ou de exemplo) até ficha, folha, teste de 10 s ou prévia.
+    Valida antes: cena com erro volta 400 com a lista em detalhes.erros. Não faz o vídeo final."""
+    from .servicos.pena import laboratorio
+    t = laboratorio.pedir(p.cena, p.exemplo, p.etapa)
+    return {"lid": t.parametros["lid"], "trabalho": t.como_dict()}
+
+
+@app.get("/api/laboratorio/{lid}")
+def laboratorio_resultado(lid: str) -> dict:
+    """NOVO. Arquivos prontos e avisos de uma cena do Laboratório."""
+    from .servicos.pena import laboratorio
+    return laboratorio.resultado(lid)
+
+
+@app.get("/api/laboratorio/{lid}/arquivo/{nome}")
+def laboratorio_arquivo(lid: str, nome: str):
+    """NOVO. Ficha, folha (png), teste ou prévia (mp4) de uma cena do Laboratório."""
+    from .servicos.pena import laboratorio
+    alvo = laboratorio.arquivo(lid, nome)
+    tipo = "video/mp4" if alvo.suffix == ".mp4" else "image/png"
+    return FileResponse(alvo, media_type=tipo, headers={"Cache-Control": "no-store"})
+
+
 @app.get("/api/episodios/{eid}/desenhos")
 def ver_desenhos(eid: int) -> dict:
     """NOVO. O laudo do Desenhista: o que passou, o que reprovou e o que

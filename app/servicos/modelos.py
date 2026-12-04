@@ -28,7 +28,7 @@ MODELOS: dict[str, dict[str, Any]] = {
         "promessa": "",
     },
     "nanquim": {
-        "id": "nanquim", "nome": "Histórias em nanquim", "icone": "lapis", "estilo": "caricatura por código",
+        "id": "nanquim", "nome": "Causos Tortos", "icone": "lapis", "estilo": "caricatura por código",
         "estado": EM_CONSTRUCAO, "nome_videos": "Histórias", "chega_na_parte": 3,
         "menu_estudio": [["", "Hoje", "casa"], ["ideias", "Ideias de história", "lampada"],
                          ["episodios", "Histórias", "filme"], ["melhorias", "Melhorias", "varinha"],
@@ -38,7 +38,7 @@ MODELOS: dict[str, dict[str, Any]] = {
                     "motor em Python: personagens que mudam de pose e expressão no tempo da fala.",
     },
     "criando": {
-        "id": "criando", "nome": "O que estamos criando?", "icone": "varinha", "estilo": "montagem peça a peça",
+        "id": "criando", "nome": "O Que Vai Virar?", "icone": "varinha", "estilo": "montagem peça a peça",
         "estado": EM_CONSTRUCAO, "nome_videos": "Vídeos", "chega_na_parte": 4,
         "menu_estudio": [["", "Hoje", "casa"], ["ideias", "Ideias do que criar", "lampada"],
                          ["episodios", "Vídeos", "filme"], ["melhorias", "Melhorias", "varinha"],

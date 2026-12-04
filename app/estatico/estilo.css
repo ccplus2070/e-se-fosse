@@ -867,3 +867,15 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
 .adp-item.mao:hover { background: var(--marca-suave); }
 .adp-caixa { width: 20px; height: 20px; border-radius: 5px; border: 2px solid var(--amarela-tinta); display: grid; place-items: center; flex: none; font-weight: 700; color: var(--verde); }
 .adp-item.marcado .adp-caixa { border-color: var(--verde); background: var(--verde-suave); }
+
+/* Laboratório do motor de desenho */
+.lab-botoes { justify-content: flex-start; flex-wrap: wrap; margin-top: 8px; }
+.lab-exemplo h2 { font-size: 17px; }
+#lab-json { width: 100%; font-family: ui-monospace, Consolas, monospace; font-size: 12.5px; resize: vertical; }
+.lab-avisos { margin: 6px 0 0; padding-left: 18px; }
+.lab-avisos li { margin: 3px 0; }
+.lab-videos { display: flex; gap: 16px; flex-wrap: wrap; margin-bottom: 14px; }
+.lab-videos video { max-height: 520px; max-width: 100%; border-radius: var(--raio-p); background: #000; }
+.lab-img { margin: 0 0 14px; }
+.lab-img img { max-width: 100%; border-radius: var(--raio-p); border: 1px solid var(--borda); display: block; }
+.lab-videos figcaption, .lab-img figcaption { font-size: 12.5px; color: var(--texto-2, inherit); margin-bottom: 6px; }
