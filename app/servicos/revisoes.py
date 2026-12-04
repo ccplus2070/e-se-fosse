@@ -304,7 +304,7 @@ async def transformar(eid: int) -> list[dict[str, Any]]:
 def da_vez(eid: int) -> dict[str, Any]:
     """O que a aba Revisão do episódio mostra: considerações, instruções agrupadas e se pode refazer."""
     c = ler_consideracoes(eid)
-    lista = valendo()
+    lista = valendo(_modelo_do_episodio(eid))
     pode_refazer = bool(c.get("transformado_em")) and c.get("texto_transformado") == c["texto"]
     return {"consideracoes": c, "instrucoes": lista, "pode_refazer": pode_refazer,
             "novas_deste": sum(1 for r in lista if r.get("episodio_origem") == int(eid)),

@@ -840,3 +840,30 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
 @media (max-width: 640px) { .mel-busca { margin-left: 0; flex: 1; } }
 .mel-edita textarea { width: 100%; font: inherit; font-size: 14px; padding: 8px; border: 1px solid var(--marca); border-radius: 8px; background: var(--superficie); color: var(--texto); }
 .mel-edita .acoes { justify-content: flex-end; margin: 6px 0; }
+
+/* Modelos de vídeo: seletor no topo da barra lateral */
+.seletor-modelo { margin: 0 0 10px; }
+.modelo-atual { width: 100%; display: flex; align-items: center; gap: 10px; padding: 8px 10px; border: 1px solid var(--borda); border-radius: 10px; background: transparent; color: inherit; cursor: pointer; text-align: left; }
+.modelo-atual:hover { background: var(--marca-suave); }
+.modelo-bol { width: 30px; height: 30px; border-radius: 8px; display: grid; place-items: center; background: var(--marca-suave); flex: none; }
+.modelo-bol.p { width: 22px; height: 22px; border-radius: 6px; }
+.modelo-txt { display: flex; flex-direction: column; min-width: 0; }
+.modelo-txt b { font-size: 13px; }
+.modelo-txt small, .modelo-op small, .modelo-nota { font-size: 11px; color: var(--texto-2); }
+.modelo-seta { margin-left: auto; color: var(--texto-2); }
+.modelo-lista { border: 1px solid var(--borda); border-radius: 10px; padding: 4px; margin-top: 4px; }
+.modelo-op { width: 100%; display: flex; align-items: center; gap: 8px; padding: 6px 8px; border: 0; border-radius: 8px; background: transparent; color: inherit; cursor: pointer; font-size: 12px; text-align: left; }
+.modelo-op small { margin-left: auto; }
+.modelo-op.on, .modelo-op:hover { background: var(--marca-suave); font-weight: 600; }
+.modelo-nota { margin: 6px 4px 0; }
+.modelo-tag { gap: 4px; }
+
+/* Antes de publicar */
+.adp-grupos { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px 18px; }
+.adp-item { display: flex; gap: 10px; align-items: flex-start; padding: 7px 0; font-size: 13px; width: 100%; text-align: left; background: transparent; border: 0; color: inherit; }
+.adp-item b { display: block; font-weight: 600; }
+.adp-item small { display: block; font-size: 12px; color: var(--texto-2); }
+.adp-item.mao { cursor: pointer; border-radius: 8px; }
+.adp-item.mao:hover { background: var(--marca-suave); }
+.adp-caixa { width: 20px; height: 20px; border-radius: 5px; border: 2px solid var(--amarela-tinta); display: grid; place-items: center; flex: none; font-weight: 700; color: var(--verde); }
+.adp-item.marcado .adp-caixa { border-color: var(--verde); background: var(--verde-suave); }

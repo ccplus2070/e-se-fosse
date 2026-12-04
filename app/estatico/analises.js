@@ -100,6 +100,18 @@ async function telaTiktok(ctx) {
   await secaoTiktokNumeros(ctx);
 }
 
+// filtro por modelo de vídeo: começa no modelo escolhido na barra lateral; "todos" mostra o canal inteiro
+let FILTRO_MODELO = null;
+function chipsModelo(ctx) {
+  const lista = ctx.modelos || [];
+  if (lista.length < 2) return '';
+  const atual = FILTRO_MODELO || ctx.modelo || 'todos';
+  return `<div class="acoes secao" style="justify-content:flex-start;flex-wrap:wrap;gap:6px;margin-bottom:12px">
+    ${[['todos', 'Todos os modelos'], ...lista.map((m) => [m.id, m.nome])].map(([id, nome]) =>
+      `<button class="btn p ${atual === id ? 'primario' : 'fantasma'}" data-an="modelo" data-m="${ctx.esc(id)}">${ctx.esc(nome)}</button>`).join('')}
+  </div>`;
+}
+
 export async function telaAnalises(ctx) {
   const { api, esc, ic, alerta, vazio, tela } = ctx;
   if (ABA === 'tiktok') return telaTiktok(ctx);
@@ -108,8 +120,11 @@ export async function telaAnalises(ctx) {
   const [a, eps, pub] = await Promise.all([api('/analises'), api('/episodios').catch(() => []),
     api('/publico/pedidos').catch(() => null)]);
   const c = a.canal;
-  const vids = a.videos;
-  const recentes = eps.filter((e) => e.status !== 'rascunho').slice(0, 8);
+  const filtro = FILTRO_MODELO || ctx.modelo || 'todos';
+  const modeloDe = Object.fromEntries(eps.map((e) => [e.id, e.modelo || 'e-se-fosse']));
+  const doFiltro = (id) => filtro === 'todos' || (modeloDe[id] || 'e-se-fosse') === filtro;
+  const vids = a.videos.filter((v) => doFiltro(v.episodio_id));
+  const recentes = eps.filter((e) => e.status !== 'rascunho' && doFiltro(e.id)).slice(0, 8);
 
   tela.innerHTML = `
     <header class="cabeca" style="min-height:${ALTURA_CABECA}">
@@ -117,6 +132,7 @@ export async function telaAnalises(ctx) {
       <div class="acoes"><button class="btn primario" data-an="sincronizar">${ic('girar', 'p')}Coletar do YouTube</button></div>
     </header>
     ${htmlAbas(ic)}
+    ${chipsModelo(ctx)}
     <div id="an-aviso"></div>
 
     <section class="grade grade-4">
@@ -233,6 +249,7 @@ export async function telaAnalises(ctx) {
     if (!el) return;
     const id = Number(el.dataset.id);
     try {
+      if (el.dataset.an === 'modelo') { FILTRO_MODELO = el.dataset.m; return telaAnalises(ctx); }
       if (el.dataset.an === 'sincronizar') await sincronizar(ctx, el);
       else if (el.dataset.an === 'numeros') abrirForm(ctx, id, formNumeros(ctx, vids.find((v) => v.episodio_id === id)));
       else if (el.dataset.an === 'ficha') abrirForm(ctx, id, await formFicha(ctx, id, a.variaveis));
