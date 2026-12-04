@@ -778,9 +778,10 @@ def laboratorio_exemplos() -> dict:
 
 
 @app.post("/api/laboratorio/render")
-def laboratorio_render(p: PedidoLaboratorio) -> dict:
+async def laboratorio_render(p: PedidoLaboratorio) -> dict:
     """NOVO. Põe na fila uma cena (colada ou de exemplo) até ficha, folha, teste de 10 s ou prévia.
-    Valida antes: cena com erro volta 400 com a lista em detalhes.erros. Não faz o vídeo final."""
+    Valida antes: cena com erro volta 400 com a lista em detalhes.erros. Não faz o vídeo final.
+    async: a fila precisa do loop do servidor para começar o trabalho."""
     from .servicos.pena import laboratorio
     t = laboratorio.pedir(p.cena, p.exemplo, p.etapa)
     return {"lid": t.parametros["lid"], "trabalho": t.como_dict()}
