@@ -140,3 +140,17 @@ def test_paralelo_limita_processos(monkeypatch, tmp_path):
     r = json.loads((tmp_path / "cena_resolvida.json").read_text(encoding="utf-8"))
     render.video(r, tmp_path / "audio.wav", tmp_path / "v.mp4", 270, ate_s=0.5)
     assert 1 <= visto["n"] <= 4
+
+
+def test_silencio_do_fim_da_fala_nao_alonga_o_plano(tmp_path, monkeypatch):
+    async def falar(texto, perfil, destino):
+        destino.parent.mkdir(parents=True, exist_ok=True)
+        subprocess.run([montagem.ffmpeg(), "-y", "-loglevel", "error", "-f", "lavfi", "-i",
+                        "sine=frequency=330:duration=1.5", str(destino)], check=True)
+        return [(0.05, 0.3, "A"), (0.32, 0.6, "rainha")]          # a voz acaba em 0,6 s; o resto é rabo
+
+    monkeypatch.setattr(tempos, "falar_com_tempos", falar)
+    c = _cena(1)
+    c["planos"][0]["fala"]["texto"] = "A rainha"
+    r = asyncio.run(render.preparar(c, tmp_path))["cena_r"]
+    assert r["planos"][0]["fala_dur"] == pytest.approx(0.6 + render.RABO_S, abs=0.01)

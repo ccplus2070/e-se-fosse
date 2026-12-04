@@ -24,6 +24,7 @@ ETAPAS = ("ficha", "folha", "teste", "previa", "final")
 FPS = 30
 TESTE_S = 10.0
 BLOCO = 60
+RABO_S = 0.15            # depois da última palavra: o Edge deixa ~0,8 s de silêncio que só alongaria o plano
 MAX_PROCESSOS = 4
 LARGURA = {"teste": 720, "previa": 720, "final": 1080}
 VERMELHO = (200, 40, 36)
@@ -47,7 +48,10 @@ async def _fala(texto: str, ficha: dict, pasta: Path) -> tuple[Path, list, float
     wav = mp3.with_suffix(".wav")
     if not wav.exists():
         montagem.mp3_para_wav(mp3, wav)
-    return mp3, marcas, montagem.duracao_wav(wav)
+    dur = montagem.duracao_wav(wav)
+    if marcas:
+        dur = min(dur, marcas[-1][1] + RABO_S)
+    return mp3, marcas, dur
 
 
 async def preparar(cena: dict, pasta: Path) -> dict:

@@ -116,15 +116,34 @@ def _panela() -> str:
             + f'<ellipse cx="0" cy="-20" rx="50" ry="8" fill="#c8a24a" stroke="{TINTA}" stroke-width="3"/>')
 
 
+def _aguia() -> str:
+    # de frente, asas abertas e tortas: cabeça branca, bico amarelo de gancho, olhar bravo
+    asa_e = traco.luz_diagonal([(-30, -20), (-80, -70), (-140, -90), (-175, -70), (-160, -50), (-185, -35), (-160, -22),
+                                (-178, -5), (-140, 0), (-150, 14), (-100, 10), (-40, 20)], "#6b4426", contorno=4.0)
+    asa_d = f'<g transform="scale(-1,1)">{asa_e}</g>'
+    penas = "".join(traco.linha_fina([(-60 - k * 25, -40 + k * 4), (-80 - k * 25, 6)], 2.4) for k in range(4))
+    penas += f'<g transform="scale(-1,1)">{penas}</g>'
+    corpo = traco.luz_diagonal([(-34, -30), (0, -44), (34, -30), (40, 30), (20, 70), (-20, 70), (-40, 30)],
+                               "#7a4e2c", contorno=4.0)
+    rabo = traco.luz_diagonal([(-22, 62), (22, 62), (34, 100), (0, 92), (-34, 100)], "#efe8da", contorno=3.4)
+    cabeca = traco.luz_diagonal(_elipse(0, -60, 26, 24, 12), "#f3eee2", contorno=3.8)
+    bico = traco.forma([(-10, -56), (10, -56), (8, -40), (0, -30), (-4, -40)], "#e8b23a", contorno=2.6)
+    olhos = "".join(f'<circle cx="{x}" cy="-66" r="4" fill="{TINTA}"/>' for x in (-10, 10))
+    sobr = traco.pena([(-20, -76), (-4, -70)], 4) + traco.pena([(20, -76), (4, -70)], 4)
+    pes = "".join(traco.pena([(x, 70), (x, 84)], 4.5, "#e8b23a") + traco.pena([(x - 8, 88), (x, 84), (x + 8, 88)], 3.5, "#e8b23a")
+                  for x in (-12, 12))
+    return asa_e + asa_d + penas + rabo + pes + corpo + cabeca + bico + olhos + sobr
+
+
 CATALOGO: dict[str, Callable[[], str]] = {
     "galinha": _galinha, "ovo": _ovo, "coroa": _coroa, "saco": _saco, "carta": _carta, "xicara": _xicara,
     "vassoura": _vassoura, "livro": _livro, "peca_engrenagem": _engrenagem, "asa": _asa, "pena": _pena,
-    "lupa": _lupa, "concha": _concha, "panela": _panela,
+    "lupa": _lupa, "concha": _concha, "panela": _panela, "aguia": _aguia,
 }
 PEGA: dict[str, Ponto] = {
     "galinha": (-30, -45), "ovo": (0, 0), "coroa": (0, 20), "saco": (0, -52), "carta": (-30, 10), "xicara": (34, 0),
     "vassoura": (0, -40), "livro": (-30, 0), "peca_engrenagem": (0, 0), "asa": (0, 0), "pena": (0, 40),
-    "lupa": (0, 45), "concha": (0, -55), "panela": (-66, -14),
+    "lupa": (0, 45), "concha": (0, -55), "panela": (-66, -14), "aguia": (0, 0),
 }
 GIRA = {"vassoura", "lupa", "concha", "pena"}
 ESCALA_NA_MAO = {"galinha": 0.72, "saco": 0.8, "panela": 0.8}

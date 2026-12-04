@@ -100,7 +100,7 @@ def _do_banco(linha: dict[str, Any]) -> Trabalho:
 
 # Trabalhos que seguram a trava de trabalho pesado (a placa de vídeo). Só eles
 # esperam a sobra de um trabalho cancelado; os outros seguem direto.
-TIPOS_PESADOS = {"producao", "desenhista"}
+TIPOS_PESADOS = {"producao", "desenhista", "laboratorio"}
 
 
 class Fila:
