@@ -110,8 +110,15 @@ def _molde(r: dict[str, Any]) -> tuple:
     return tuple(str(m.get(k, "")) for k in ("estrutura", "abertura", "final"))
 
 
+_COMUNS = {"e", "se", "o", "a", "os", "as", "um", "uma", "de", "do", "da", "dos", "das", "no", "na", "nos",
+           "nas", "em", "que", "por", "pra", "para", "com", "ele", "ela", "seu", "sua", "como"}
+
+
 def _tres_palavras(titulo: str) -> tuple:
-    return tuple(str(titulo or "").casefold().replace("?", "").replace("!", "").split()[:3])
+    """As 3 primeiras palavras que dizem algo ("E se o recreio…" → recreio, …): títulos do canal começam
+    quase todos com "E se o/a", e isso sozinho não é repetição."""
+    limpo = "".join(ch if ch.isalnum() or ch.isspace() else " " for ch in str(titulo or "").casefold())
+    return tuple(p for p in limpo.split() if p not in _COMUNS)[:3]
 
 
 def _cenarios_e_elenco(r: dict[str, Any], ep: dict[str, Any]) -> tuple[frozenset, frozenset]:
@@ -157,12 +164,13 @@ def _conferir_auto(ep: dict[str, Any]) -> dict[str, dict[str, Any]]:
     repetido = next((a for a in anteriores if any(_molde(r)) and _molde(a["_roteiro"]) == _molde(r)), None)
     parecido = next((a for a in anteriores if _tres_palavras(titulo)
                      and _tres_palavras(a["_roteiro"].get("titulo") or a["titulo"]) == _tres_palavras(titulo)), None)
+    # variação é palpite do estúdio: avisa e o Julio decide (marca se, olhando, está diferente)
     if repetido:
-        saida["nao_repetido"] = _item("nao_repetido", "problema",
-                                      f"mesma estrutura, abertura e final do episódio #{repetido['id']}")
+        saida["nao_repetido"] = _item("nao_repetido", "mao", f"atenção: mesma estrutura, abertura e final do "
+                                      f"episódio #{repetido['id']}. Marque só se estiver diferente de verdade")
     elif parecido:
-        saida["nao_repetido"] = _item("nao_repetido", "problema",
-                                      f"título começa igual ao do episódio #{parecido['id']}")
+        saida["nao_repetido"] = _item("nao_repetido", "mao", f"atenção: título começa igual ao do episódio "
+                                      f"#{parecido['id']}. Marque só se a história for outra")
     else:
         saida["nao_repetido"] = _item("nao_repetido", "ok", "molde e título diferentes dos 3 últimos")
 
@@ -170,8 +178,9 @@ def _conferir_auto(ep: dict[str, Any]) -> dict[str, dict[str, Any]]:
         cen, el = _cenarios_e_elenco(r, ep)
         cen_a, el_a = _cenarios_e_elenco(anteriores[0]["_roteiro"], anteriores[0])
         igual = (cen and cen == cen_a) and (el and el == el_a)
-        saida["cenas_mudam"] = (_item("cenas_mudam", "problema",
-                                      f"mesmos cenários e mesmo elenco do episódio #{anteriores[0]['id']}")
+        saida["cenas_mudam"] = (_item("cenas_mudam", "mao",
+                                      f"atenção: mesmos cenários e mesmo elenco do episódio #{anteriores[0]['id']}. "
+                                      "Marque só se as cenas mudaram")
                                 if igual else _item("cenas_mudam", "ok", "cenários ou elenco mudaram"))
     else:
         saida["cenas_mudam"] = _item("cenas_mudam", "ok", "primeiro vídeo deste modelo")

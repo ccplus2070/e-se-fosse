@@ -75,6 +75,15 @@ def _ganchos_e_se_fosse() -> dict[str, Callable]:
             "produzir": producao.produzir_episodio}
 
 
+def exigir_pronto(mid: str | None) -> str:
+    """Recusa (409) trabalho de um modelo em construção; devolve o id válido."""
+    m = ler(validar(mid))
+    if m["estado"] != PRONTO:
+        raise ErroEstudio(409, "MODELO_EM_CONSTRUCAO", f"O modelo '{m['nome']}' ainda está em construção.",
+                          f"Ele chega na parte {m['chega_na_parte']} do plano.")
+    return m["id"]
+
+
 def gancho(mid: str, nome: str) -> Callable:
     """A função do modelo para `nome` (ideias | escrever_roteiro | produzir)."""
     m = ler(mid)

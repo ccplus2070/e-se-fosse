@@ -90,3 +90,10 @@ def test_gancho_e_se_fosse_aponta_para_o_atual():
     from app.servicos import producao
     assert modelos.gancho("e-se-fosse", "produzir") is producao.produzir_episodio
     assert modelos.gancho("e-se-fosse", "escrever_roteiro") is episodios.escrever_roteiro
+
+
+def test_produzir_episodio_de_modelo_em_construcao_409():
+    banco.iniciar()
+    ep, _ = episodios.criar("A galinha do prefeito", modelo="nanquim")
+    r = _cliente().post(f"/api/episodios/{ep['id']}/produzir", json={"rascunho": False})
+    assert r.status_code == 409 and r.json()["erro"]["codigo"] == "MODELO_EM_CONSTRUCAO"

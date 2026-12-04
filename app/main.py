@@ -528,7 +528,9 @@ class PedidoProducao(BaseModel):
 @app.post("/api/episodios/{eid}/produzir")
 async def produzir_episodio(eid: int, p: PedidoProducao) -> dict:
     """Põe o episódio na fila e devolve o trabalho para acompanhar."""
-    from .servicos import trabalhos
+    from .servicos import modelos, trabalhos
+    ep = _episodio_ou_404(eid)
+    modelos.exigir_pronto(ep.get("modelo"))   # modelo em construção: 409 antes de tudo
     await trabalhos.conferir_licencas(eid)          # sem rascunho: toda produção é a final (1080p)
     t, ja = trabalhos.pedir_producao(eid, False, p.longo, p.estilo)
     return {"ja_na_fila": True, **t.como_dict()} if ja else t.como_dict()

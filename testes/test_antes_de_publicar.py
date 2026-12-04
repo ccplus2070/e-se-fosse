@@ -66,13 +66,21 @@ def test_mesmo_molde_que_episodio_anterior_e_problema():
     _ep("E se chovesse pipoca?", molde={"estrutura": "x", "abertura": "y", "final": "z"})
     eid = _ep("E se a escola flutuasse?", molde={"estrutura": "x", "abertura": "y", "final": "z"})
     it = _estado(eid, "nao_repetido")
-    assert it["estado"] == "problema" and "estrutura" in it["motivo"]
+    assert it["estado"] == "mao" and it["marcado"] is False and "estrutura" in it["motivo"]
+    adp.marcar(eid, "nao_repetido", True)            # o Julio olhou e decidiu que está diferente
+    assert _estado(eid, "nao_repetido")["marcado"] is True
 
 
-def test_titulo_que_comeca_igual_e_problema():
+def test_titulo_que_comeca_igual_pede_olhar():
     _ep("E se chovesse pipoca na escola?")
-    eid = _ep("E se chovesse granizo de bala?")
-    assert _estado(eid, "nao_repetido")["estado"] == "problema"
+    eid = _ep("E se chovesse pipoca na escola inteira?")
+    assert _estado(eid, "nao_repetido")["estado"] == "mao"
+
+
+def test_titulos_com_e_se_o_nao_sao_repetidos():
+    _ep("E se o recreio durasse o dia todo?")
+    eid = _ep("E se o professor virasse criança?")
+    assert _estado(eid, "nao_repetido")["estado"] == "ok"
 
 
 def test_outro_modelo_nao_conta_na_repeticao():
@@ -84,7 +92,7 @@ def test_outro_modelo_nao_conta_na_repeticao():
 def test_mesmos_cenarios_e_elenco_do_anterior_e_problema():
     _ep("E se chovesse pipoca?", cenarios=("patio", "sala"), elenco=("Léo", "Bia"))
     eid = _ep("Um dia sem professor", cenarios=("sala", "patio"), elenco=("Bia", "Léo"))
-    assert _estado(eid, "cenas_mudam")["estado"] == "problema"
+    assert _estado(eid, "cenas_mudam")["estado"] == "mao"
     eid2 = _ep("A cantina mágica", cenarios=("cantina",), elenco=("Bia", "Léo"))
     assert _estado(eid2, "cenas_mudam")["estado"] == "ok"
 
