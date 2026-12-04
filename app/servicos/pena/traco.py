@@ -160,7 +160,7 @@ def luz_diagonal(pontos: list[Ponto], cor: str, angulo: float = 35.0, contorno: 
     nx, ny = (uy, -ux) if luz_da_esquerda else (-uy, ux)     # normal para o lado da luz (para cima)
     if ny > 0:
         nx, ny = -nx, -ny
-    ox, oy = cx - nx * r * 0.12, cy - ny * r * 0.12            # luz pega um pouco mais da metade
+    ox, oy = cx - nx * r * 0.22, cy - ny * r * 0.22            # a luz pega uns 2/3 da forma
     pol = [(ox - ux * 2 * r, oy - uy * 2 * r), (ox + ux * 2 * r, oy + uy * 2 * r),
            (ox + ux * 2 * r + nx * 2 * r, oy + uy * 2 * r + ny * 2 * r),
            (ox - ux * 2 * r + nx * 2 * r, oy - uy * 2 * r + ny * 2 * r)]
