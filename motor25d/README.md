@@ -64,3 +64,11 @@ a parede do fundo fica em z ≈ -4,2).
 - **Planos:** `close` (rosto e ombros), `medio` (cintura para cima), `aberto` (corpo inteiro).
 - **Cortes:** `chicote` e `impacto` emendam com a tomada vizinha só no mesmo cenário; entre cenários é corte seco.
 - **Palco:** a câmera gira no máximo ±0,55 rad, para não mostrar a borda da pintura.
+- **Melhorias do motor (só com a chave `melhorias_motor` ligada; pacote sem estes campos = como antes):**
+  - `"vida": "normal"`; nos cenários, `"noite": true` (estrelas) e `"fumaca": true` (cozinha).
+  - `"ceu": [{"t": 0, "cor": "#c4dcff", "forca": 0.14}, …]` um ponto por segundo; o motor interpola e
+    multiplica a cor na imagem com essa força (a mesma conta do 2D, `app/servicos/ceu.py`).
+  - `"objetos": [{"imagem": "objeto-bola.png", "acao": "surge|pulo|gira|cai|desliza", "cenario": "rua-dia",
+    "palco": true, "ini": 2.0, "fim": 3.1, "ate": 6.0, "x": 0.4, "y": 0.8, "x_final": 0.6, "y_final": 0.8,
+    "giro": 0, "giro_final": 0, "altura": 0.18}]`: ficam no chão do cenário; as curvas estão em
+    `web/mola.js` (cópia de `app/servicos/mola.py`).

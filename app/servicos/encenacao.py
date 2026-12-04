@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import math
 
+from . import mola
 from .vetor import movimentos, objetos
 
 
@@ -60,7 +61,8 @@ def preparar(cena: dict) -> tuple[list[dict], list[dict]]:
                             y_final=_numero(item, "y_final", y, -0.5, 1.5),
                             giro=_numero(item, "giro", 0, -360, 360),
                             giro_final=_numero(item, "giro_final", item.get("giro", 0), -360, 360),
-                            altura=_numero(item, "altura", 0.18, 0.02, 1))
+                            altura=_numero(item, "altura", 0.18, 0.02, 1),
+                            acao=mola.normalizar(item.get("acao")))
                 objetos_cena.append(dado)
     return sorted(acoes, key=lambda a: a["inicio"]), objetos_cena
 

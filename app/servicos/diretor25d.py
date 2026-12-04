@@ -18,6 +18,7 @@ O campo "camera" do roteiro (close/medio/aberto) é respeitado como plano prefer
 """
 from __future__ import annotations
 
+import math
 import wave
 from pathlib import Path
 from typing import Any
@@ -25,6 +26,7 @@ from typing import Any
 import numpy as np
 
 from .. import config
+from . import ceu, encenacao, melhorias, vida
 
 FPS = 30
 EMOCAO_FORTE = {"panico", "surpresa", "bravo"}
@@ -35,7 +37,7 @@ ROSTOS_POSSIVEIS = ["neutro", "falando", "feliz", "panico", "surpresa", "triste"
 LUGARES = {1: [(0.0, 0.5)], 2: [(-0.8, 0.6), (0.85, 0.2)], 3: [(-1.45, 0.4), (0.05, 0.85), (1.45, 0.25)],
            4: [(-1.95, 0.35), (-0.65, 0.85), (0.65, 0.3), (1.95, 0.75)]}
 SALA_3D = {"sala-de-aula"}
-EXTERNOS = ("recreio", "rua", "praca", "patio", "quadra", "parque", "jardim", "campo", "praia", "floresta", "quintal")
+EXTERNOS = vida.EXTERNOS
 # efeito do roteiro -> onomatopeia na tela (+ tremor quando é forte)
 ONOMATOPEIA_DO_EFEITO = {"explosao": ("BUM!", 0.06), "choque": ("ZZZT!", 0.03), "fumaca": ("PUF!", 0.0),
                          "tonto": ("PLAFT!", 0.02), "agua": ("SPLASH!", 0.02), "brilho": ("PLIM!", 0.0),
@@ -186,6 +188,7 @@ def legendas_da_fala(texto: str, ini: float, fim: float, cor: str, destaque: set
 def montar_pacote(roteiro: dict[str, Any], linha: list[dict[str, Any]], personagens: dict[str, dict],
                   audio: Path, formato: tuple[int, int] = (1080, 1920)) -> tuple[dict[str, Any], dict[str, Path]]:
     arquivos: dict[str, Path] = {"mix.wav": audio}
+    ligadas = melhorias.ligadas(roteiro)
     total = round(float(linha[-1]["fim"]) + 0.35, 3)
     blocos = [b for b in linha if b.get("tipo") == "cena"]
     if not blocos:
@@ -226,7 +229,7 @@ def montar_pacote(roteiro: dict[str, Any], linha: list[dict[str, Any]], personag
         hora = str(cena.get("hora") or "dia")
         chave = f"{cid}-{hora}"
         if chave not in cenarios:
-            externo = any(x in cid for x in EXTERNOS) or str(cena.get("ambiente_sonoro") or "") in ("recreio", "rua", "praca")
+            externo = vida.externo(cena)
             if cid in SALA_3D:
                 lousa = [str(cena.get("palavra_chave") or roteiro.get("titulo", "E SE FOSSE?")).upper()]
                 cenarios[chave] = {"tipo": "sala-de-aula", "lousa": lousa, "ambiente": "interno"}
@@ -246,6 +249,9 @@ def montar_pacote(roteiro: dict[str, Any], linha: list[dict[str, Any]], personag
                     cenarios[chave] = {"tipo": "palco", "imagem": nome_img, "proporcao": round(w / h, 4),
                                        "horizonte": _horizonte(img), "chao": _cor_do_chao(img),
                                        "ambiente": "externo" if externo else "interno"}
+            if ligadas:
+                # vida no fundo: estrelas à noite, fumaça na cozinha (o resto o motor.js já faz)
+                cenarios[chave].update(noite=hora == "noite", fumaca="cozinha" in cid)
         presentes = [apelido(n) for n in quem_esta(bloco)]
         lugares = LUGARES.get(len(presentes), LUGARES[4])
         palco = cenarios[chave]["tipo"] == "palco"
@@ -383,7 +389,50 @@ def montar_pacote(roteiro: dict[str, Any], linha: list[dict[str, Any]], personag
         "rostos": rostos, "boca": boca, "acoes": acoes, "tomadas": tomadas,
         "legendas": legendas, "titulo": titulo, "efeitos": efeitos, "final": final,
     }
+    if ligadas:
+        objs = _objetos(blocos, cenarios, arquivos, audio.parent)
+        for o in objs:                                   # a última cena vai até o fim do vídeo
+            if o["ate"] >= float(blocos[-1]["fim"]):
+                o["ate"] = round(total + 1, 3)
+        pacote.update(vida="normal", ceu=_ceu(linha, blocos, total), objetos=objs)
     return pacote, arquivos
+
+
+def _ceu(linha: list[dict], blocos: list[dict], total: float) -> list[dict]:
+    """Um ponto por segundo com a luz do céu: o horário do relógio da tela naquela cena (anda de cena
+    em cena, como no 2D). O motor.js interpola entre os pontos e tinge o cenário."""
+    pontos = []
+    for s in range(int(math.ceil(total)) + 1):
+        bloco = next((b for b in blocos if b["inicio"] <= s < b["fim"]), blocos[0] if s < blocos[0]["inicio"]
+                     else blocos[-1])
+        tom = ceu.tom(ceu.minutos_do_bloco(linha, bloco), bloco["cena"].get("hora"))
+        pontos.append({"t": s, "cor": ceu.cor_hex(tom), "forca": tom[3]})
+    return pontos
+
+
+def _objetos(blocos: list[dict], cenarios: dict[str, Any], arquivos: dict[str, Path], pasta: Path) -> list[dict]:
+    """Objetos de cena com a ação de entrada. O motor.js põe cada um no chão do cenário (x e y da tela
+    viram lado e fundo do palco), então o objeto fica no lugar quando a câmera corta."""
+    from .vetor import objetos as biblioteca
+    saida = []
+    for b in blocos:
+        dur = float(b["fim"]) - float(b["inicio"])
+        chave = f"{b['cena'].get('cenario') or 'sala-de-aula'}-{b['cena'].get('hora') or 'dia'}"
+        for item in encenacao.preparar(b["cena"])[1]:
+            nome = f"objeto-{item['objeto']}.png"
+            if nome not in arquivos:
+                img = biblioteca.imagem(item["objeto"])
+                if img is None:
+                    continue
+                pasta.mkdir(parents=True, exist_ok=True)
+                img.save(pasta / nome)
+                arquivos[nome] = pasta / nome
+            saida.append({"imagem": nome, "acao": item["acao"], "cenario": chave,
+                          "palco": (cenarios.get(chave) or {}).get("tipo") == "palco",
+                          "ini": round(b["inicio"] + item["inicio"] * dur, 3),
+                          "fim": round(b["inicio"] + item["fim"] * dur, 3), "ate": round(float(b["fim"]), 3),
+                          **{k: item[k] for k in ("x", "y", "x_final", "y_final", "giro", "giro_final", "altura")}})
+    return saida
 
 
 # Ângulos da fala parada: o corte entre ângulos BEM diferentes dá o ritmo, não a câmera balançando.

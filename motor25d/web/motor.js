@@ -7,6 +7,7 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { BokehPass } from 'three/addons/postprocessing/BokehPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { objeto as molaObjeto } from './mola.js';
 
 const JOB = new URLSearchParams(location.search).get('t');
 const BASE = `/job/${JOB}/`;
@@ -168,12 +169,30 @@ function vivo(grupo, c, limites) {
       const queda = (t * (0.35 + semente(i) * 0.25) + semente(i + 7) * 5) % 5;
       return [mix(-5, 5, semente(i + 1)) + Math.sin(t * 1.3 + i) * 0.4, 4.6 - queda, mix(-3, 3, semente(i + 2))];
     });
+    if (c.noite) {
+      // estrelas no alto do céu
+      particulas(grupo, 40, texturaCanvas(64, 64, BOLINHA), 0.09, limites, (i, t) => [
+        mix(-7, 7, semente(i + 21)), 5.2 + semente(i + 22) * 2.2 + Math.sin(t * (1.5 + semente(i)) + i) * 0.02, -3.95]);
+    }
   } else {
     // poeira flutuando na luz (dá volume ao ar do ambiente)
     particulas(grupo, 70, texturaCanvas(64, 64, BOLINHA), 0.05, limites, (i, t) => [
       mix(-4.5, 4.5, semente(i)) + Math.sin(t * 0.3 + i) * 0.25,
       0.3 + ((semente(i + 4) * 3.2 + t * (0.04 + semente(i + 2) * 0.05)) % 3.2),
       mix(-3.5, 4, semente(i + 8)) + Math.cos(t * 0.25 + i) * 0.2]);
+  }
+  if (c.fumaca) {
+    // fumaça subindo da panela: cresce e some
+    for (let i = 0; i < 6; i++) {
+      const bolo = spriteCanvas(128, 128, BOLINHA);
+      grupo.add(bolo);
+      ANIMAR.push((t) => {
+        const k = (t * 0.35 + i / 6) % 1;
+        bolo.position.set(2.4 + Math.sin(t * 1.1 + i) * 0.15 * (1 + k * 2), 1.3 + k * 2.2, -3.4);
+        bolo.scale.setScalar(0.3 + k * 0.9);
+        bolo.material.opacity = 0.55 * (1 - k);
+      });
+    }
   }
 }
 
@@ -284,6 +303,64 @@ Object.entries(P.cenarios || {}).forEach(([id, c], i) => {
   CENARIOS[id] = { grupo, sol, origem: grupo.position.clone(), ...limites, tipo };
 });
 cena.fog = new THREE.Fog('#4a86c9', 10, 26);
+
+// ------------------------------------------------------------------ céu passando o tempo
+// A mesma luz do 2D (app/servicos/ceu.py): multiplica a cor do CENÁRIO (pintura, paredes, chão, neblina)
+// pela cor do céu com a força do pacote. Personagens e objetos ficam com a cor deles, como no 2D.
+const TINGIR = [];
+{
+  const vistos = new Set();
+  for (const c of Object.values(CENARIOS)) c.grupo.traverse((o) => {
+    for (const m of [].concat(o.material || [])) {
+      if (m.color && !vistos.has(m)) { vistos.add(m); TINGIR.push({ m, cor: m.color.clone() }); }
+    }
+  });
+}
+const NEBLINA = cena.fog.color.clone();
+function tomCeu(t) {
+  const pts = P.ceu || [];
+  if (!pts.length) return null;
+  const i = pts.findIndex((p) => p.t > t);
+  const hex = (c) => [1, 3, 5].map((j) => parseInt(c.slice(j, j + 2), 16));
+  if (i <= 0) { const p = i === 0 ? pts[0] : pts[pts.length - 1]; return { cor: hex(p.cor), forca: p.forca }; }
+  const a = pts[i - 1], b = pts[i], k = (t - a.t) / Math.max(0.001, b.t - a.t);
+  const ca = hex(a.cor), cb = hex(b.cor);
+  return { cor: ca.map((v, j) => mix(v, cb[j], k)), forca: mix(a.forca, b.forca, k) };
+}
+const _fator = new THREE.Color();
+function ceu(t) {
+  const c = tomCeu(t);
+  if (!c) return;                                        // pacote antigo: nada muda
+  // fator em sRGB (como no 2D) levado para o espaço linear das cores do three.js
+  const f = c.cor.map((v) => Math.pow(1 - c.forca + c.forca * v / 255, 2.2));
+  _fator.setRGB(f[0], f[1], f[2]);
+  for (const { m, cor } of TINGIR) m.color.copy(cor).multiply(_fator);
+  cena.fog.color.copy(NEBLINA).multiply(_fator);
+}
+
+// ------------------------------------------------------------------ objetos de cena (mola, pulo, giro, queda)
+// Ficam no chão do cenário: x da tela vira o lado do palco, y vira o fundo. As curvas são as do 2D (mola.js).
+const M_POR_TELA = 3.0;                                  // 1 tela de altura no 2D ~ 3 m aqui (personagem ~1,45 m)
+for (const o of (P.objetos || [])) {
+  const cen = CENARIOS[o.cenario] || Object.values(CENARIOS)[0];
+  if (!cen) continue;
+  const tex = textura(o.imagem);
+  const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, alphaTest: 0.2 }));
+  sprite.center.set(0.5, 0);                             // apoiado pelo pé, como no 2D
+  sprite.visible = false;
+  cen.grupo.add(sprite);
+  const lugar = (x, y) => [(x - 0.5) * 4.4, (y - 0.8) * 5 - (o.palco ? 0.9 : 0)];
+  ANIMAR.push((t) => {
+    sprite.visible = t >= o.ini && t < o.ate && !!tex.image;
+    if (!sprite.visible) return;
+    const m = molaObjeto(o.acao, (t - o.ini) / Math.max(0.001, o.fim - o.ini));
+    const [x0, z0] = lugar(o.x, o.y), [x1, z1] = lugar(o.x_final, o.y_final);
+    const h = o.altura * M_POR_TELA, w = h * tex.image.width / tex.image.height;
+    sprite.position.set(mix(x0, x1, m.p), -m.dy * M_POR_TELA, mix(z0, z1, m.p));
+    sprite.scale.set(w * m.escala_x, h * m.escala_y, 1);
+    sprite.material.rotation = ((o.giro || 0) + m.p * ((o.giro_final || 0) - (o.giro || 0)) + m.giro) * Math.PI / 180;
+  });
+}
 
 // ------------------------------------------------------------------ atores (recortes do elenco)
 const S = 1.65;                                         // lado do recorte: personagem com ~1,45 m
@@ -647,6 +724,7 @@ window.quadro = (n) => {
     const ti = t + (i / sub) * (0.5 / FPS);
     const ri = i ? cameraEm(ti) : r;
     atuar(ti);
+    ceu(ti);
     for (const f of ANIMAR) f(ti);
     bokeh.uniforms.focus.value = camera.position.distanceTo(ri.foco || camera.position.clone().add(V(0, 0, -3)));
     acabamento.uniforms.semente.value = (n % 97) * 1.37;

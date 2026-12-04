@@ -1900,16 +1900,18 @@ function vigiarRoteiro(eid) {
 // ------------------------------------------------------------------ roteiro
 ACOES['previa-virada'] = async b => {
   const caixa = $('#player-virada');
+  const comparar = b.dataset.comparar === '1';
   await ocupado(b, async () => {
-    let tarefa = await api(`/episodios/${b.dataset.id}/previa-virada?estilo=${encodeURIComponent(b.dataset.estilo)}`, { metodo: 'POST' });
+    let tarefa = await api(`/episodios/${b.dataset.id}/${comparar ? 'comparar' : 'previa-virada'}?estilo=${encodeURIComponent(b.dataset.estilo)}`, { metodo: 'POST' });
     while (['na_fila', 'rodando'].includes(tarefa.estado) && caixa.isConnected) {
       await new Promise(resolve => setTimeout(resolve, 2000));
       tarefa = await api(`/trabalhos/${tarefa.id}`);
     }
     if (!caixa.isConnected) return;
     if (tarefa.estado !== 'pronto') throw new Error(tarefa.erro || 'Prévia interrompida.');
-    caixa.innerHTML = `<video controls playsinline style="max-height:480px;max-width:100%" src="${esc(tarefa.resultado.url)}?v=${Date.now()}"></video>`;
-  }, 'Preparando a cena…');
+    caixa.innerHTML = (comparar ? '<p class="dica">Esquerda: como é hoje. Direita: com as melhorias (vida no fundo, céu, objeto em ação, sons pela voz).</p>' : '')
+      + `<video controls playsinline style="max-height:480px;max-width:100%" src="${esc(tarefa.resultado.url)}?v=${Date.now()}"></video>`;
+  }, comparar ? 'Fazendo a cena dos dois jeitos…' : 'Preparando a cena…');
 };
 
 function memoriaDaSerie(d) {
@@ -1941,7 +1943,8 @@ async function abaRoteiro(corpo, d) {
       </div>
     </div>
     ${(d.estilo === 'ambos' ? ['2d', '2-5d'] : [d.estilo || '2d']).map(e =>
-      `<button class="btn" data-acao="previa-virada" data-id="${d.id}" data-estilo="${esc(e)}">Ver a virada em ${e === '2d' ? '2D' : '2,5D'} com som</button>`).join(' ')}
+      `<button class="btn" data-acao="previa-virada" data-id="${d.id}" data-estilo="${esc(e)}">Ver a virada em ${e === '2d' ? '2D' : '2,5D'} com som</button>
+       <button class="btn" data-acao="previa-virada" data-comparar="1" data-id="${d.id}" data-estilo="${esc(e)}">Comparar hoje × melhorias (${e === '2d' ? '2D' : '2,5D'})</button>`).join(' ')}
     <div id="player-virada"></div>
     ${memoriaDaSerie(d)}
     ${htmlDebate(d.debate_roteiro)}

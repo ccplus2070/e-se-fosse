@@ -18,8 +18,8 @@ import numpy as np
 from PIL import Image, ImageDraw
 
 from .. import config
-from . import (arte, camera, conferencia_fala, diretor, elenco_audio, encenacao,
-               imagem_ia, montagem, som_sintetico, trava, voz)
+from . import (arte, camera, ceu, conferencia_fala, diretor, elenco_audio, encenacao,
+               imagem_ia, melhorias, mola, montagem, som_sintetico, trava, vida, voz)
 from .montagem import LONGO, RASCUNHO_LONGO, RASCUNHO_SHORT, SHORT, Formato
 
 CORES_LEGENDA = [(255, 255, 255), (255, 212, 59), (142, 230, 255), (255, 154, 200),
@@ -527,7 +527,7 @@ async def _gerar_vozes_com(roteiro: dict, personagens: dict[str, dict], pasta: P
         return {
             "cena": cena_id, "personagem": nome, "texto": original,
             "arquivo": wav, "duracao": montagem.duracao_wav(wav),
-            "emocao": emocao, "tom_voz": tom,
+            "emocao": emocao, "tom_voz": tom, "provedor": escolha["provedor"],
             # o diretor decidiu o corpo desta fala; a linha do tempo leva
             "movimento": movimento, "final": final,
         }
@@ -942,7 +942,7 @@ def render_formato(roteiro: dict, linha: list[dict], personagens: dict[str, dict
     cores = {nome: CORES_LEGENDA[i % len(CORES_LEGENDA)]
              for i, nome in enumerate(sorted(personagens))}
     resolvidos = 0
-    relogio_ini, relogio_fim = 8 * 60 + 30, 18 * 60
+    melhorias_ligadas = melhorias.ligadas(roteiro)
 
     cache_fundo: dict[tuple, Image.Image] = {}
     cache_inserto: dict[tuple, Image.Image | None] = {}
@@ -1087,6 +1087,10 @@ def render_formato(roteiro: dict, linha: list[dict], personagens: dict[str, dict
         # o fundo anda menos que a frente: isso é o que dá profundidade
         fundo = camera.recortar(fundo_base, f.largura, f.altura, zoom,
                                 0.5 + (pan - 0.5) * 0.65)
+        if melhorias_ligadas:
+            # vida no fundo (atrás dos atores) e a luz do céu seguindo o relógio do episódio
+            fundo = ceu.aplicar(vida.desenhar(fundo, cena, t),
+                                ceu.tom(ceu.minutos_do_bloco(linha, bloco), cena.get("hora")))
 
         no_ar = [p for p in cena.get("personagens", [])]
         if fechar_no_falante:
@@ -1214,11 +1218,21 @@ def render_formato(roteiro: dict, linha: list[dict], personagens: dict[str, dict
             sprite = cache_objetos[chave_objeto]
             if sprite is None:
                 continue
-            p_obj = movimentos.suavizar("inOut", (dentro - item["inicio"]) / (item["fim"] - item["inicio"]))
-            atores.append({"imagem": sprite, "altura_rel": item["altura"], "pode_sair": True,
-                           "x_rel": item["x"] + p_obj * (item["x_final"] - item["x"]),
-                           "y_rel": item["y"] + p_obj * (item["y_final"] - item["y"]),
-                           "giro": item["giro"] + p_obj * (item["giro_final"] - item["giro"])})
+            progresso_obj = (dentro - item["inicio"]) / (item["fim"] - item["inicio"])
+            if melhorias_ligadas:
+                # objeto em ação: entra com mola, pulo, giro ou queda ("boing"), não só deslizando
+                m = mola.objeto(item.get("acao", "surge"), progresso_obj)
+                p_obj = m["p"]
+            else:
+                m, p_obj = None, movimentos.suavizar("inOut", progresso_obj)
+            peca_obj = {"imagem": sprite, "altura_rel": item["altura"], "pode_sair": True,
+                        "x_rel": item["x"] + p_obj * (item["x_final"] - item["x"]),
+                        "y_rel": item["y"] + p_obj * (item["y_final"] - item["y"]),
+                        "giro": item["giro"] + p_obj * (item["giro_final"] - item["giro"])}
+            if m is not None:
+                peca_obj.update(y_rel=peca_obj["y_rel"] + m["dy"], giro=peca_obj["giro"] + m["giro"],
+                                escala_x=m["escala_x"], escala_y=m["escala_y"])
+            atores.append(peca_obj)
 
         # algo cruzando a tela (ônibus, bando de cachorro, pombo)
         for tv in travessias:
@@ -1232,8 +1246,7 @@ def render_formato(roteiro: dict, linha: list[dict], personagens: dict[str, dict
                            "contorno": False, "pode_sair": True})
         if resolvidos != cena.get("resolvidos", resolvidos):
             resolvidos = cena.get("resolvidos", resolvidos)
-        minutos = relogio_ini + (relogio_fim - relogio_ini) * (
-            linha.index(bloco) / max(1, len(linha) - 1))
+        minutos = ceu.minutos_do_bloco(linha, bloco)
         hud = {"rotulo": roteiro.get("hud_rotulo", "RESOLVIDOS"),
                "valor": cena.get("resolvidos", 0),
                "relogio": f"{int(minutos // 60):02d}:{int(minutos % 60):02d}"}
@@ -1280,7 +1293,9 @@ FUNDO = 0.8
 
 
 def render_audio(roteiro: dict, linha: list[dict], personagens: dict[str, dict],
-                 destino: Path) -> Path:
+                 destino: Path, sons_voz: list[dict] | None = None,
+                 batidas: list[tuple[float, str]] | None = None) -> Path:
+    """`sons_voz` e `batidas` só vêm com as melhorias do motor ligadas (ver sons_voz.py)."""
     duracao = linha[-1]["fim"]
     mix = montagem.Mixer(duracao + 1.0)
     trilhas = config.TRILHAS
@@ -1288,6 +1303,16 @@ def render_audio(roteiro: dict, linha: list[dict], personagens: dict[str, dict],
     def som(tipo: str, nome: str) -> np.ndarray | None:
         alvo = trilhas / tipo / f"{nome}.wav"
         return montagem._ler_wav(alvo) if alvo.exists() else None
+
+    from . import sons_voz as reacoes_voz
+    for item in sons_voz or []:
+        # "Argh!", risada, "Ai!": cabe na batida de reação, 6 dB abaixo da fala
+        mix.por(reacoes_voz.recortar(montagem._ler_wav(item["arquivo"]), item["fim"] - item["t"]),
+                item["t"], 1.15 * reacoes_voz.GANHO)
+    for instante, nome in batidas or []:
+        s = som("efeitos", nome)
+        if s is not None:
+            mix.por(s, instante, 0.4)
 
     for i, bloco in enumerate(linha):
         if bloco["tipo"] == "quadro0":
@@ -1660,8 +1685,17 @@ async def _produzir(roteiro: dict, pasta: Path, personagens: dict[str, dict],
     linha = montar_linha(roteiro, falas)
     # Daqui para baixo é trabalho pesado de CPU. Em outra linha de execução,
     # para o painel continuar respondendo e a linha do tempo não congelar.
+    extras_som: dict[str, Any] = {}
+    if melhorias.ligadas(roteiro):
+        from . import sons_voz
+        # a mesma voz das falas (o provedor que de fato falou, o Narrador no elenco como nas falas)
+        extras_som = {"sons_voz": await sons_voz.preparar(
+                          linha, personagens, pasta / "audio" / "reacoes",
+                          provedor=next((f["provedor"] for f in falas if f.get("provedor")), "edge"),
+                          narrador=bool(_texto_do_cta(roteiro))),
+                      "batidas": sons_voz.batidas(linha)}
     trilha = await trava.em_thread(
-        render_audio, roteiro, linha, personagens, pasta / "audio" / "mix.wav")
+        render_audio, roteiro, linha, personagens, pasta / "audio" / "mix.wav", **extras_som)
 
     feitos: dict[str, Any] = {"duracao": round(linha[-1]["fim"], 2), "falas": len(falas)}
     pares = {"short": RASCUNHO_SHORT if rascunho else SHORT,

@@ -497,12 +497,8 @@ async def sugerir_ideias(p: PedidoIdeias) -> dict:
     return {"temas": temas, "pilar": p.pilar}
 
 
-@rota.post("/episodios/{eid}/previa-virada", status_code=202)
-async def previa_virada(eid: int, estilo: str | None = None):
-    from tempfile import TemporaryDirectory
-    from .servicos.fila import fila
-    from .servicos import produtor, producao
-
+def _trecho_da_virada(eid: int, estilo: str | None) -> tuple[dict, dict, str]:
+    """A cena da virada (a da piada, ou a última) como roteiro de uma cena só, e o estilo pedido."""
     ep = _episodio(eid)
     roteiro = direcao.ler_roteiro(eid) or _ler_json_txt(ep.get("roteiro"), {})
     cenas = (roteiro or {}).get("cenas") or []
@@ -514,7 +510,41 @@ async def previa_virada(eid: int, estilo: str | None = None):
     estilo = estilo or permitidos[0]
     if estilo not in permitidos:
         raise HTTPException(422, "Escolha um estilo disponível neste episódio.")
-    trecho = {**roteiro, "cenas": [cena], "comentario": "", "pergunta": "", "gancho": ""}
+    return {**roteiro, "cenas": [cena], "comentario": "", "pergunta": "", "gancho": ""}, cena, estilo
+
+
+@rota.post("/episodios/{eid}/comparar", status_code=202)
+async def comparar_melhorias(eid: int, estilo: str | None = None):
+    """A cena da virada feita do jeito de hoje e com as melhorias do motor, lado a lado. Não publica nada."""
+    from .servicos.fila import fila
+    from .servicos import comparar, producao
+
+    trecho, cena, estilo = _trecho_da_virada(eid, estilo)
+    for ativo in fila.ativos():
+        if (ativo["tipo"] == "comparar" and ativo["episodio_id"] == eid
+                and ativo["parametros"].get("estilo") == estilo):
+            return ativo
+
+    async def fazer(trabalho):
+        fila.comecar(trabalho, "comparar")
+        atores = {p["nome"]: p for p in producao._elenco()}
+        await comparar.rodar(trecho, atores, eid, estilo, config.DADOS / "previas" / str(eid))
+        fila.terminar(trabalho, "comparar")
+        return {"url": f"/api/arquivo/previas/{eid}/comparar-{estilo}.mp4", "cena": cena["id"]}
+
+    trabalho = fila.novo("Comparar: hoje × melhorias", etapas=[("comparar", "Renderizar a cena dos dois jeitos")],
+                         episodio_id=eid, tipo="comparar", parametros={"estilo": estilo})
+    fila.enfileirar(trabalho, fazer)
+    return trabalho.como_dict()
+
+
+@rota.post("/episodios/{eid}/previa-virada", status_code=202)
+async def previa_virada(eid: int, estilo: str | None = None):
+    from tempfile import TemporaryDirectory
+    from .servicos.fila import fila
+    from .servicos import produtor, producao
+
+    trecho, cena, estilo = _trecho_da_virada(eid, estilo)
 
     for ativo in fila.ativos():
         if (ativo["tipo"] == "previa-virada" and ativo["episodio_id"] == eid

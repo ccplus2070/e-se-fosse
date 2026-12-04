@@ -63,6 +63,11 @@ PADRAO: dict[str, Any] = {
         # final (decisão do Julio). A troca vale para o episódio inteiro.
         "cair_para_edge": True,
     },
+    "video": {
+        # Melhorias do motor no E se fosse? (vida no fundo, céu, objeto em ação, sons pela voz).
+        # Fica desligada até o Julio aprovar o "comparar"; o roteiro pode mandar por cima.
+        "melhorias_motor": False,
+    },
     "imagem": {
         # "comfyui" (local, grátis) é o PADRÃO; o Gemini (pago) só entra como
         # reserva quando o ComfyUI falha, e só ele conta para o teto diário.
