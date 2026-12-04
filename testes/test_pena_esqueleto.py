@@ -57,8 +57,15 @@ def test_respira_pequeno_e_deterministico():
 
 def test_andar_alterna_pernas_e_desce_no_contato():
     p0, p1 = esqueleto.andar(0.0), esqueleto.andar(0.5)
-    assert p0["perna_d"] > 0 > p1["perna_d"]
+    assert p0["canela_d"] < p0["canela_e"] and p1["canela_e"] < p1["canela_d"]
     assert esqueleto.andar(0.0)["quadril_y"] > esqueleto.andar(0.25)["quadril_y"]
+
+
+def test_lados_espelhados_de_frente():
+    j = esqueleto.juntas(esqueleto.POSES["comemora"], PROP)
+    assert j["mao_d"][0] > 0 > j["mao_e"][0]              # os dois braços abrem para fora
+    j = esqueleto.juntas(esqueleto.POSES["bracos_cruzados"], PROP)
+    assert j["pulso_d"][0] < j["cotovelo_d"][0] and j["pulso_e"][0] > j["cotovelo_e"][0]
 
 
 def test_mao_segue_o_braco():
