@@ -179,7 +179,7 @@ Responda SOMENTE com um JSON válido, sem comentário e sem texto fora do JSON:
                      "densidade": "<só na multidao: pouca|cheia>",
                      "nome": "<só no criado: o nome declarado em novos_personagens>"}],
      "objetos_cena": [{"objeto": "<id da biblioteca>", "inicio": 0.2, "fim": 0.8,
-                       "x": 0.4, "y": 0.8, "x_final": 0.65, "y_final": 0.9}],
+                       "x": 0.4, "y": 0.8, "x_final": 0.65, "y_final": 0.9, "acao": "cai"}],
      "falas": [{"personagem": "<nome>", "texto": "fala curta",
                 "emocao": "<emoção>",
                 "tom_voz": "<normal|aguda|grave; use quando o enredo muda a voz nesta fala>",
@@ -282,7 +282,8 @@ o movimento do catálogo ({MOVIMENTOS}) e início/fim como frações entre 0 e 1
 da cena. Cada ator pode agir enquanto outro fala. Só marque quem realmente age.
 Use dx e dy opcionais para deslocamento relativo ao quadro. Para um objeto fora da mão,
 use "objetos_cena" com o id, intervalo, x/y (posição da base) e posição final. Reutilize
-o mesmo id da biblioteca. Omita essas listas quando não houver ação independente.
+o mesmo id da biblioteca. "acao" diz como o objeto entra: "surge" (cresce com mola), "pulo"
+(quica até parar), "gira" (entra girando), "cai" (cai do alto e faz boing) ou "desliza". Omita essas listas quando não houver ação independente.
 OBJETO NA MÃO: quando o personagem usa um objeto (come uma banana, lê um livro, segura a
 varinha), ponha o id em "objeto" na fala; ele segura o objeto a cena inteira. Objeto que não
 está na lista vai em "novos_objetos" (no máximo 3 por episódio): o estúdio desenha uma vez e
