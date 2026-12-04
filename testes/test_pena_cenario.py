@@ -51,3 +51,21 @@ def test_noite_mais_escura_que_dia():
 
 def test_mesma_semente_mesmo_cenario():
     assert cenario.camadas("rua_vila", "dia", PAL, 4) == cenario.camadas("rua_vila", "dia", PAL, 4)
+
+
+def test_fundo_animado_muda_com_o_tempo():
+    a = cenario.camadas("quintal", "dia", PAL, 1, t=0.0)
+    b = cenario.camadas("quintal", "dia", PAL, 1, t=1.3)
+    assert a["fundo"] != b["fundo"]                         # a árvore balança
+    assert a["ceu"] == b["ceu"]                             # o que não anima não muda
+
+
+def test_tudo_torto_mas_fixo():
+    pts = [(0, 0), (100, 0), (100, 100), (0, 100)]
+    assert cenario._torto(pts, 7, "x") == cenario._torto(pts, 7, "x")
+    assert cenario._torto(pts, 7, "x") != pts
+
+
+def test_boing_de_vez_em_quando():
+    vals = [cenario._boing(t / 10, 3) for t in range(200)]
+    assert max(vals) > 1.02 and sum(v > 1.001 for v in vals) < 60    # pula às vezes, não o tempo todo

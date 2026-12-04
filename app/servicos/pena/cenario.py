@@ -10,6 +10,7 @@ import math
 import random
 import re
 import sys
+from functools import lru_cache
 from pathlib import Path
 from typing import Callable
 
@@ -27,8 +28,43 @@ _HEX = re.compile(r"(?<=\")#[0-9a-fA-F]{6}(?=\")")   # só valores de atributo, 
 
 # --------------------------------------------------------------------------- peças
 
-def _ret(x: float, y: float, w: float, h: float) -> list[tuple[float, float]]:
-    return [(x, y), (x + w, y), (x + w, y + h), (x, y + h)]
+def _torto(pts: list[tuple[float, float]], amp: float, chave: str = "") -> list[tuple[float, float]]:
+    """Desalinha os pontos (fixo por posição): o fundo tem o mesmo jeito torto das personagens."""
+    rng = random.Random(f"torto:{chave}:{pts[0][0]:.0f}:{pts[0][1]:.0f}:{len(pts)}")
+    return [(x + rng.uniform(-amp, amp), y + rng.uniform(-amp, amp)) for x, y in pts]
+
+
+def _ret(x: float, y: float, w: float, h: float, amp: float | None = None) -> list[tuple[float, float]]:
+    """Retângulo torto: cantos desalinhados e um leve tombo para um lado."""
+    amp = min(14.0, 0.08 * min(w, h) + 3) if amp is None else amp
+    rng = random.Random(f"ret:{x:.0f}:{y:.0f}:{w:.0f}:{h:.0f}")
+    tomba = rng.uniform(-0.09, 0.09) * h
+    return _torto([(x + tomba, y), (x + w + tomba, y), (x + w, y + h), (x, y + h)], amp, "r")
+
+
+def _boing(t: float, semente: int) -> float:
+    """De vez em quando (a cada 4–7 s) a peça dá um pulinho elástico; no resto do tempo vale 1."""
+    rng = random.Random(f"boing:{semente}")
+    te, ultimo = rng.uniform(1.0, 4.0), None
+    while te <= t:
+        ultimo = te
+        te += rng.uniform(4.0, 7.0)
+    if ultimo is None:
+        return 1.0
+    u = t - ultimo
+    if u >= 0.45:
+        return 1.0
+    return 1.0 + 0.06 * math.sin(u / 0.45 * math.pi * 3) * (1 - u / 0.45)
+
+
+def _elastico(svg_txt: str, x: float, base: float, t: float, semente: int, balanco: float = 0.0,
+              periodo: float = 3.4) -> str:
+    """Peça presa no chão em (x, base): balança (graus) e às vezes dá boing (estica e encolhe)."""
+    b = _boing(t, semente)
+    fase = random.Random(f"fase:{semente}").uniform(0, 6.28)
+    a = balanco * math.sin(2 * math.pi * t / periodo + fase)
+    return (f'<g transform="translate({x:.1f},{base:.1f}) rotate({a:.2f}) scale({1 / b:.4f},{b:.4f}) '
+            f'translate({-x:.1f},{-base:.1f})">{svg_txt}</g>')
 
 
 def parede_tabuas(cor: str, y0: float, y1: float, rng: random.Random) -> str:
@@ -36,7 +72,7 @@ def parede_tabuas(cor: str, y0: float, y1: float, rng: random.Random) -> str:
     x = 0.0
     while x < L:
         x += rng.uniform(70, 120)
-        s += traco.linha_fina([(x, y0), (x + rng.uniform(-3, 3), y1)], 3.0)
+        s += traco.linha_fina([(x, y0), (x + rng.uniform(-14, 14), (y0 + y1) / 2), (x + rng.uniform(-10, 10), y1)], 3.0)
         for _ in range(2):           # nós da madeira
             yy = rng.uniform(y0 + 60, y1 - 60)
             s += traco.linha_fina([(x - 30, yy), (x - 22, yy - 4), (x - 14, yy)], 2.0)
@@ -144,9 +180,16 @@ def trono(x: float, y: float, cor: str, estofado: str) -> str:
 
 
 def casa(x: float, base: float, w: float, h: float, parede: str, telhado: str) -> str:
-    s = traco.luz_diagonal(_ret(x, base - h, w, h), parede, suave=False)
-    s += traco.luz_diagonal([(x - 20, base - h + 4), (x + w / 2, base - h - w * 0.45), (x + w + 20, base - h + 4)], telhado,
-                            suave=False)
+    rng = random.Random(f"casa:{x:.0f}:{h:.0f}")
+    tomba = rng.uniform(0.08, 0.17) * h * rng.choice((-1, 1))     # casas tortas, cada uma para um lado
+    bar = rng.uniform(10, 26)                                       # parede barriguda
+    corpo = _torto([(x + tomba, base - h), (x + w / 2 + tomba * 0.9, base - h - rng.uniform(-14, 14)),
+                    (x + w + tomba, base - h), (x + w + tomba * 0.5 + bar, base - h / 2), (x + w, base),
+                    (x + w / 2, base + 4), (x, base), (x + tomba * 0.5 - bar, base - h / 2)], 8, "casa")
+    s = traco.luz_diagonal(corpo, parede)
+    pico = (x + w / 2 + tomba * 1.3 + rng.uniform(-20, 20), base - h - w * rng.uniform(0.35, 0.6))
+    s += traco.luz_diagonal(_torto([(x - 24 + tomba, base - h + 6), pico, (x + w + 24 + tomba, base - h + 6)], 5, "tel"),
+                            telhado, suave=False)
     s += traco.forma(_ret(x + w * 0.2, base - h * 0.62, w * 0.25, h * 0.25), "#f2e2a8", contorno=3, suave=False)
     s += traco.forma(_ret(x + w * 0.58, base - h * 0.45, w * 0.24, h * 0.45), misturar(parede, "#1d1a17", 0.35),
                      contorno=3, suave=False)
@@ -154,15 +197,19 @@ def casa(x: float, base: float, w: float, h: float, parede: str, telhado: str) -
 
 
 def colina(y: float, cor: str, rng: random.Random, amp: float = 60) -> str:
-    pts = [(-20, A)] + [(x, y + math.sin(x / 210 + rng.random()) * amp) for x in range(-20, L + 60, 120)] + [(L + 20, A)]
+    pts = [(-20, A)] + [(x, y + math.sin(x / 210 + rng.random()) * amp + rng.uniform(-25, 25)) for x in range(-20, L + 60, 90)] + [(L + 20, A)]
     return traco.luz_diagonal(pts, cor)
 
 
 def arvore(x: float, base: float, esc: float, copa: str, tronco_cor: str = MADEIRA) -> str:
-    s = traco.luz_diagonal([(x - 14 * esc, base), (x - 9 * esc, base - 160 * esc), (x + 9 * esc, base - 160 * esc),
-                            (x + 14 * esc, base)], tronco_cor, suave=False)
-    pts = [(x + math.cos(a) * 95 * esc * (1 + 0.12 * math.sin(a * 5)), base - 230 * esc + math.sin(a) * 85 * esc)
-           for a in [k * 2 * math.pi / 14 for k in range(14)]]
+    curva = random.Random(f"arv:{x:.0f}").uniform(-30, 30) * esc
+    s = traco.luz_diagonal([(x - 16 * esc, base), (x - 10 * esc + curva * 0.5, base - 90 * esc), (x - 8 * esc + curva, base - 170 * esc),
+                            (x + 8 * esc + curva, base - 170 * esc), (x + 10 * esc + curva * 0.5, base - 90 * esc),
+                            (x + 16 * esc, base)], tronco_cor)
+    x += curva
+    rq = random.Random(f"copa:{x:.0f}")
+    pts = [(x + math.cos(a) * 95 * esc * rq.uniform(0.75, 1.25), base - 230 * esc + math.sin(a) * 85 * esc * rq.uniform(0.8, 1.2))
+           for a in [k * 2 * math.pi / 12 for k in range(12)]]
     return s + traco.luz_diagonal(pts, copa)
 
 
@@ -170,10 +217,12 @@ def cerca(y: float, cor: str, x0: float = 0, x1: float = L) -> str:
     s = traco.forma(_ret(x0, y - 70, x1 - x0, 14), cor, contorno=3, suave=False)
     s += traco.forma(_ret(x0, y - 30, x1 - x0, 14), cor, contorno=3, suave=False)
     x = x0 + 10
+    rng = random.Random(f"cerca:{y:.0f}:{x0:.0f}")
     while x < x1:
-        s += traco.luz_diagonal([(x, y), (x, y - 100), (x + 14, y - 116), (x + 28, y - 100), (x + 28, y)], cor, contorno=3,
-                                suave=False)
-        x += 62
+        alt, tomba = rng.uniform(85, 125), rng.uniform(-9, 9)
+        s += traco.luz_diagonal([(x, y), (x + tomba, y - alt), (x + 14 + tomba, y - alt - 16), (x + 28 + tomba, y - alt),
+                                 (x + 28, y)], cor, contorno=3, suave=False)
+        x += rng.uniform(52, 72)
     return s
 
 
@@ -258,25 +307,39 @@ def tapete(cor: str, borda: str) -> str:
 
 # --------------------------------------------------------------------------- receitas
 
-Receita = Callable[[list[str], str, random.Random], dict[str, str]]
+Receita = Callable[[list[str], str, random.Random], dict]
 
 
-def _sala_trono(p: list[str], luz: str, rng: random.Random) -> dict[str, str]:
+def _estandarte(x: float, cor: str, t: float, fase: float) -> str:
+    onda = 10 * math.sin(t * 2.2 + fase)
+    return traco.luz_diagonal([(x, 200), (x + 90, 200), (x + 90 + onda, 560), (x + 45 + onda * 0.6, 515),
+                               (x + onda, 560)], cor, suave=False)
+
+
+def _pendurado(nome: str, x: float, y: float, esc: float, t: float, fase: float) -> str:
+    """Objeto pendurado num prego, balançando de leve."""
+    a = 6 * math.sin(t * 1.8 + fase)
+    prego = f'<circle cx="{x:.0f}" cy="{y:.0f}" r="5" fill="#1d1a17"/>'
+    return prego + f'<g transform="rotate({a:.2f} {x:.0f} {y:.0f})">{objetos.solto(nome, x, y, esc)}</g>'
+
+
+def _sala_trono(p: list[str], luz: str, rng: random.Random) -> dict:
     jan = (110, 420, 230, 330)
     ceu = parede_tabuas(p[0], 0, CHAO, rng)
     fundo = janela(*jan, MADEIRA, "#dfe9ee" if luz != "noite" else "#2a3858")
     fundo += quadro_parede(680, 330, 250, 200, p[1], p[2])
-    for x in (420, 900):          # estandartes
-        fundo += traco.luz_diagonal([(x, 200), (x + 90, 200), (x + 90, 560), (x + 45, 520), (x, 560)], p[2], suave=False)
     fundo += piso_tabuas(misturar(p[3], MADEIRA, 0.35))
     meio = trono(560, CHAO + 40, p[1], misturar(p[2], "#b8324a", 0.4)) + tapete("#a8323a", p[1])
     if luz == "interior":
         meio = facho(*jan) + meio
-    frente = vaso_planta(90, A + 40, 1.4, p[1], p[2])
-    return {"ceu": ceu, "fundo": fundo, "meio": meio, "frente": frente}
+    sp = rng.randrange(1 << 30)
+    vaso = vaso_planta(90, A + 40, 1.4, p[1], p[2])
+    anim = [("fundo", lambda t: _estandarte(420, p[2], t, 0.0) + _estandarte(900, p[2], t, 1.7)),
+            ("frente", lambda t: _elastico(vaso, 90, A + 40, t, sp, balanco=2.0))]
+    return {"ceu": ceu, "fundo": fundo, "meio": meio, "frente": "", "anim": anim}
 
 
-def _cozinha(p: list[str], luz: str, rng: random.Random) -> dict[str, str]:
+def _cozinha(p: list[str], luz: str, rng: random.Random) -> dict:
     jan = (640, 360, 240, 300)
     ceu = parede_azulejo(misturar(p[4], p[2], 0.25), 0, CHAO)
     fundo = janela(*jan, MADEIRA, "#dfe9ee" if luz != "noite" else "#2a3858")
@@ -287,79 +350,110 @@ def _cozinha(p: list[str], luz: str, rng: random.Random) -> dict[str, str]:
     if luz == "interior":
         meio = facho(*jan) + meio
     frente = traco.luz_diagonal(_ret(780, A - 150, 320, 160), misturar(MADEIRA, p[1], 0.2), suave=False)
-    return {"ceu": ceu, "fundo": fundo, "meio": meio, "frente": frente}
+    anim = [("fundo", lambda t: _pendurado("concha", 960, 760, 1.2, t, 0.4) + _pendurado("panela", 590, 980, 0.8, t, 2.0))]
+    return {"ceu": ceu, "fundo": fundo, "meio": meio, "frente": frente, "anim": anim}
 
 
-def _quintal(p: list[str], luz: str, rng: random.Random) -> dict[str, str]:
+def _quintal(p: list[str], luz: str, rng: random.Random) -> dict:
     noite = luz == "noite"
     ceu = f'<rect width="{L}" height="{A}" fill="{misturar(p[4], "#bcd8e8", 0.45) if not noite else "#1e2a44"}"/>'
     ceu += lua(840, 300, 70) if noite else sol(840, 300, 80)
     if not noite:
         ceu += nuvem(260, 380, 1.1) + nuvem(700, 560, 0.8)
-    fundo = colina(CHAO - 260, misturar(p[2], p[4], 0.35), rng, 50) + casa(120, CHAO - 40, 300, 260, p[3], p[0])
-    fundo += arvore(820, CHAO - 30, 1.3, p[2])
+    fundo = colina(CHAO - 260, misturar(p[2], p[4], 0.35), rng, 50)
     meio = chao_terra(misturar(p[3], p[2], 0.25), CHAO, rng) + cerca(CHAO + 20, misturar(p[4], MADEIRA, 0.2), 450, L)
-    frente = arbusto(130, A + 20, 1.3, misturar(p[2], "#1d1a17", 0.1))
-    return {"ceu": ceu, "fundo": fundo, "meio": meio, "frente": frente}
+    sc, sa, sb = (rng.randrange(1 << 30) for _ in range(3))
+    casa_s = casa(120, CHAO - 40, 300, 260, p[3], p[0])
+    arv = arvore(820, CHAO - 30, 1.3, p[2])
+    arb = arbusto(130, A + 20, 1.3, misturar(p[2], "#1d1a17", 0.1))
+    anim = [("fundo", lambda t: _elastico(casa_s, 270, CHAO - 40, t, sc) + _elastico(arv, 820, CHAO - 30, t, sa, balanco=2.5)),
+            ("frente", lambda t: _elastico(arb, 130, A + 20, t, sb, balanco=1.5))]
+    return {"ceu": ceu, "fundo": fundo, "meio": meio, "frente": "", "anim": anim}
 
 
-def _rua_vila(p: list[str], luz: str, rng: random.Random) -> dict[str, str]:
+def _rua_vila(p: list[str], luz: str, rng: random.Random) -> dict:
     noite = luz == "noite"
     ceu = f'<rect width="{L}" height="{A}" fill="{misturar(p[4], "#bcd8e8", 0.35) if not noite else "#1e2a44"}"/>'
     ceu += lua(180, 260, 60) if noite else nuvem(250, 300, 1.0) + nuvem(800, 420, 0.9)
-    fundo = ""
-    x = -40
-    k = 0
+    casas = []
+    x, k = -40.0, 0
     while x < L:
         w = rng.uniform(220, 300)
-        fundo += casa(x, CHAO - 10, w, rng.uniform(300, 460), [p[3], p[0], p[4], p[1]][k % 4], [p[2], p[0], p[2], p[1]][(k + 1) % 4])
+        casas.append((x, w, casa(x, CHAO - 10, w, rng.uniform(300, 460), [p[3], p[0], p[4], p[1]][k % 4],
+                                 [p[2], p[0], p[2], p[1]][(k + 1) % 4])))
         x += w + 30
         k += 1
+    pula = rng.randrange(len(casas))
+    fundo = "".join(c for i, (_, _, c) in enumerate(casas) if i != pula)
     meio = chao_terra(misturar(p[3], "#9a8f80", 0.4), CHAO)
     meio += traco.forma([(-10, CHAO + 180), (L + 10, CHAO + 120), (L + 10, CHAO + 210), (-10, CHAO + 270)],
                         misturar(p[3], "#7a7068", 0.45), contorno=3)
-    frente = (traco.luz_diagonal(_ret(950, 700, 26, A - 700), "#3a3f4a", suave=False)
-              + traco.luz_diagonal(_ret(912, 640, 100, 80), "#3a3f4a", suave=False)
-              + f'<circle cx="962" cy="700" r="30" fill="#f6e08a" opacity="{0.9 if noite else 0.4}"/>')
-    return {"ceu": ceu, "fundo": fundo, "meio": meio, "frente": frente}
+    poste = (traco.luz_diagonal(_ret(950, 700, 26, A - 700), "#3a3f4a", suave=False)
+             + traco.luz_diagonal(_ret(912, 640, 100, 80), "#3a3f4a", suave=False)
+             + f'<circle cx="962" cy="700" r="30" fill="#f6e08a" opacity="{0.9 if noite else 0.4}"/>')
+    sc, sp = rng.randrange(1 << 30), rng.randrange(1 << 30)
+    px, pw, pc = casas[pula]
+    anim = [("fundo", lambda t: _elastico(pc, px + pw / 2, CHAO - 10, t, sc)),
+            ("frente", lambda t: _elastico(poste, 962, A, t, sp, balanco=0.8))]
+    return {"ceu": ceu, "fundo": fundo, "meio": meio, "frente": "", "anim": anim}
 
 
-def _campo_noite(p: list[str], luz: str, rng: random.Random) -> dict[str, str]:
+def _campo_noite(p: list[str], luz: str, rng: random.Random) -> dict:
     escuro = luz == "noite"
     ceu = f'<rect width="{L}" height="{A}" fill="{"#1c2742" if escuro else misturar(p[4], "#bcd8e8", 0.4)}"/>'
     ceu += lua(760, 330, 85) if escuro else sol(760, 330, 85)
     fundo = colina(CHAO - 300, misturar(p[2], p[0], 0.4), rng, 70) + colina(CHAO - 160, p[2], rng, 40)
-    fundo += arvore(180, CHAO - 120, 1.0, misturar(p[2], "#1d1a17", 0.2)) + arvore(980, CHAO - 90, 1.2, p[2])
     meio = chao_terra(misturar(p[2], p[3], 0.3), CHAO, rng) + cerca(CHAO + 10, misturar(p[4], MADEIRA, 0.3), 0, 560)
-    frente = arbusto(980, A + 40, 1.4, misturar(p[2], "#1d1a17", 0.25))
-    return {"ceu": ceu, "fundo": fundo, "meio": meio, "frente": frente}
+    a1 = arvore(180, CHAO - 120, 1.0, misturar(p[2], "#1d1a17", 0.2))
+    a2 = arvore(980, CHAO - 90, 1.2, p[2])
+    arb = arbusto(980, A + 40, 1.4, misturar(p[2], "#1d1a17", 0.25))
+    s1, s2, s3 = (rng.randrange(1 << 30) for _ in range(3))
+    anim = [("fundo", lambda t: _elastico(a1, 180, CHAO - 120, t, s1, 2.0) + _elastico(a2, 980, CHAO - 90, t, s2, 2.5)),
+            ("frente", lambda t: _elastico(arb, 980, A + 40, t, s3, 1.5))]
+    return {"ceu": ceu, "fundo": fundo, "meio": meio, "frente": "", "anim": anim}
 
 
-def _oficina(p: list[str], luz: str, rng: random.Random) -> dict[str, str]:
+def _oficina(p: list[str], luz: str, rng: random.Random) -> dict:
     jan = (700, 380, 230, 280)
     ceu = parede_tabuas(misturar(p[0], MADEIRA, 0.4), 0, CHAO, rng)
     fundo = janela(*jan, MADEIRA, "#dfe9ee" if luz != "noite" else "#2a3858")
     fundo += prateleira(60, 560, 520, ["#9aa1a8", p[1], p[2]], rng)
-    fundo += objetos.solto("peca_engrenagem", 200, 340, 1.4) + objetos.solto("peca_engrenagem", 330, 300, 0.9)
     fundo += piso_tabuas(misturar(p[3], "#5a5f66", 0.35))
     meio = bancada(560, CHAO + 60, 480, MADEIRA) + objetos.solto("lupa", 800, CHAO - 20, 1.0, -70)
     if luz == "interior":
         meio = facho(*jan) + meio
-    frente = objetos.solto("peca_engrenagem", 90, A - 60, 3.2)
-    return {"ceu": ceu, "fundo": fundo, "meio": meio, "frente": frente}
+    anim = [("fundo", lambda t: objetos.solto("peca_engrenagem", 200, 340, 1.4, t * 30)
+             + objetos.solto("peca_engrenagem", 318, 290, 0.9, -t * 47 + 11)),
+            ("frente", lambda t: objetos.solto("peca_engrenagem", 90, A - 60, 3.2, t * 12))]
+    return {"ceu": ceu, "fundo": fundo, "meio": meio, "frente": "", "anim": anim}
 
 
-def _laboratorio_branco(p: list[str], luz: str, rng: random.Random) -> dict[str, str]:
+def _laboratorio_branco(p: list[str], luz: str, rng: random.Random) -> dict:
     jan = (760, 360, 220, 300)
     ceu = parede_azulejo(misturar(p[4], "#ffffff", 0.4), 0, CHAO)
     fundo = janela(*jan, "#c9c4b8", "#dfe9ee" if luz != "noite" else "#2a3858")
     fundo += lousa(70, 330, 560, 360, rng)
     fundo += piso_tabuas(misturar(p[4], "#9aa1a8", 0.35))
-    meio = bancada(40, CHAO + 60, 600, "#c9c4b8") + frascos(110, CHAO + 20, [p[0], p[1], p[2], "#7aa95c"])
+    meio = bancada(40, CHAO + 60, 600, "#c9c4b8")
     if luz == "interior":
         meio = facho(*jan) + meio
-    frente = frascos(880, A - 30, [p[1], p[2]])
-    return {"ceu": ceu, "fundo": fundo, "meio": meio, "frente": frente}
+    s1, s2 = rng.randrange(1 << 30), rng.randrange(1 << 30)
+    fr = frascos(110, CHAO + 20, [p[0], p[1], p[2], "#7aa95c"])
+    fr2 = frascos(880, A - 30, [p[1], p[2]])
+    anim = [("meio", lambda t: _elastico(fr, 215, CHAO + 20, t, s1) + _bolhas(110, CHAO - 4, t)),
+            ("frente", lambda t: _elastico(fr2, 915, A - 30, t, s2))]
+    return {"ceu": ceu, "fundo": fundo, "meio": meio, "frente": "", "anim": anim}
+
+
+def _bolhas(x: float, y: float, t: float) -> str:
+    s = ""
+    for k in range(4):
+        cx = x + k * 70
+        for j in range(3):
+            fase = (t * 0.9 + j / 3 + k * 0.17) % 1.0
+            s += (f'<circle cx="{cx + math.sin(fase * 9 + k) * 5:.1f}" cy="{y - 60 - fase * 90:.1f}" r="{3 + 4 * fase:.1f}" '
+                  f'fill="none" stroke="#1d1a17" stroke-width="1.6" opacity="{0.8 * (1 - fase):.2f}"/>')
+    return s
 
 
 CENARIOS: dict[str, dict] = {
@@ -385,16 +479,32 @@ def _tingir(svg_txt: str, alvo: str, quanto: float) -> str:
     return _HEX.sub(lambda m: misturar(m.group(0), alvo, quanto), svg_txt)
 
 
-def camadas(nome: str, luz: str, paleta: list[str], semente: int) -> dict[str, str]:
-    rec = _validar(nome, luz)
-    pal = validar_paleta(paleta)
+@lru_cache(maxsize=32)
+def _estatico(nome: str, luz: str, pal: tuple[str, ...], semente: int) -> tuple[dict[str, str], list, str]:
     rng = random.Random(f"cenario:{nome}:{semente}")
-    c = rec["receita"](pal, luz, rng)
+    c = CENARIOS[nome]["receita"](list(pal), luz, rng)
+    anim = c.pop("anim", [])
     papel = pal[4] if len(pal) > 4 else "#f2e6cc"
     c["fundo"] = _tingir(c["fundo"], papel, 0.16)            # véu: o fundo recua
     c["ceu"] = _tingir(c["ceu"], papel, 0.10)
     if luz == "noite":
         c = {k: _tingir(v, NOITE, 0.38) for k, v in c.items()}
+    return c, anim, papel
+
+
+def camadas(nome: str, luz: str, paleta: list[str], semente: int, t: float = 0.0) -> dict[str, str]:
+    """As 4 camadas no segundo t (peças animadas balançam e às vezes dão boing)."""
+    _validar(nome, luz)
+    pal = tuple(validar_paleta(paleta))
+    est, anim, papel = _estatico(nome, luz, pal, semente)
+    c = dict(est)
+    for camada, fn in anim:
+        txt = fn(t)
+        if camada == "fundo":
+            txt = _tingir(txt, papel, 0.16)
+        if luz == "noite":
+            txt = _tingir(txt, NOITE, 0.38)
+        c[camada] += txt
     return c
 
 
@@ -473,7 +583,7 @@ def amostra(destino: Path | None = None) -> Path:
     cw, ch = int(L * esc), int(A * esc)
     partes = []
     for i, (n, luz) in enumerate(combos):
-        c = camadas(n, luz, pal, 1)
+        c = camadas(n, luz, pal, 1, 1.0)
         conteudo = c["ceu"] + c["fundo"] + vida(n, luz, 1.0, 1) + c["meio"] + c["frente"]
         partes.append(f'<g transform="translate({(i % 5) * cw},{(i // 5) * ch}) scale({esc})">'
                       f'<svg width="{L}" height="{A}" viewBox="0 0 {L} {A}">{conteudo}</svg></g>')
