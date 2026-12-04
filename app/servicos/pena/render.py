@@ -8,6 +8,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import json
+import multiprocessing
 import os
 import subprocess
 import tempfile
@@ -181,7 +182,9 @@ def _quadros(cena_r: dict, tempos_s: list[float], largura: int, processos: int):
             tam, dados = _quadro_bytes((t, largura))
             yield Image.frombytes("RGB", tam, dados)
         return
-    with ProcessPoolExecutor(max_workers=processos, initializer=_iniciar, initargs=(cena_r,)) as pool:
+    # spawn: o render roda numa thread do servidor, e fork com threads vivas pode travar o processo filho
+    with ProcessPoolExecutor(max_workers=processos, initializer=_iniciar, initargs=(cena_r,),
+                             mp_context=multiprocessing.get_context("spawn")) as pool:
         for k in range(0, len(tempos_s), BLOCO):
             for tam, dados in pool.map(_quadro_bytes, [(t, largura) for t in tempos_s[k:k + BLOCO]]):
                 yield Image.frombytes("RGB", tam, dados)

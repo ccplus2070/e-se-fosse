@@ -120,8 +120,9 @@ def test_paralelo_limita_processos(monkeypatch, tmp_path):
     visto = {}
 
     class Falso:
-        def __init__(self, max_workers=None, initializer=None, initargs=()):
+        def __init__(self, max_workers=None, initializer=None, initargs=(), mp_context=None):
             visto["n"] = max_workers
+            visto["ctx"] = mp_context.get_start_method() if mp_context else None
             if initializer:
                 initializer(*initargs)
 
@@ -140,6 +141,7 @@ def test_paralelo_limita_processos(monkeypatch, tmp_path):
     r = json.loads((tmp_path / "cena_resolvida.json").read_text(encoding="utf-8"))
     render.video(r, tmp_path / "audio.wav", tmp_path / "v.mp4", 270, ate_s=0.5)
     assert 1 <= visto["n"] <= 4
+    assert visto["ctx"] == "spawn"            # nunca fork de dentro do servidor (threads + fork travam)
 
 
 def test_silencio_do_fim_da_fala_nao_alonga_o_plano(tmp_path, monkeypatch):
