@@ -27,7 +27,7 @@ def test_rodar_faz_a_mesma_cena_sem_e_com_as_melhorias(tmp_path, monkeypatch):
 
     async def produzir(roteiro, pasta, atores, **kw):
         pedidos.append((roteiro["melhorias_motor"], kw["estilo"], kw["apenas_video"], roteiro["cenas"]))
-        Path(pasta).mkdir(parents=True)
+        Path(pasta).mkdir(parents=True, exist_ok=True)
         return {"short": str(_mp4(Path(pasta) / "short.mp4", "red" if not roteiro["melhorias_motor"] else "blue"))}
 
     monkeypatch.setattr(produtor, "produzir", produzir)
@@ -61,3 +61,18 @@ def test_rota_comparar_sem_roteiro_explica_e_com_roteiro_poe_na_fila(monkeypatch
     r = _cliente().post(f"/api/episodios/{com}/comparar?estilo=2d")
     assert r.status_code == 202 and r.json()["tipo"] == "comparar"
     assert fila._trabalhos[r.json()["id"]].parametros == {"estilo": "2d"}
+
+
+def test_rodar_reaproveita_as_vozes_do_primeiro_lado(tmp_path, monkeypatch):
+    vistos = []
+
+    async def produzir(roteiro, pasta, atores, **kw):
+        pasta = Path(pasta)
+        vistos.append((pasta / "audio" / "00-leo.wav").exists())
+        (pasta / "audio").mkdir(parents=True, exist_ok=True)
+        (pasta / "audio" / "00-leo.wav").write_bytes(b"voz")
+        return {"short": str(_mp4(pasta / "short.mp4", "red"))}
+
+    monkeypatch.setattr(produtor, "produzir", produzir)
+    asyncio.run(comparar.rodar({"titulo": "X", "cenas": [{"id": 1}]}, {}, 7, "2d", tmp_path))
+    assert vistos == [False, True]

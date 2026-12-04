@@ -13,7 +13,8 @@ from pathlib import Path
 
 import numpy as np
 
-from . import elenco_audio, mola, montagem, voz
+from . import elenco_audio, encenacao, montagem, voz
+from .vetor import objetos as biblioteca
 
 INTERVALO_S = 4.0
 GANHO = 0.5                      # −6 dB em relação à fala
@@ -49,9 +50,11 @@ def batidas(linha: list[dict]) -> list[tuple[float, str]]:
         if b.get("tipo") != "cena":
             continue
         dur = b["fim"] - b["inicio"]
-        for o in (b.get("cena") or {}).get("objetos_cena") or []:
-            ini, fim = float(o.get("inicio", 0)), float(o.get("fim", 1))
-            for p, som in BATIDAS.get(mola.normalizar(o.get("acao")), ()):
+        for o in encenacao.preparar(b.get("cena") or {})[1]:
+            if biblioteca.carregar(o["objeto"]) is None:        # sem desenho, o 2D nem mostra: sem som
+                continue
+            ini, fim = o["inicio"], o["fim"]
+            for p, som in BATIDAS.get(o["acao"], ()):
                 saida.append((b["inicio"] + (ini + p * (fim - ini)) * dur, som))
     return sorted(saida)
 
@@ -70,14 +73,21 @@ def recortar(onda: np.ndarray, segundos: float) -> np.ndarray:
 
 
 async def preparar(linha: list[dict], personagens: dict[str, dict], pasta: Path,
-                   rascunho: bool = False) -> list[dict]:
-    """Gera (ou reaproveita) o wav de cada som. Devolve [{t, fim, arquivo}] só dos que deram certo."""
+                   provedor: str = "edge", narrador: bool = False) -> list[dict]:
+    """Gera (ou reaproveita) o wav de cada som. Devolve [{t, fim, arquivo}] só dos que deram certo.
+
+    `provedor` é o que falou as falas do episódio e `narrador` diz se o Narrador entrou no elenco
+    delas: com os dois iguais, cada personagem sai com a mesma voz e o mesmo timbre das falas.
+    """
     evs = eventos(linha)
     if not evs:
         return []
     pasta.mkdir(parents=True, exist_ok=True)
-    escolha = await voz.provedor_do_episodio(rascunho)
-    vozes = voz.vozes_do_elenco(dict(personagens))
+    escolha = {"provedor": provedor}
+    elenco = dict(personagens)
+    if narrador and "Narrador" not in elenco:
+        elenco["Narrador"] = {"nome": "Narrador", "papel": "narrador"}
+    vozes = voz.vozes_do_elenco(elenco)
     tons = voz.tons_do_elenco(vozes)
     saida = []
     for ev in evs:
@@ -96,7 +106,7 @@ async def preparar(linha: list[dict], personagens: dict[str, dict], pasta: Path,
             wav = pasta / f"{chave}.wav"
             if not wav.exists():
                 mp3 = wav.with_suffix(".mp3")
-                await voz.falar(texto, perfil, mp3, provedor=escolha.get("provedor"), cair_para_edge=True)
+                await voz.falar(texto, perfil, mp3, provedor=provedor, cair_para_edge=False)
                 montagem.mp3_para_wav(mp3, wav)
             saida.append({"t": ev["t"], "fim": ev["fim"], "arquivo": wav})
         except Exception as erro:          # um som a menos não derruba o episódio

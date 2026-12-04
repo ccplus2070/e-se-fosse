@@ -527,7 +527,7 @@ async def _gerar_vozes_com(roteiro: dict, personagens: dict[str, dict], pasta: P
         return {
             "cena": cena_id, "personagem": nome, "texto": original,
             "arquivo": wav, "duracao": montagem.duracao_wav(wav),
-            "emocao": emocao, "tom_voz": tom,
+            "emocao": emocao, "tom_voz": tom, "provedor": escolha["provedor"],
             # o diretor decidiu o corpo desta fala; a linha do tempo leva
             "movimento": movimento, "final": final,
         }
@@ -942,7 +942,6 @@ def render_formato(roteiro: dict, linha: list[dict], personagens: dict[str, dict
     cores = {nome: CORES_LEGENDA[i % len(CORES_LEGENDA)]
              for i, nome in enumerate(sorted(personagens))}
     resolvidos = 0
-    relogio_ini, relogio_fim = 8 * 60 + 30, 18 * 60
     melhorias_ligadas = melhorias.ligadas(roteiro)
 
     cache_fundo: dict[tuple, Image.Image] = {}
@@ -1090,7 +1089,8 @@ def render_formato(roteiro: dict, linha: list[dict], personagens: dict[str, dict
                                 0.5 + (pan - 0.5) * 0.65)
         if melhorias_ligadas:
             # vida no fundo (atrás dos atores) e a luz do céu seguindo o relógio do episódio
-            fundo = ceu.aplicar(vida.desenhar(fundo, cena, t), ceu.tom(ceu.minutos_em(t, duracao), cena.get("hora")))
+            fundo = ceu.aplicar(vida.desenhar(fundo, cena, t),
+                                ceu.tom(ceu.minutos_do_bloco(linha, bloco), cena.get("hora")))
 
         no_ar = [p for p in cena.get("personagens", [])]
         if fechar_no_falante:
@@ -1246,8 +1246,7 @@ def render_formato(roteiro: dict, linha: list[dict], personagens: dict[str, dict
                            "contorno": False, "pode_sair": True})
         if resolvidos != cena.get("resolvidos", resolvidos):
             resolvidos = cena.get("resolvidos", resolvidos)
-        minutos = relogio_ini + (relogio_fim - relogio_ini) * (
-            linha.index(bloco) / max(1, len(linha) - 1))
+        minutos = ceu.minutos_do_bloco(linha, bloco)
         hud = {"rotulo": roteiro.get("hud_rotulo", "RESOLVIDOS"),
                "valor": cena.get("resolvidos", 0),
                "relogio": f"{int(minutos // 60):02d}:{int(minutos % 60):02d}"}
@@ -1689,8 +1688,11 @@ async def _produzir(roteiro: dict, pasta: Path, personagens: dict[str, dict],
     extras_som: dict[str, Any] = {}
     if melhorias.ligadas(roteiro):
         from . import sons_voz
-        extras_som = {"sons_voz": await sons_voz.preparar(linha, personagens, pasta / "audio" / "reacoes",
-                                                          rascunho=rascunho),
+        # a mesma voz das falas (o provedor que de fato falou, o Narrador no elenco como nas falas)
+        extras_som = {"sons_voz": await sons_voz.preparar(
+                          linha, personagens, pasta / "audio" / "reacoes",
+                          provedor=next((f["provedor"] for f in falas if f.get("provedor")), "edge"),
+                          narrador=bool(_texto_do_cta(roteiro))),
                       "batidas": sons_voz.batidas(linha)}
     trilha = await trava.em_thread(
         render_audio, roteiro, linha, personagens, pasta / "audio" / "mix.wav", **extras_som)

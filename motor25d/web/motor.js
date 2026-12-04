@@ -304,6 +304,40 @@ Object.entries(P.cenarios || {}).forEach(([id, c], i) => {
 });
 cena.fog = new THREE.Fog('#4a86c9', 10, 26);
 
+// ------------------------------------------------------------------ céu passando o tempo
+// A mesma luz do 2D (app/servicos/ceu.py): multiplica a cor do CENÁRIO (pintura, paredes, chão, neblina)
+// pela cor do céu com a força do pacote. Personagens e objetos ficam com a cor deles, como no 2D.
+const TINGIR = [];
+{
+  const vistos = new Set();
+  for (const c of Object.values(CENARIOS)) c.grupo.traverse((o) => {
+    for (const m of [].concat(o.material || [])) {
+      if (m.color && !vistos.has(m)) { vistos.add(m); TINGIR.push({ m, cor: m.color.clone() }); }
+    }
+  });
+}
+const NEBLINA = cena.fog.color.clone();
+function tomCeu(t) {
+  const pts = P.ceu || [];
+  if (!pts.length) return null;
+  const i = pts.findIndex((p) => p.t > t);
+  const hex = (c) => [1, 3, 5].map((j) => parseInt(c.slice(j, j + 2), 16));
+  if (i <= 0) { const p = i === 0 ? pts[0] : pts[pts.length - 1]; return { cor: hex(p.cor), forca: p.forca }; }
+  const a = pts[i - 1], b = pts[i], k = (t - a.t) / Math.max(0.001, b.t - a.t);
+  const ca = hex(a.cor), cb = hex(b.cor);
+  return { cor: ca.map((v, j) => mix(v, cb[j], k)), forca: mix(a.forca, b.forca, k) };
+}
+const _fator = new THREE.Color();
+function ceu(t) {
+  const c = tomCeu(t);
+  if (!c) return;                                        // pacote antigo: nada muda
+  // fator em sRGB (como no 2D) levado para o espaço linear das cores do three.js
+  const f = c.cor.map((v) => Math.pow(1 - c.forca + c.forca * v / 255, 2.2));
+  _fator.setRGB(f[0], f[1], f[2]);
+  for (const { m, cor } of TINGIR) m.color.copy(cor).multiply(_fator);
+  cena.fog.color.copy(NEBLINA).multiply(_fator);
+}
+
 // ------------------------------------------------------------------ objetos de cena (mola, pulo, giro, queda)
 // Ficam no chão do cenário: x da tela vira o lado do palco, y vira o fundo. As curvas são as do 2D (mola.js).
 const M_POR_TELA = 3.0;                                  // 1 tela de altura no 2D ~ 3 m aqui (personagem ~1,45 m)
@@ -661,25 +695,7 @@ function fecho(t) {
     g2.restore();
   }
 }
-// céu passando o tempo: a mesma luz do 2D (multiplica a cor com a força do pacote)
-function tomCeu(t) {
-  const pts = P.ceu || [];
-  if (!pts.length) return null;
-  let i = pts.findIndex((p) => p.t > t);
-  if (i <= 0) return i === 0 ? pts[0] : pts[pts.length - 1];
-  const a = pts[i - 1], b = pts[i], k = (t - a.t) / Math.max(0.001, b.t - a.t);
-  const hex = (c) => [1, 3, 5].map((j) => parseInt(c.slice(j, j + 2), 16));
-  const ca = hex(a.cor), cb = hex(b.cor);
-  return { cor: `rgb(${ca.map((v, j) => Math.round(mix(v, cb[j], k))).join(',')})`, forca: mix(a.forca, b.forca, k) };
-}
-function ceu(t) {
-  const c = tomCeu(t);
-  if (!c || c.forca <= 0) return;
-  g2.save(); g2.globalCompositeOperation = 'multiply'; g2.globalAlpha = c.forca;
-  g2.fillStyle = c.cor; g2.fillRect(0, 0, L, A); g2.restore();
-}
 function hud(t) {
-  ceu(t);
   efeitos2d(t);
   fecho(t);
   const p = (P.legendas || []).find((w) => t >= w.ini && t < w.fim + 0.06);
@@ -708,6 +724,7 @@ window.quadro = (n) => {
     const ti = t + (i / sub) * (0.5 / FPS);
     const ri = i ? cameraEm(ti) : r;
     atuar(ti);
+    ceu(ti);
     for (const f of ANIMAR) f(ti);
     bokeh.uniforms.focus.value = camera.position.distanceTo(ri.foco || camera.position.clone().add(V(0, 0, -3)));
     acabamento.uniforms.semente.value = (n % 97) * 1.37;

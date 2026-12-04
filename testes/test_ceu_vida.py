@@ -79,3 +79,29 @@ def test_chave_ligada_muda_o_fundo_da_cena(monkeypatch):
     ligada = _fundos(monkeypatch, True, pasta)
     assert len(desligada) == len(ligada)
     assert any(not np.array_equal(x, y) for x, y in zip(desligada, ligada))
+
+
+def test_ceu_segue_o_relogio_da_tela_que_anda_por_cena():
+    linha = [{"tipo": "quadro0"}, {"tipo": "cena"}, {"tipo": "cena"}, {"tipo": "final"}]
+    assert ceu.minutos_do_bloco(linha, linha[1]) == ceu.RELOGIO_INI + (ceu.RELOGIO_FIM - ceu.RELOGIO_INI) / 3
+    assert ceu.minutos_do_bloco(linha, linha[3]) == ceu.RELOGIO_FIM
+
+
+def test_ceu_do_2d_usa_o_mesmo_horario_do_hud(monkeypatch):
+    from app.servicos.vetor import escolha
+    roteiro = _roteiro()
+    roteiro["melhorias_motor"] = True
+    monkeypatch.setattr(escolha, "tipos", lambda: {})
+    vistos = []
+    original = ceu.tom
+    monkeypatch.setattr(ceu, "tom", lambda m, h: vistos.append(m) or original(m, h))
+    huds = []
+
+    def compor(f, fundo, atores, **kw):
+        if kw.get("hud"):
+            huds.append(kw["hud"]["relogio"])
+        return Image.new("RGB", (f.largura, f.altura))
+
+    monkeypatch.setattr(montagem, "compor_quadro", compor)
+    list(produtor.render_formato(roteiro, _linha(roteiro), {}, PEQUENO, fps=10, pasta=_preparar_desenhos()))
+    assert vistos and {f"{int(m // 60):02d}:{int(m % 60):02d}" for m in vistos} == set(huds)

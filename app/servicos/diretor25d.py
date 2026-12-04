@@ -390,18 +390,22 @@ def montar_pacote(roteiro: dict[str, Any], linha: list[dict[str, Any]], personag
         "legendas": legendas, "titulo": titulo, "efeitos": efeitos, "final": final,
     }
     if ligadas:
-        pacote.update(vida="normal", ceu=_ceu(blocos, float(linha[-1]["fim"]), total),
-                      objetos=_objetos(blocos, cenarios, arquivos, audio.parent))
+        objs = _objetos(blocos, cenarios, arquivos, audio.parent)
+        for o in objs:                                   # a última cena vai até o fim do vídeo
+            if o["ate"] >= float(blocos[-1]["fim"]):
+                o["ate"] = round(total + 1, 3)
+        pacote.update(vida="normal", ceu=_ceu(linha, blocos, total), objetos=objs)
     return pacote, arquivos
 
 
-def _ceu(blocos: list[dict], duracao: float, total: float) -> list[dict]:
-    """Um ponto por segundo com a luz do céu (o motor.js interpola e multiplica, como o 2D)."""
+def _ceu(linha: list[dict], blocos: list[dict], total: float) -> list[dict]:
+    """Um ponto por segundo com a luz do céu: o horário do relógio da tela naquela cena (anda de cena
+    em cena, como no 2D). O motor.js interpola entre os pontos e tinge o cenário."""
     pontos = []
     for s in range(int(math.ceil(total)) + 1):
         bloco = next((b for b in blocos if b["inicio"] <= s < b["fim"]), blocos[0] if s < blocos[0]["inicio"]
                      else blocos[-1])
-        tom = ceu.tom(ceu.minutos_em(s, duracao), bloco["cena"].get("hora"))
+        tom = ceu.tom(ceu.minutos_do_bloco(linha, bloco), bloco["cena"].get("hora"))
         pontos.append({"t": s, "cor": ceu.cor_hex(tom), "forca": tom[3]})
     return pontos
 

@@ -44,7 +44,9 @@ def test_recortar_respeita_a_janela_e_termina_em_silencio():
     assert abs(cortada[-1]) < 0.05
 
 
-def test_batidas_dos_objetos_que_caem_ou_pulam():
+def test_batidas_dos_objetos_que_caem_ou_pulam(monkeypatch):
+    from app.servicos.vetor import objetos
+    monkeypatch.setattr(objetos, "carregar", lambda id_: {"w": 1})
     obj = {"objeto": "bola", "inicio": 0.0, "fim": 0.5, "acao": "cai"}
     linha = [_bloco(10, [], [obj, {**obj, "acao": "surge"}, {**obj, "acao": "pulo"}], fim=20)]
     bs = sons_voz.batidas(linha)
@@ -75,10 +77,6 @@ def test_preparar_gera_com_cache_e_pula_quem_falha(tmp_path, monkeypatch):
     monkeypatch.setattr(voz, "falar", falar)
     monkeypatch.setattr(montagem, "mp3_para_wav", lambda origem, destino: _wav(destino) or destino)
 
-    async def escolha(rascunho):
-        return {"provedor": "edge", "motor": "edge-tts"}
-
-    monkeypatch.setattr(voz, "provedor_do_episodio", escolha)
     linha = [_bloco(0, [_reacao("Léo", "bravo", 1.0), _reacao("Mel", "panico", 6.0)])]
     elenco = {"Léo": {"nome": "Léo"}, "Mel": {"nome": "Mel"}}
     sons = asyncio.run(sons_voz.preparar(linha, elenco, tmp_path))
@@ -120,3 +118,32 @@ def test_render_audio_poe_os_sons_6db_abaixo_da_fala_e_as_batidas(tmp_path, monk
 def test_recortar_tira_o_silencio_do_comeco():
     onda = np.concatenate([np.zeros(int(montagem.TAXA * 0.15)), np.ones(montagem.TAXA)])
     assert sons_voz.recortar(onda, 0.5)[0] == 1.0
+
+
+def test_preparar_usa_a_voz_das_falas_e_nao_troca_de_voz_quando_falha(tmp_path, monkeypatch):
+    usados = []
+
+    async def falar(texto, perfil, destino, **kw):
+        usados.append((kw.get("provedor"), kw.get("cair_para_edge"), perfil.voz_edge))
+        destino.write_bytes(b"mp3")
+        return {}
+
+    async def nao_chame(rascunho):
+        raise AssertionError("o provedor vem das falas")
+
+    monkeypatch.setattr(voz, "falar", falar)
+    monkeypatch.setattr(voz, "provedor_do_episodio", nao_chame)
+    monkeypatch.setattr(montagem, "mp3_para_wav", lambda origem, destino: _wav(destino) or destino)
+    elenco = {"Zeca": {"nome": "Zeca"}, "Léo": {"nome": "Léo"}}
+    linha = [_bloco(0, [_reacao("Zeca", "bravo", 1.0)])]
+    asyncio.run(sons_voz.preparar(linha, elenco, tmp_path, provedor="edge", narrador=True))
+    com_narrador = voz.vozes_do_elenco({**elenco, "Narrador": {"nome": "Narrador", "papel": "narrador"}})
+    assert usados == [("edge", False, com_narrador["Zeca"])]
+
+
+def test_batidas_ignoram_objeto_sem_desenho_e_fora_do_intervalo(monkeypatch):
+    from app.servicos.vetor import objetos
+    monkeypatch.setattr(objetos, "carregar", lambda id_: None if id_ == "fantasma" else {"w": 1})
+    obj = {"objeto": "bola", "inicio": 0.0, "fim": 0.5, "acao": "cai"}
+    linha = [_bloco(10, [], [obj, {**obj, "objeto": "fantasma"}], fim=20)]
+    assert sons_voz.batidas(linha) == [(13.5, "tombo")]

@@ -5,6 +5,7 @@ direita, que tem os sons pela voz). Nada é publicado e o roteiro do episódio n
 """
 from __future__ import annotations
 
+import shutil
 import subprocess
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -27,6 +28,9 @@ async def rodar(trecho: dict, atores: dict, eid: int, estilo: str, alvo: Path) -
         lados = []
         for ligada in (False, True):
             pasta = Path(tmp) / ("novo" if ligada else "hoje")
+            if ligada and (Path(tmp) / "hoje" / "audio").exists():
+                # as mesmas falas dos dois lados: sem gastar voz de novo e sem tempos diferentes
+                shutil.copytree(Path(tmp) / "hoje" / "audio", pasta / "audio", dirs_exist_ok=True)
             r = await produtor.produzir({**trecho, "melhorias_motor": ligada}, pasta, atores, rascunho=True,
                                         formatos=("short",), momentos=False, desenhar=False,
                                         episodio_id=eid, estilo=estilo, apenas_video=True)

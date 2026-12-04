@@ -13,8 +13,9 @@ FORCA_MAX = 0.18
 RELOGIO_INI, RELOGIO_FIM = 8 * 60 + 30, 18 * 60     # o mesmo relógio que aparece na tela
 
 
-def minutos_em(t: float, duracao: float) -> float:
-    return RELOGIO_INI + (RELOGIO_FIM - RELOGIO_INI) * min(1.0, max(0.0, t / max(0.001, duracao)))
+def minutos_do_bloco(linha: list[dict], bloco: dict) -> float:
+    """O horário que o relógio da tela mostra neste bloco (ele anda de cena em cena)."""
+    return RELOGIO_INI + (RELOGIO_FIM - RELOGIO_INI) * (linha.index(bloco) / max(1, len(linha) - 1))
 
 
 def cor_hex(t: tuple[int, int, int, float]) -> str:
