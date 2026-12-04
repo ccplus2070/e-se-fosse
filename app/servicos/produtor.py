@@ -18,8 +18,8 @@ import numpy as np
 from PIL import Image, ImageDraw
 
 from .. import config
-from . import (arte, camera, conferencia_fala, diretor, elenco_audio, encenacao,
-               imagem_ia, melhorias, mola, montagem, som_sintetico, trava, voz)
+from . import (arte, camera, ceu, conferencia_fala, diretor, elenco_audio, encenacao,
+               imagem_ia, melhorias, mola, montagem, som_sintetico, trava, vida, voz)
 from .montagem import LONGO, RASCUNHO_LONGO, RASCUNHO_SHORT, SHORT, Formato
 
 CORES_LEGENDA = [(255, 255, 255), (255, 212, 59), (142, 230, 255), (255, 154, 200),
@@ -1088,6 +1088,10 @@ def render_formato(roteiro: dict, linha: list[dict], personagens: dict[str, dict
         # o fundo anda menos que a frente: isso é o que dá profundidade
         fundo = camera.recortar(fundo_base, f.largura, f.altura, zoom,
                                 0.5 + (pan - 0.5) * 0.65)
+        if melhorias_ligadas:
+            # vida no fundo (atrás dos atores) e a luz do céu seguindo o relógio do episódio
+            minutos_ceu = relogio_ini + (relogio_fim - relogio_ini) * min(1.0, t / max(0.001, duracao))
+            fundo = ceu.aplicar(vida.desenhar(fundo, cena, t), ceu.tom(minutos_ceu, cena.get("hora")))
 
         no_ar = [p for p in cena.get("personagens", [])]
         if fechar_no_falante:
