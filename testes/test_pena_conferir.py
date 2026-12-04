@@ -91,3 +91,10 @@ def test_cena_exemplo_sem_avisos():
     c = json.loads(EXEMPLO.read_text(encoding="utf-8"))
     durs = [max(1.0, len(p["fala"]["texto"].split()) / 3.0) for p in c["planos"]]
     assert conferir.avisos(cena.resolver(c, [None] * len(durs), durs)) == []
+
+
+def test_silencio_nas_pontas_nao_deixa_a_voz_lenta():
+    c = {"semente": 1, "paleta": PAL, "elenco": [{"id": "rainha", "sexo": "f"}], "planos": [_plano(1.0)[0]]}
+    marcas = [[(0.4, 0.7, "a"), (0.75, 1.0, "rainha"), (1.05, 1.4, "olhou")]]     # 3 palavras em 1 s de fala
+    r = cena.resolver(c, marcas, [2.0])                                          # mp3 de 2 s (silêncio nas pontas)
+    assert [a["codigo"] for a in conferir.avisos(r)] == []

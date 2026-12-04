@@ -92,7 +92,8 @@ def _reacao(cena_r: dict) -> list[dict]:
 def _voz(cena_r: dict, palavras_por_s: float | None) -> list[dict]:
     if palavras_por_s is None:
         n = sum(len(p["palavras"]) for p in cena_r["planos"])
-        dur = sum(p["fala_dur"] for p in cena_r["planos"] if p["palavras"])
+        # do começo da 1ª palavra ao fim da última: o silêncio que a voz põe nas pontas não conta
+        dur = sum(p["palavras"][-1][1] - p["palavras"][0][0] for p in cena_r["planos"] if p["palavras"])
         if not dur:
             return []
         palavras_por_s = n / dur
