@@ -159,11 +159,25 @@ def svg_do_quadro(cena_r: dict, t: float, largura: int) -> tuple[str, str, str, 
                                         objeto=e["objeto"], lado_objeto=e["lado"], olhar=e["olhar"]) + "</g>")
         x, y, w, h = personagem.caixa_rosto(f, e["pose"], a["virado"])
         rostos.append(((e["x"] + x * s - vb[0]) * k, (Y_PE + y * s - vb[1]) * k, w * s * k, h * s * k))
+    caixas_obj = []
     for o in p.get("objetos", []):
-        if not o.get("na_mao"):
+        if o.get("na_mao") and o["na_mao"] in estados and estados[o["na_mao"]]["objeto"]:
+            e = estados[o["na_mao"]]
+            ator = next(a for a in p["atores"] if a["id"] == o["na_mao"])
+            s = _escala(ator)
+            hx, hy, _ = personagem.mao_absoluta(cena_r["fichas"][ator["id"]], e["pose"], e["lado"], ator["virado"])
+            oe = s * objetos.ESCALA_NA_MAO.get(o["tipo"], 1.0)
+            cx, cy = e["x"] + hx * s, Y_PE + hy * s
+        elif not o.get("na_mao") and t >= o["entra_t"]:
             atores_svg += _objeto_solto(o, t)
+            oe = float(o.get("escala", 1.0))
+            cx, cy = o.get("x", 0.5) * L, o.get("y", Y_PE / A) * A
+        else:
+            continue
+        bx, by, bw, bh = objetos.caixa(o["tipo"])
+        caixas_obj.append(((cx + bx * oe - vb[0]) * k, (cy + by * oe - vb[1]) * k, bw * oe * k, bh * oe * k))
     doc = lambda conteudo: traco.svg(conteudo, largura, altura, vb)   # noqa: E731
-    info = {"plano": idx, "camera": est, "foco": foco, "rostos": rostos, "viewbox": vb, "estados": estados}
+    info = {"plano": idx, "camera": est, "foco": foco, "rostos": rostos, "objetos": caixas_obj, "viewbox": vb, "estados": estados}
     return (doc(camadas["ceu"] + camadas["fundo"] + vida + camadas["meio"]), doc(atores_svg), doc(camadas["frente"]), info)
 
 

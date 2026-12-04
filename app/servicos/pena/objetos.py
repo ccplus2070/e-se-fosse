@@ -136,6 +136,22 @@ def desenhar(nome: str) -> str:
     return CATALOGO[nome]()
 
 
+_CAIXAS: dict[str, tuple[float, float, float, float]] = {}
+_NUM_PAR = re.compile(r"(-?\d+(?:\.\d+)?)[ ,](-?\d+(?:\.\d+)?)")
+
+
+def caixa(nome: str) -> tuple[float, float, float, float]:
+    """Caixa (x, y, largura, altura) do desenho, relativa ao ponto de pega e sem escala."""
+    if nome not in _CAIXAS:
+        txt = desenhar(nome)
+        pts = [(float(a), float(b)) for d in re.findall(r'<path d="([^"]+)"', txt) for a, b in _NUM_PAR.findall(d)]
+        px, py = PEGA[nome]
+        x0, x1 = min(p[0] for p in pts), max(p[0] for p in pts)
+        y0, y1 = min(p[1] for p in pts), max(p[1] for p in pts)
+        _CAIXAS[nome] = (x0 - px, y0 - py, x1 - x0, y1 - y0)
+    return _CAIXAS[nome]
+
+
 def na_mao(nome: str, mao: tuple[float, float, float], ajuste: tuple[float, float, float] = (0, 0, 0),
            escala: float = 1.0) -> str:
     """O objeto com o ponto de pega exatamente na mão; gira com a mão se for de girar."""
