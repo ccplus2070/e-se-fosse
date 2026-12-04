@@ -440,6 +440,11 @@
             "title": "Estilo",
             "type": "string"
           },
+          "modelo": {
+            "default": "e-se-fosse",
+            "title": "Modelo",
+            "type": "string"
+          },
           "origem": {
             "default": "",
             "title": "Origem",

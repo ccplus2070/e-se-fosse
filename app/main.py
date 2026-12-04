@@ -141,6 +141,7 @@ class NovoEpisodio(BaseModel):
     elenco: list[str] = []
     origem: str = ""
     estilo: str = "2d"          # 2d (clássico) ou 2-5d (câmera 3D)
+    modelo: str = "e-se-fosse"  # modelo de vídeo (app/servicos/modelos.py)
 
 
 class Ajustes(BaseModel):
@@ -454,11 +455,21 @@ async def ouvir_personagem(pid: int, fala: AmostraPersonagem) -> dict:
 PASSOS = ["Tema", "Roteiro", "Vozes", "Cenas", "Montagem", "Prévia", "Publicar"]
 
 
+@app.get("/api/modelos")
+def listar_modelos() -> list[dict]:
+    from .servicos import modelos
+    return modelos.lista_publica()
+
+
 @app.get("/api/episodios")
-def listar_episodios() -> list[dict]:
-    from .servicos import debate_roteiro
+def listar_episodios(modelo: str | None = None) -> list[dict]:
+    from .servicos import debate_roteiro, modelos
     with banco.conectar() as con:
-        linhas = con.execute("SELECT * FROM episodio ORDER BY alterado_em DESC").fetchall()
+        if modelo:
+            linhas = con.execute("SELECT * FROM episodio WHERE modelo = ? ORDER BY alterado_em DESC",
+                                 (modelos.validar_ou_400(modelo),)).fetchall()
+        else:
+            linhas = con.execute("SELECT * FROM episodio ORDER BY alterado_em DESC").fetchall()
     saida = []
     for ep in banco.dics(linhas):
         ep["elenco"] = json.loads(ep["elenco"] or "[]")
@@ -477,7 +488,7 @@ def listar_episodios() -> list[dict]:
 @app.post("/api/episodios")
 def criar_episodio(e: NovoEpisodio) -> dict:
     from .servicos import episodios
-    ep, _avisos = episodios.criar(e.tema, e.pilar, e.elenco, e.origem, estilo=e.estilo)
+    ep, _avisos = episodios.criar(e.tema, e.pilar, e.elenco, e.origem, estilo=e.estilo, modelo=e.modelo)
     return ep
 
 
