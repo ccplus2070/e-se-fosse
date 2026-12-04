@@ -19,7 +19,7 @@ from PIL import Image, ImageDraw
 
 from .. import config
 from . import (arte, camera, conferencia_fala, diretor, elenco_audio, encenacao,
-               imagem_ia, montagem, som_sintetico, trava, voz)
+               imagem_ia, melhorias, mola, montagem, som_sintetico, trava, voz)
 from .montagem import LONGO, RASCUNHO_LONGO, RASCUNHO_SHORT, SHORT, Formato
 
 CORES_LEGENDA = [(255, 255, 255), (255, 212, 59), (142, 230, 255), (255, 154, 200),
@@ -943,6 +943,7 @@ def render_formato(roteiro: dict, linha: list[dict], personagens: dict[str, dict
              for i, nome in enumerate(sorted(personagens))}
     resolvidos = 0
     relogio_ini, relogio_fim = 8 * 60 + 30, 18 * 60
+    melhorias_ligadas = melhorias.ligadas(roteiro)
 
     cache_fundo: dict[tuple, Image.Image] = {}
     cache_inserto: dict[tuple, Image.Image | None] = {}
@@ -1214,11 +1215,21 @@ def render_formato(roteiro: dict, linha: list[dict], personagens: dict[str, dict
             sprite = cache_objetos[chave_objeto]
             if sprite is None:
                 continue
-            p_obj = movimentos.suavizar("inOut", (dentro - item["inicio"]) / (item["fim"] - item["inicio"]))
-            atores.append({"imagem": sprite, "altura_rel": item["altura"], "pode_sair": True,
-                           "x_rel": item["x"] + p_obj * (item["x_final"] - item["x"]),
-                           "y_rel": item["y"] + p_obj * (item["y_final"] - item["y"]),
-                           "giro": item["giro"] + p_obj * (item["giro_final"] - item["giro"])})
+            progresso_obj = (dentro - item["inicio"]) / (item["fim"] - item["inicio"])
+            if melhorias_ligadas:
+                # objeto em ação: entra com mola, pulo, giro ou queda ("boing"), não só deslizando
+                m = mola.objeto(item.get("acao", "surge"), progresso_obj)
+                p_obj = m["p"]
+            else:
+                m, p_obj = None, movimentos.suavizar("inOut", progresso_obj)
+            peca_obj = {"imagem": sprite, "altura_rel": item["altura"], "pode_sair": True,
+                        "x_rel": item["x"] + p_obj * (item["x_final"] - item["x"]),
+                        "y_rel": item["y"] + p_obj * (item["y_final"] - item["y"]),
+                        "giro": item["giro"] + p_obj * (item["giro_final"] - item["giro"])}
+            if m is not None:
+                peca_obj.update(y_rel=peca_obj["y_rel"] + m["dy"], giro=peca_obj["giro"] + m["giro"],
+                                escala_x=m["escala_x"], escala_y=m["escala_y"])
+            atores.append(peca_obj)
 
         # algo cruzando a tela (ônibus, bando de cachorro, pombo)
         for tv in travessias:
