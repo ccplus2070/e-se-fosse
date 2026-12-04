@@ -462,10 +462,10 @@ def agenda() -> dict:
     cfg = config.carregar()["canal"]
     with banco.conectar() as con:
         eps = banco.dics(con.execute(
-            "SELECT id, titulo, pilar, status, publicar_em, youtube_id FROM episodio"
+            "SELECT id, titulo, pilar, status, publicar_em, youtube_id, modelo FROM episodio"
             " WHERE publicar_em IS NOT NULL ORDER BY publicar_em").fetchall())
         sem_data = banco.dics(con.execute(
-            "SELECT id, titulo, pilar, status FROM episodio"
+            "SELECT id, titulo, pilar, status, modelo FROM episodio"
             " WHERE publicar_em IS NULL AND status = 'pronto' ORDER BY alterado_em DESC").fetchall())
     return {"agendados": eps, "prontos_sem_data": sem_data, "canal": cfg}
 

@@ -48,12 +48,14 @@ def normalizar_estilo(valor: Any) -> str:
 def criar(tema: str, pilar: str = "Escola", elenco: list[str] | None = None,
           origem: str = "", rigoroso: bool = False, *, formato: str = "sketch",
           serie_nome: str = "", serie_numero: int = 0,
-          serie_id: str = "", estilo: str = "2d") -> tuple[dict[str, Any], list[str]]:
+          serie_id: str = "", estilo: str = "2d",
+          modelo: str = "e-se-fosse") -> tuple[dict[str, Any], list[str]]:
     """Cria o episódio. rigoroso=True (agente) valida pilar, elenco e regra 3.
 
     Marca registrada no tema não recusa: vira o clichê (regra 2), com aviso.
     """
-    from . import producao
+    from . import modelos, producao
+    modelo = modelos.validar_ou_400(modelo)
     tema = " ".join(str(tema or "").split())
     if not tema:
         raise ErroEstudio(400, "TEMA_VAZIO", "O tema está vazio.", "Mande um tema 'E se…?'.")
@@ -85,10 +87,10 @@ def criar(tema: str, pilar: str = "Escola", elenco: list[str] | None = None,
     with banco.conectar() as con:
         cur = con.execute(
             "INSERT INTO episodio (titulo, tema, pilar, passo, status, elenco, origem, criado_em,"
-            " alterado_em, formato, serie, serie_numero, serie_id, estilo)"
-            " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            " alterado_em, formato, serie, serie_numero, serie_id, estilo, modelo)"
+            " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (tema, tema, pilar, 2, "rascunho", json.dumps(elenco, ensure_ascii=False), origem, ts, ts,
-             formato, serie_nome, int(serie_numero), serie_id or "", estilo))
+             formato, serie_nome, int(serie_numero), serie_id or "", estilo, modelo))
         novo = dict(con.execute("SELECT * FROM episodio WHERE id = ?", (cur.lastrowid,)).fetchone())
     novo["elenco"] = elenco
     (config.EPISODIOS / str(novo["id"])).mkdir(parents=True, exist_ok=True)

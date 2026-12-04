@@ -118,8 +118,9 @@ def pedir_producao(eid: int, rascunho: bool = False, longo: bool = False,
                    estilo: str | None = None) -> tuple[Trabalho, bool]:
     """Põe a produção na fila. Devolve (trabalho, já_estava_na_fila).
     Para o render final, chame antes conferir_final(eid)."""
-    from . import producao
+    from . import modelos, producao
     ep = _episodio(eid)
+    modelos.exigir_pronto(ep.get("modelo"))   # modelo em construção: 409
     for t in fila.ativos():
         if t["episodio_id"] == eid and t["tipo"] == "producao":
             return fila.ver(t["id"]), True

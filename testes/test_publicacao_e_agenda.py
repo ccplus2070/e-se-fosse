@@ -34,7 +34,16 @@ def produzido(cliente, monkeypatch):
     (saida / "short.mp4").write_bytes(b"video-v1")
     (saida / "publicacao.json").write_text(json.dumps(
         {"titulo": "Seu professor repete tudo?", "descricao": "Animação original.", "hashtags": ["#humor"]}), "utf-8")
+    _conferir_antes_de_publicar(eid)
     return eid, pasta
+
+
+def _conferir_antes_de_publicar(eid):
+    """O Julio marca o que confere à mão na lista "Antes de publicar" (a trava continua valendo)."""
+    from app.servicos import antes_de_publicar
+    for item in antes_de_publicar.conferir(eid)["itens"]:
+        if item["estado"] == "mao":
+            antes_de_publicar.marcar(eid, item["id"], True)
 
 
 class YouTubeFalso:

@@ -237,6 +237,8 @@ _COLUNAS_EPISODIO = {
     "serie_id": "TEXT NOT NULL DEFAULT ''",
     # estilo do vídeo: "2d" (clássico, como sempre) ou "2-5d" (câmera 3D, motor do PC)
     "estilo": "TEXT NOT NULL DEFAULT '2d'",
+    # modelo de vídeo (app/servicos/modelos.py): e-se-fosse, nanquim, criando
+    "modelo": "TEXT NOT NULL DEFAULT 'e-se-fosse'",
 }
 
 # Esquema 5: cada personagem escolhe como é desenhado ("imagem" = IA, como

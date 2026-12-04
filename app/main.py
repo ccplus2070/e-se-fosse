@@ -141,6 +141,7 @@ class NovoEpisodio(BaseModel):
     elenco: list[str] = []
     origem: str = ""
     estilo: str = "2d"          # 2d (clássico) ou 2-5d (câmera 3D)
+    modelo: str = "e-se-fosse"  # modelo de vídeo (app/servicos/modelos.py)
 
 
 class Ajustes(BaseModel):
@@ -454,11 +455,21 @@ async def ouvir_personagem(pid: int, fala: AmostraPersonagem) -> dict:
 PASSOS = ["Tema", "Roteiro", "Vozes", "Cenas", "Montagem", "Prévia", "Publicar"]
 
 
+@app.get("/api/modelos")
+def listar_modelos() -> list[dict]:
+    from .servicos import modelos
+    return modelos.lista_publica()
+
+
 @app.get("/api/episodios")
-def listar_episodios() -> list[dict]:
-    from .servicos import debate_roteiro
+def listar_episodios(modelo: str | None = None) -> list[dict]:
+    from .servicos import debate_roteiro, modelos
     with banco.conectar() as con:
-        linhas = con.execute("SELECT * FROM episodio ORDER BY alterado_em DESC").fetchall()
+        if modelo:
+            linhas = con.execute("SELECT * FROM episodio WHERE modelo = ? ORDER BY alterado_em DESC",
+                                 (modelos.validar_ou_400(modelo),)).fetchall()
+        else:
+            linhas = con.execute("SELECT * FROM episodio ORDER BY alterado_em DESC").fetchall()
     saida = []
     for ep in banco.dics(linhas):
         ep["elenco"] = json.loads(ep["elenco"] or "[]")
@@ -477,7 +488,7 @@ def listar_episodios() -> list[dict]:
 @app.post("/api/episodios")
 def criar_episodio(e: NovoEpisodio) -> dict:
     from .servicos import episodios
-    ep, _avisos = episodios.criar(e.tema, e.pilar, e.elenco, e.origem, estilo=e.estilo)
+    ep, _avisos = episodios.criar(e.tema, e.pilar, e.elenco, e.origem, estilo=e.estilo, modelo=e.modelo)
     return ep
 
 
@@ -517,7 +528,9 @@ class PedidoProducao(BaseModel):
 @app.post("/api/episodios/{eid}/produzir")
 async def produzir_episodio(eid: int, p: PedidoProducao) -> dict:
     """Põe o episódio na fila e devolve o trabalho para acompanhar."""
-    from .servicos import trabalhos
+    from .servicos import modelos, trabalhos
+    ep = _episodio_ou_404(eid)
+    modelos.exigir_pronto(ep.get("modelo"))   # modelo em construção: 409 antes de tudo
     await trabalhos.conferir_licencas(eid)          # sem rascunho: toda produção é a final (1080p)
     t, ja = trabalhos.pedir_producao(eid, False, p.longo, p.estilo)
     return {"ja_na_fila": True, **t.como_dict()} if ja else t.como_dict()
@@ -619,6 +632,29 @@ class Consideracoes(BaseModel):
     texto: str = ""
 
 
+class MarcaChecagem(BaseModel):
+    marcado: bool
+
+
+@app.get("/api/episodios/{eid}/antes-de-publicar")
+def ver_antes_de_publicar(eid: int) -> dict:
+    """A lista anti-desmonetização deste vídeo: o que já está conferido e o que precisa de você."""
+    from .servicos import antes_de_publicar
+    try:
+        return antes_de_publicar.conferir(eid)
+    except ValueError as erro:
+        raise HTTPException(404, str(erro))
+
+
+@app.put("/api/episodios/{eid}/antes-de-publicar/{item}")
+def marcar_antes_de_publicar(eid: int, item: str, m: MarcaChecagem) -> dict:
+    from .servicos import antes_de_publicar
+    try:
+        return antes_de_publicar.marcar(eid, item, m.marcado)
+    except ValueError as erro:
+        raise HTTPException(400, str(erro))
+
+
 class MudancaMelhoria(BaseModel):
     texto: str | None = None
     estado: str | None = None
@@ -664,12 +700,14 @@ async def refazer_com_melhorias(eid: int) -> dict:
 
 
 @app.get("/api/melhorias")
-def ver_melhorias() -> dict:
-    from .servicos import revisoes
-    lista = revisoes.valendo()
+def ver_melhorias(modelo: str | None = None) -> dict:
+    """As instruções valendo de um modelo (sem parâmetro: E se fosse?)."""
+    from .servicos import modelos, revisoes
+    mid = modelos.validar_ou_400(modelo)
+    lista = revisoes.valendo(mid)
     conta = {e: sum(1 for r in lista if r.get("estado") == e) for e in ("ativa", "desligada", "programacao", "programada")}
-    return {"instrucoes": lista, "contagem": conta,
-            "no_prompt": {p: revisoes.ids_ativos(p) for p in revisoes.AGENTES}}
+    return {"instrucoes": lista, "contagem": conta, "modelo": mid,
+            "no_prompt": {p: revisoes.ids_ativos(p, mid) for p in revisoes.AGENTES}}
 
 
 @app.get("/api/melhorias/historico")

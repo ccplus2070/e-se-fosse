@@ -150,10 +150,10 @@ def formato_efetivo(ep: dict[str, Any], roteiro: dict[str, Any] | None = None) -
     return do_banco if do_banco in serie.FORMATOS else "sketch"
 
 
-def _proximo_horario(longo: bool) -> datetime:
+def _proximo_horario(longo: bool, modelo: str | None = None) -> datetime:
     """Próxima vaga livre na agenda (a lógica única fica em agenda.py)."""
     from . import agenda
-    return agenda.proximo_horario(longo)
+    return agenda.proximo_horario(longo, modelo=modelo)
 
 
 def _series_fechadas() -> list[list[dict[str, Any]]]:
@@ -618,7 +618,7 @@ async def _produzir_episodio(t: Trabalho, episodio_id: int, *,
 
     # -------------------------------------------------------------- agenda
     fila.comecar(t, "agenda", "")
-    quando = _proximo_horario(longo)
+    quando = _proximo_horario(longo, ep.get("modelo") or "e-se-fosse")
     ts = banco.agora()
     # o roteiro revisado já cumpriu o papel: a próxima produção escreve outro
     direcao.esquecer_roteiro(episodio_id)

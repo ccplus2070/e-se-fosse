@@ -332,7 +332,58 @@ const MENU_V2 = [
   ['Sistema', [['monitor', 'Monitor', 'pulso'], ['integracao', 'Integração', 'externo'], ['ajustes', 'Ajustes', 'engrenagem']]],
 ];
 const MENU = V2 ? MENU_V2 : MENU_V1;
-const NOMES_ROTA = Object.fromEntries(MENU.flatMap(([, itens]) => itens.map(([r, n]) => [r, n])));
+
+// Modelos de vídeo (app/servicos/modelos.py): o seletor no topo da barra lateral troca o painel inteiro.
+const MODELOS = { lista: [], por: {} };
+let MODELO = 'e-se-fosse';
+try { MODELO = localStorage.getItem('modelo') || MODELO; } catch { /* sem armazenamento: o padrão */ }
+let SELETOR_ABERTO = false;
+const modeloDaUrl = () => (/[?&]modelo=([\w-]+)/.exec(location.hash) || [])[1] || null;
+const modeloAtual = () => MODELOS.por[MODELO] || null;
+const modeloEmConstrucao = () => { const m = modeloAtual(); return !!m && m.estado !== 'pronto'; };
+function escolherModelo(mid) {
+  if (!MODELOS.por[mid]) return false;
+  MODELO = mid;
+  try { localStorage.setItem('modelo', mid); } catch { /* ok */ }
+  return true;
+}
+async function carregarModelos() {
+  try {
+    MODELOS.lista = await api('/modelos');
+    MODELOS.por = Object.fromEntries(MODELOS.lista.map((m) => [m.id, m]));
+  } catch { MODELOS.lista = []; MODELOS.por = {}; }
+  if (!MODELOS.por[MODELO]) MODELO = 'e-se-fosse';
+}
+// no v2 o menu vem do modelo: Estúdio e Acervo dele; Canal e Sistema são iguais em todos
+function menuAtual() {
+  const m = modeloAtual();
+  if (!V2 || !m) return MENU;
+  return [['Estúdio', m.menu_estudio], ['Acervo', m.acervo], ...MENU_V2.slice(2)];
+}
+const nomesRota = () => Object.fromEntries(menuAtual().flatMap(([, itens]) => itens.map(([r, n]) => [r, n])));
+const tagModelo = (mid) => {
+  const m = MODELOS.por[mid || 'e-se-fosse'];
+  return m && MODELOS.lista.length > 1 ? `<span class="tag modelo-tag" title="Modelo: ${esc(m.nome)}">${ic(m.icone, 'p')}${esc(m.nome)}</span>` : '';
+};
+function seletorModelo() {
+  const m = modeloAtual();
+  if (!V2 || !m || MODELOS.lista.length < 2) return '';
+  return `<div class="seletor-modelo">
+    <button class="modelo-atual" data-acao="modelo-abrir" aria-expanded="${SELETOR_ABERTO}" title="Trocar o modelo de vídeo">
+      <span class="modelo-bol">${ic(m.icone)}</span><span class="modelo-txt"><b>${esc(m.nome)}</b><small>${esc(m.estilo)}</small></span>
+      <span class="modelo-seta">${SELETOR_ABERTO ? '▴' : '▾'}</span></button>
+    ${SELETOR_ABERTO ? `<div class="modelo-lista">${MODELOS.lista.map((x) => `
+      <button class="modelo-op${x.id === MODELO ? ' on' : ''}" data-acao="modelo-trocar" data-modelo="${esc(x.id)}">
+        <span class="modelo-bol p">${ic(x.icone, 'p')}</span><span>${esc(x.nome)}</span>
+        <small>${x.estado === 'pronto' ? (x.na_fila ? `${x.na_fila} na fila` : '') : 'em construção'}</small></button>`).join('')}</div>
+      <p class="modelo-nota">Trocar o modelo troca o painel inteiro: menu, ideias, vídeos e melhorias. A agenda é do canal.</p>` : ''}
+  </div>`;
+}
+function telaEmConstrucao(rota) {
+  const m = modeloAtual();
+  tela.innerHTML = `<header class="cabeca"><div><h1>${esc(nomesRota()[rota] || m.nome)}</h1><p>${esc(m.nome)} · ${esc(m.estilo)}</p></div></header>
+    ${vazio(m.icone, 'Este modelo ainda está em construção', `${m.promessa} Ele chega na parte ${m.chega_na_parte} do plano. Enquanto isso, as Melhorias e a Agenda já funcionam para ele.`)}`;
+}
 
 const GLOBAL = { ativos: 0, trabalho: null, conectado: null, rota: '', pc: null };
 
@@ -399,16 +450,16 @@ async function recarregarPC() {
 }
 
 function montarMenu() {
-  $('#menu').innerHTML = MENU.map(([grupo, itens]) => `
+  $('#menu').innerHTML = seletorModelo() + menuAtual().map(([grupo, itens]) => `
     <div class="menu-grupo">${grupo}</div>
     ${itens.map(([rota, nome, icone]) => `
-      <a class="menu-item" href="#/${rota}"${rota === GLOBAL.rota ? ' aria-current="page"' : ''}>
+      <a class="menu-item" href="#/${rota}${V2 && MODELOS.lista.length ? `?modelo=${MODELO}` : ''}"${rota === GLOBAL.rota ? ' aria-current="page"' : ''}>
         ${ic(icone)}<span>${nome}</span>
         ${rota === 'monitor' && GLOBAL.ativos ? '<span class="vivo" title="Produzindo agora"></span>' : ''}
         ${rota === 'ajustes' ? etiquetaPC() : ''}
       </a>`).join('')}`).join('')
     + `<a class="menu-item menu-versao" href="${V2 ? '/' : '/v2'}">${ic('seta')}<span>${V2 ? 'Voltar ao painel antigo' : 'Experimentar o painel v2'}</span></a>`;
-  $('#migalha').innerHTML = `Estúdio <span aria-hidden="true">/</span> <b>${esc(NOMES_ROTA[GLOBAL.rota] || '')}</b>`;
+  $('#migalha').innerHTML = `Estúdio <span aria-hidden="true">/</span> <b>${esc(nomesRota()[GLOBAL.rota] || '')}</b>`;
 }
 
 let relogiosTela = [];
@@ -982,7 +1033,7 @@ const tagEstilo = (e) => e === '2-5d' ? '<span class="tag roxa" title="Câmera 3
   : e === 'ambos' ? '<span class="tag roxa" title="Sai em 2D e em 2,5D; você escolhe qual publica">2D + 2,5D</span>' : '';
 
 async function criarEpisodio(tema, pilar, origem = '', estilo = ESTILO_NOVO) {
-  const ep = await api('/episodios', { metodo: 'POST', corpo: { tema, pilar, origem, estilo } });
+  const ep = await api('/episodios', { metodo: 'POST', corpo: { tema, pilar, origem, estilo, modelo: MODELO } });
   avisar('Episódio criado. Agora escreva o roteiro.', 'bom');
   return ep;
 }
@@ -1422,7 +1473,7 @@ const EPS = { filtro: 'todos', busca: '' };
 
 async function telaEpisodios(idAbrir) {
   const [eps, { trabalhos }, capas] = await Promise.all([
-    api('/episodios'), api('/trabalhos'), api('/capas').catch(() => ({}))]);
+    api(`/episodios?modelo=${MODELO}`), api('/trabalhos'), api('/capas').catch(() => ({}))]);
   const ativos = new Set(trabalhos.filter((t) => t.estado === 'rodando' || t.estado === 'na_fila').map((t) => t.episodio_id));
   const cat = (ep) => {
     if (ativos.has(ep.id)) return 'producao';
@@ -2284,7 +2335,7 @@ ACOES['rev-refazer'] = async (b) => {
 const MEL = { aba: 'valendo' };
 
 async function telaMelhorias() {
-  const m = await api('/melhorias');
+  const m = await api(`/melhorias?modelo=${MODELO}`);
   const c = m.contagem;
   const progs = (c.programacao || 0);
   tela.innerHTML = `
@@ -2469,9 +2520,47 @@ async function abaPublicar(corpo, d) {
         <p class="dica" style="margin:14px 0 0">Na primeira vez: salve a credencial OAuth do Google Cloud como <code>dados/youtube-client.json</code>. O navegador abre para você autorizar.</p>
       </section>
     </div>
+    <section class="cartao secao" id="ep-antes"><p class="carregando">Conferindo a lista Antes de publicar…</p></section>
     <section class="cartao secao" id="ep-pedidos"><p class="carregando">Lendo os pedidos de publicação…</p></section>`;
   carregarPedidos(d, formatos);
 }
+
+// Antes de publicar: a lista anti-desmonetização (app/servicos/antes_de_publicar.py). Trava "Aprovar publicação".
+const ESTADO_ADP = { ok: ['verde', 'check'], problema: ['vermelha', 'alerta'] };
+const ADP = { eid: null, r: null };
+function cartaoAntesDePublicar(eid, r) {
+  const grupos = [...new Set(r.itens.map((i) => i.grupo))];
+  const faltam = r.itens.filter((i) => i.estado === 'problema' || (i.estado === 'mao' && !i.marcado)).length;
+  return `<div class="cartao-topo"><div><h2>Antes de publicar</h2>
+      <p>O YouTube corta a monetização de vídeo com cara de fábrica. O que dá, o estúdio confere sozinho; o resto é com você.</p></div>
+      <span class="tag ${r.pode_aprovar ? 'verde' : 'amarela'}">${r.pode_aprovar ? 'tudo certo' : `${faltam} pendente${faltam > 1 ? 's' : ''}`}</span></div>
+    <div class="adp-grupos">${grupos.map((g) => `<div class="adp-grupo"><p class="sobre">${esc(g)}</p>${r.itens.filter((i) => i.grupo === g).map((i) => {
+      if (i.estado === 'mao') {
+        return `<button class="adp-item mao${i.marcado ? ' marcado' : ''}" data-acao="adp-marcar" data-eid="${eid}" data-item="${esc(i.id)}" data-marcado="${i.marcado ? 1 : 0}" aria-pressed="${i.marcado}">
+          <span class="adp-caixa">${i.marcado ? '✓' : ''}</span><span><b>${esc(i.texto)}</b><small>${esc(i.motivo || 'confira e marque')}</small></span></button>`;
+      }
+      const [cor, icone] = ESTADO_ADP[i.estado] || ['', 'check'];
+      return `<div class="adp-item ${i.estado}"><span class="tag ${cor}">${ic(icone, 'p')}</span><span><b>${esc(i.texto)}</b><small>${esc(i.motivo)}</small></span></div>`;
+    }).join('')}</div>`).join('')}</div>
+    ${r.pode_aprovar ? '' : '<p class="dica" style="margin:12px 0 0">"Aprovar publicação" fica desligado até todos os itens estarem ok.</p>'}`;
+}
+function aplicarAntesDePublicar(eid, r) {
+  ADP.eid = eid; ADP.r = r;
+  const caixa = $('#ep-antes');
+  if (caixa) caixa.innerHTML = cartaoAntesDePublicar(eid, r);
+  $$('[data-acao="pub-aprovar"]').forEach((x) => { x.disabled = !r.pode_aprovar; x.title = r.pode_aprovar ? '' : 'Complete a lista Antes de publicar'; });
+}
+async function carregarAntesDePublicar(eid) {
+  try { aplicarAntesDePublicar(eid, await api(`/episodios/${eid}/antes-de-publicar`)); } catch (e) {
+    const caixa = $('#ep-antes');
+    if (caixa) caixa.innerHTML = alerta('erro', 'alerta', `Não consegui conferir a lista Antes de publicar: ${esc(e.message)}`);
+  }
+}
+ACOES['adp-marcar'] = async (b) => {
+  const r = await ocupado(b, () => api(`/episodios/${b.dataset.eid}/antes-de-publicar/${b.dataset.item}`,
+    { metodo: 'PUT', corpo: { marcado: b.dataset.marcado !== '1' } }));
+  if (r) aplicarAntesDePublicar(Number(b.dataset.eid), r);
+};
 
 const COR_PEDIDO = { aguardando_aprovacao: 'amarela', aprovado: 'verde', enviando: 'amarela', enviado: 'azul',
   falhou: 'vermelha', reprovado: 'vermelha', cancelado: '', invalidado: 'laranja' };
@@ -2479,6 +2568,7 @@ const COR_PEDIDO = { aguardando_aprovacao: 'amarela', aprovado: 'verde', enviand
 async function carregarPedidos(d, formatos) {
   const caixa = $('#ep-pedidos');
   if (!caixa) return;
+  carregarAntesDePublicar(d.id);
   let dados;
   try { dados = await api(`/episodios/${d.id}/publicacao`); } catch (e) { caixa.innerHTML = alerta('erro', 'alerta', esc(e.message)); return; }
   const pedidos = dados.pedidos || [];
@@ -2502,6 +2592,7 @@ async function carregarPedidos(d, formatos) {
       <input type="datetime-local" id="ped-quando" style="width:auto" title="Opcional: o YouTube publica sozinho nessa hora">
       <button class="btn p" data-acao="pub-pedir" ${formatos.length ? '' : 'disabled'}>${ic('mais', 'p')}Pedir publicação</button>
     </div>`;
+  if (ADP.eid === d.id && ADP.r) aplicarAntesDePublicar(d.id, ADP.r);   // a lista pode ter chegado antes dos pedidos
 }
 ACOES['pub-pedir'] = async (b) => {
   const corpo = { formato: $('#ped-formato').value, privacidade: $('#ped-priv').value, publicar_em: $('#ped-quando').value || null };
@@ -2559,6 +2650,17 @@ async function telaAgenda() {
   }
   const futuros = a.agendados.filter((e) => dataLocal(e.publicar_em) >= hoje);
   const dias = Array.from({ length: 14 }, (_, i) => { const d = new Date(hoje); d.setDate(d.getDate() + i); return d; });
+  // 3+ Shorts seguidos do mesmo modelo: avisa (a agenda alterna sozinha quando outro modelo tem vídeo pronto)
+  let seq = 0, ultimo = null, repeticao = '';
+  for (const d of dias) {
+    const k = `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
+    const longoDia = diasLongo.has(d.getDay());
+    const s = (porDia[k] || []).find((e) => !(longoDia && e.hora === c.hora_longo));
+    const mod = s ? (s.modelo || 'e-se-fosse') : null;
+    seq = mod && mod === ultimo ? seq + 1 : (mod ? 1 : 0);
+    ultimo = mod;
+    if (seq === 3 && MODELOS.lista.length > 1 && !repeticao) repeticao = alerta('aviso', 'alerta', `<b>3 dias seguidos de ${esc(MODELOS.por[mod]?.nome || mod)}</b> a partir de ${d.getDate() - 2}/${d.getMonth() + 1}. Alternar os modelos deixa o canal com menos cara de fábrica.`);
+  }
 
   tela.innerHTML = `
     <header class="cabeca">
@@ -2572,6 +2674,7 @@ async function telaAgenda() {
       <div class="cartao kpi"><span class="kpi-rotulo">${ic('relogio')}Próximo</span><span class="kpi-valor" style="font-size:20px">${futuros[0] ? quando(futuros[0].publicar_em) : '—'}</span><span class="kpi-nota">${esc(futuros[0]?.titulo || 'nada agendado')}</span></div>
     </section>
 
+    ${repeticao}
     <section class="secao">
       <p class="sobre">Próximos 14 dias</p>
       <div class="calendario">${dias.map((d) => {
@@ -2582,7 +2685,7 @@ async function telaAgenda() {
         const temShort = eps.some((e) => !(diaDeLongo && e.hora === c.hora_longo));
         return `<div class="dia ${d.getTime() === hoje.getTime() ? 'hoje' : ''}">
           <div class="dia-topo"><span>${DIAS[d.getDay()]}</span><b>${d.getDate()}</b></div>
-          ${eps.map((e) => `<button class="vaga cheia ${e.youtube_id ? 'publicado' : ''}" data-acao="abrir-episodio" data-id="${e.id}" title="${esc(e.titulo)}">${e.hora} · ${esc(e.titulo)}</button>`).join('')}
+          ${eps.map((e) => `<button class="vaga cheia ${e.youtube_id ? 'publicado' : ''}" data-acao="abrir-episodio" data-id="${e.id}" title="${esc((MODELOS.por[e.modelo]?.nome ? `${MODELOS.por[e.modelo].nome}: ` : '') + e.titulo)}">${MODELOS.lista.length > 1 ? ic(MODELOS.por[e.modelo || 'e-se-fosse']?.icone || 'filme', 'p') : ''}${e.hora} · ${esc(e.titulo)}</button>`).join('')}
           ${!temShort ? `<span class="vaga livre">${esc(c.horario_short)} short livre</span>` : ''}
           ${diaDeLongo && !temLongo ? `<span class="vaga livre">${esc(c.hora_longo)} longo livre</span>` : ''}
         </div>`;
@@ -2594,7 +2697,7 @@ async function telaAgenda() {
         <div class="cartao-topo"><div><h2>Prontos sem data</h2><p>Escolha quando cada um vai ao ar.</p></div></div>
         ${a.prontos_sem_data.length ? `<div class="lista">${a.prontos_sem_data.map((e) => `
           <div class="lista-item" style="flex-wrap:wrap">
-            <div class="corpo"><strong>${esc(e.titulo)}</strong><span class="dica">${esc(e.pilar)}</span></div>
+            <div class="corpo"><strong>${esc(e.titulo)}</strong><span class="dica">${esc(e.pilar)} ${tagModelo(e.modelo)}</span></div>
             <input type="datetime-local" id="ag-${e.id}" style="width:auto">
             <button class="btn p primario" data-acao="agendar" data-id="${e.id}">Agendar</button>
           </div>`).join('')}</div>` : '<p class="dica">Nenhum. Tudo que está pronto já tem data.</p>'}
@@ -4205,7 +4308,7 @@ const ETAPAS_V2 = [['ideia', '1', 'Ideias'], ['roteiro', '2', 'Roteiro e mesa'],
 
 async function telaHojeV2() {
   const [d, an, eps, tr] = await Promise.all([api('/painel'), api('/analises').catch(() => ({ videos: [] })),
-    api('/episodios').catch(() => []), api('/trabalhos').catch(() => ({ trabalhos: [] }))]);
+    api(`/episodios?modelo=${MODELO}`).catch(() => []), api('/trabalhos').catch(() => ({ trabalhos: [] }))]);
   const hora = new Date().getHours();
   const saudacao = hora < 12 ? 'Bom dia' : hora < 18 ? 'Boa tarde' : 'Boa noite';
   const agora = Date.now(), dia = 864e5, semana = agora - 7 * dia, antes = agora - 14 * dia;
@@ -4347,13 +4450,15 @@ const ROTAS = {
   // integração: contas conectadas e o manual do Grok (/grok)
   integracao: async () => (await import(`./integracao.js?v=${Date.now()}`)).telaIntegracao({ api, esc, ic, alerta, vazio, avisar, tela, quando }),
   // portal de análises: módulo à parte, carregado na hora (sem cache velho)
-  analises: async () => (await import(`./analises.js?v=${Date.now()}`)).telaAnalises({ api, esc, ic, alerta, vazio, avisar, tela, quando }),
+  analises: async () => (await import(`./analises.js?v=${Date.now()}`)).telaAnalises({ api, esc, ic, alerta, vazio, avisar, tela, quando, modelo: MODELO, modelos: MODELOS.lista }),
   melhorias: telaMelhorias, galeria: telaGaleria, banco: telaBanco, elenco: telaElenco, som: telaSom, monitor: telaMonitor, ajustes: telaAjustes,
 };
 
 async function navegar() {
-  const partes = location.hash.replace(/^#\/?/, '').split('/');
+  const partes = location.hash.replace(/^#\/?/, '').split('?')[0].split('/');
   const rota = ROTAS[partes[0]] ? partes[0] : '';
+  const daUrl = modeloDaUrl();
+  if (daUrl && daUrl !== MODELO && escolherModelo(daUrl)) GLOBAL.rota = null;   // link de outro modelo
   const mudouTela = rota !== GLOBAL.rota || !tela.innerHTML;
   // abrir o episódio pela URL (#/episodios/12) sem recarregar a lista
   if (!mudouTela && rota === 'episodios' && partes[1]) {
@@ -4369,7 +4474,8 @@ async function navegar() {
   tela.innerHTML = '<p class="carregando">Carregando…</p>';
   window.scrollTo(0, 0);
   try {
-    if (rota === 'episodios') await telaEpisodios(partes[1] ? Number(partes[1]) : null);
+    if (modeloEmConstrucao() && ['', 'ideias', 'episodios'].includes(rota)) telaEmConstrucao(rota);
+    else if (rota === 'episodios') await telaEpisodios(partes[1] ? Number(partes[1]) : null);
     else await ROTAS[rota]();
   } catch (e) {
     tela.innerHTML = alerta('erro', 'alerta', `<b>Não consegui abrir esta tela.</b> ${esc(e.message)}<div class="acoes" style="margin-top:10px"><button class="btn p" data-acao="recarregar">Tentar de novo</button></div>`);
@@ -4391,6 +4497,16 @@ $('#abrir-menu').onclick = () => $('#lateral').classList.toggle('aberta');
 aplicarTema();
 matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', aplicarTema);
 window.addEventListener('hashchange', navegar);
-navegar();
+carregarModelos().then(navegar);
+
+ACOES['modelo-abrir'] = () => { SELETOR_ABERTO = !SELETOR_ABERTO; montarMenu(); };
+ACOES['modelo-trocar'] = (b) => {
+  SELETOR_ABERTO = false;
+  if (!escolherModelo(b.dataset.modelo)) return;
+  const rota = GLOBAL.rota || '';
+  GLOBAL.rota = null;                      // força redesenhar a tela no modelo novo
+  history.replaceState(null, '', `#/${rota}?modelo=${MODELO}`);
+  navegar();
+};
 batimento();
 setInterval(batimento, 3000);
