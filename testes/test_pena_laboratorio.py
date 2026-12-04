@@ -108,3 +108,18 @@ def test_tarefa_grava_resultado(sem_rodar, monkeypatch):
     asyncio.run(sem_rodar[0][1](t))
     res = laboratorio.resultado(t.parametros["lid"])
     assert res["arquivos"] == {"folha": "folha.png"} and res["avisos"][0]["codigo"] == "X"
+
+
+def test_rota_render_poe_na_fila_de_verdade(monkeypatch):
+    """Sem trocar a fila: a rota precisa rodar no loop do servidor, senão a fila não consegue começar o trabalho."""
+    from app.servicos.fila import Fila
+
+    monkeypatch.setattr(fila, "enfileirar", Fila.enfileirar.__get__(fila))     # a de verdade, não a do fixture
+
+    async def rodar(c, pasta, etapa, progresso=None, processos=None):
+        return {"arquivos": {}, "avisos": []}
+
+    monkeypatch.setattr(laboratorio.render, "rodar", rodar)
+    with _cliente() as cli:
+        r = cli.post("/api/laboratorio/render", json={"exemplo": "criando_aguia", "etapa": "ficha"})
+    assert r.status_code == 200, r.text
