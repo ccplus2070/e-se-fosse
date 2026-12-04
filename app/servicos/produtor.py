@@ -1295,7 +1295,9 @@ FUNDO = 0.8
 
 
 def render_audio(roteiro: dict, linha: list[dict], personagens: dict[str, dict],
-                 destino: Path) -> Path:
+                 destino: Path, sons_voz: list[dict] | None = None,
+                 batidas: list[tuple[float, str]] | None = None) -> Path:
+    """`sons_voz` e `batidas` só vêm com as melhorias do motor ligadas (ver sons_voz.py)."""
     duracao = linha[-1]["fim"]
     mix = montagem.Mixer(duracao + 1.0)
     trilhas = config.TRILHAS
@@ -1303,6 +1305,16 @@ def render_audio(roteiro: dict, linha: list[dict], personagens: dict[str, dict],
     def som(tipo: str, nome: str) -> np.ndarray | None:
         alvo = trilhas / tipo / f"{nome}.wav"
         return montagem._ler_wav(alvo) if alvo.exists() else None
+
+    from . import sons_voz as reacoes_voz
+    for item in sons_voz or []:
+        # "Argh!", risada, "Ai!": cabe na batida de reação, 6 dB abaixo da fala
+        mix.por(reacoes_voz.recortar(montagem._ler_wav(item["arquivo"]), item["fim"] - item["t"]),
+                item["t"], 1.15 * reacoes_voz.GANHO)
+    for instante, nome in batidas or []:
+        s = som("efeitos", nome)
+        if s is not None:
+            mix.por(s, instante, 0.4)
 
     for i, bloco in enumerate(linha):
         if bloco["tipo"] == "quadro0":
@@ -1675,8 +1687,14 @@ async def _produzir(roteiro: dict, pasta: Path, personagens: dict[str, dict],
     linha = montar_linha(roteiro, falas)
     # Daqui para baixo é trabalho pesado de CPU. Em outra linha de execução,
     # para o painel continuar respondendo e a linha do tempo não congelar.
+    extras_som: dict[str, Any] = {}
+    if melhorias.ligadas(roteiro):
+        from . import sons_voz
+        extras_som = {"sons_voz": await sons_voz.preparar(linha, personagens, pasta / "audio" / "reacoes",
+                                                          rascunho=rascunho),
+                      "batidas": sons_voz.batidas(linha)}
     trilha = await trava.em_thread(
-        render_audio, roteiro, linha, personagens, pasta / "audio" / "mix.wav")
+        render_audio, roteiro, linha, personagens, pasta / "audio" / "mix.wav", **extras_som)
 
     feitos: dict[str, Any] = {"duracao": round(linha[-1]["fim"], 2), "falas": len(falas)}
     pares = {"short": RASCUNHO_SHORT if rascunho else SHORT,
