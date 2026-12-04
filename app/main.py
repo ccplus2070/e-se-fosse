@@ -630,6 +630,29 @@ class Consideracoes(BaseModel):
     texto: str = ""
 
 
+class MarcaChecagem(BaseModel):
+    marcado: bool
+
+
+@app.get("/api/episodios/{eid}/antes-de-publicar")
+def ver_antes_de_publicar(eid: int) -> dict:
+    """A lista anti-desmonetização deste vídeo: o que já está conferido e o que precisa de você."""
+    from .servicos import antes_de_publicar
+    try:
+        return antes_de_publicar.conferir(eid)
+    except ValueError as erro:
+        raise HTTPException(404, str(erro))
+
+
+@app.put("/api/episodios/{eid}/antes-de-publicar/{item}")
+def marcar_antes_de_publicar(eid: int, item: str, m: MarcaChecagem) -> dict:
+    from .servicos import antes_de_publicar
+    try:
+        return antes_de_publicar.marcar(eid, item, m.marcado)
+    except ValueError as erro:
+        raise HTTPException(400, str(erro))
+
+
 class MudancaMelhoria(BaseModel):
     texto: str | None = None
     estado: str | None = None

@@ -181,6 +181,10 @@ def aprovar(eid: int, pid: int, sha_enviado: str, papel: str) -> dict[str, Any]:
     if (sha_enviado or "").lower() != agora:
         raise ErroEstudio(409, "HASH_DIFERENTE", "O hash enviado não é o do vídeo atual.",
                           "Assista à prévia e aprove o vídeo que está lá agora.")
+    from . import antes_de_publicar
+    if not antes_de_publicar.conferir(eid)["pode_aprovar"]:
+        raise ErroEstudio(409, "ANTES_DE_PUBLICAR", "A lista \"Antes de publicar\" ainda não está completa.",
+                          "Resolva os itens com problema e marque os que você confere à mão, na aba Publicar.")
     quem = "julio"
     registro = {"aprovado_em": datetime.now().isoformat(timespec="seconds"), "formato": p["formato"],
                 "video_sha256": agora, "titulo": p["titulo"], "pedido": pid, "por": quem}
